@@ -11,7 +11,9 @@ import { palette } from '@/theme';
 import { useCategories, useEventSearch } from '@/features/discovery/api';
 import { EventRow } from '@/features/discovery/event-card';
 import { useCityPreference } from '@/features/location/api';
+import { ElsewhereAction } from '@/features/location/elsewhere';
 import { CityChip, CitySuggestionBar } from '@/features/location/city-picker';
+import { useT } from '@/i18n';
 
 /**
  * Explore: search across published events, filtered by category, in the customer's city or
@@ -22,8 +24,17 @@ import { CityChip, CitySuggestionBar } from '@/features/location/city-picker';
  */
 export default function ExploreScreen() {
   const online = useOnline();
-  const params = useLocalSearchParams<{ category?: string }>();
-  const [term, setTerm] = useState('');
+  const t = useT();
+  const params = useLocalSearchParams<{ category?: string; q?: string }>();
+  // A search link (etickets://search?q=...) opens with its term filled in.
+  const linkTerm = typeof params.q === 'string' ? params.q : '';
+  const [term, setTerm] = useState(linkTerm);
+  // The tab stays mounted, so a later link with a new term applies too (adjusted in render).
+  const [seenLinkTerm, setSeenLinkTerm] = useState(linkTerm);
+  if (linkTerm !== seenLinkTerm) {
+    setSeenLinkTerm(linkTerm);
+    if (linkTerm) setTerm(linkTerm);
+  }
   /*
     Home's chips open this tab with a category. The route's category applies until the
     customer picks another here; a later visit with a different one applies that instead.
@@ -68,11 +79,11 @@ export default function ExploreScreen() {
 
       <View className="gap-4 px-4 pb-1 pt-5">
         <Text variant="d1" accessibilityRole="header">
-          Explore
+          {t('mobile.search.title')}
         </Text>
         <Field
-          label="Search"
-          placeholder="Events, films, venues and artists"
+          label={t('mobile.search.field')}
+          placeholder={t('mobile.search.placeholder')}
           icon="search"
           value={term}
           onChangeText={setTerm}
@@ -91,9 +102,13 @@ export default function ExploreScreen() {
           style={{ flexGrow: 0, flexShrink: 0 }}
           showsHorizontalScrollIndicator={false}
           contentContainerClassName="gap-2 px-4 py-4"
-          accessibilityLabel="Filter by category"
+          accessibilityLabel={t('mobile.search.filterLabel')}
         >
-          <Chip label="All" selected={!category} onPress={() => setCategory(undefined)} />
+          <Chip
+            label={t('mobile.search.all')}
+            selected={!category}
+            onPress={() => setCategory(undefined)}
+          />
           {categories.map((c) => (
             <Chip
               key={c.category}
@@ -121,8 +136,8 @@ export default function ExploreScreen() {
         </View>
       ) : isError ? (
         <ErrorState
-          title="Search is unavailable"
-          message="We could not reach the server. Try again in a moment."
+          title={t('mobile.search.unavailableTitle')}
+          message={t('mobile.search.unavailableMessage')}
           onRetry={() => void refetch()}
         />
       ) : (
@@ -142,7 +157,7 @@ export default function ExploreScreen() {
           ListHeaderComponent={
             events.length > 0 ? (
               <Text variant="eyebrow" tone="muted" className="px-4 pb-1">
-                {`${total} ${total === 1 ? 'event' : 'events'}`}
+                {t('mobile.search.count', { count: total })}
               </Text>
             ) : null
           }
@@ -150,15 +165,22 @@ export default function ExploreScreen() {
             <View className="pt-12">
               <EmptyState
                 icon="search-outline"
-                title="No events found"
+                title={t('mobile.search.emptyTitle')}
                 message={
                   filters.q || filters.category
-                    ? 'Try a different search or clear the filters.'
+                    ? t('mobile.search.emptyFiltered')
                     : filters.city
                       ? // Naming the city matters: without it this reads as "the platform is
                         // empty" rather than "this city is", and the fix is one tap away.
-                        `Nothing on sale in ${filters.city} yet. Try another city.`
-                      : 'Nothing is on sale here yet. Try another city.'
+                        t('mobile.search.emptyCity', { place: filters.city })
+                      : location.scopeCountry
+                        ? t('mobile.search.emptyCountry', { place: location.label })
+                        : t('mobile.search.emptyAll')
+                }
+                action={
+                  filters.q || filters.category ? undefined : (
+                    <ElsewhereAction preference={location} />
+                  )
                 }
               />
             </View>

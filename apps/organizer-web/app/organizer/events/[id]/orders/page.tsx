@@ -24,6 +24,7 @@ import {
 import { useOrg } from '@/components/org-context';
 import { timeAtVenue } from '@/components/events/event-list-model';
 import { cashPaymentLabel } from '@/lib/booking-status';
+import { bookingsSummary, ORDERS_PAGE_SIZE } from '@/lib/orders-summary';
 import { PAYMENT_OUTCOME_LABELS, outcomeNeedsExplaining } from '@eticketsgo/shared-types';
 
 /* The filter in the words the table's own status pills use, not the stored names. */
@@ -67,16 +68,24 @@ export default function OrdersTab() {
   const [status, setStatus] = useState('');
   const [q, setQ] = useState('');
   const [applied, setApplied] = useState('');
+  const [showAbandoned, setShowAbandoned] = useState(false);
   const [selected, setSelected] = useState<OrderRow | null>(null);
 
+  /*
+    Abandoned checkouts (EXPIRED holds) took no money and released their tickets, yet read as
+    bookings. They are left out unless asked for: by the Expired filter or the checkbox.
+  */
+  const hideExpired = !showAbandoned && status !== 'EXPIRED';
+
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ['orders', id, page, status, applied],
+    queryKey: ['orders', id, page, status, applied, hideExpired],
     queryFn: () =>
       api.events.orders(id, {
         page,
-        pageSize: 15,
+        pageSize: ORDERS_PAGE_SIZE,
         status: status || undefined,
         q: applied || undefined,
+        hideExpired: hideExpired || undefined,
       }),
   });
   /*
@@ -206,6 +215,23 @@ export default function OrdersTab() {
           ))}
         </Select>
       </div>
+      <label className="flex w-fit items-center gap-2 text-brand-ui text-text-secondary">
+        <input
+          type="checkbox"
+          checked={showAbandoned || status === 'EXPIRED'}
+          disabled={status === 'EXPIRED'}
+          onChange={(e) => {
+            setShowAbandoned(e.target.checked);
+            setPage(1);
+          }}
+        />
+        Show abandoned checkouts
+      </label>
+      {data ? (
+        <p className="text-brand-ui text-text-secondary" aria-live="polite">
+          {bookingsSummary(data.meta.total, data.meta.expiredHidden ?? 0)}
+        </p>
+      ) : null}
 
       <DataTable
         columns={columns}

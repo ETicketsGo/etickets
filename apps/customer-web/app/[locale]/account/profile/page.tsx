@@ -25,6 +25,8 @@ import { RESIDENCE_COUNTRIES } from '@eticketsgo/shared-types';
 import { api as wk } from '@eticketsgo/web-kit';
 import { OrganizerEmailStep } from '@/components/organizer-email-step';
 import { useSignOut } from '@/lib/use-shell-auth';
+import { DeleteAccountSection } from '@/components/delete-account-section';
+import { DownloadMyDataSection } from '@/components/download-my-data-section';
 
 /*
   The profile on the brand layer: the same three panels (name and email, mobile number,
@@ -173,7 +175,10 @@ export default function ProfilePage() {
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
             />
-            <BrandTextField id="email" label={t('email')} value={me.data?.email ?? ''} disabled />
+            {/* A phone-only account has no email: the "Add an email address" section below handles it. */}
+            {me.data?.email ? (
+              <BrandTextField id="email" label={t('email')} value={me.data.email} disabled />
+            ) : null}
             <BrandButton
               aria-busy={save.isPending || undefined}
               disabled={save.isPending || fullName.trim().length < 2}
@@ -354,6 +359,10 @@ export default function ProfilePage() {
               {t('signOutEverywhere')}
             </BrandButton>
           </section>
+
+          <DownloadMyDataSection />
+
+          <DeleteAccountSection />
         </>
       )}
     </AccountPage>

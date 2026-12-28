@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams } from 'next/navigation';
 import {
   api,
+  Badge,
   Button,
   Card,
   DataTable,
@@ -24,6 +25,8 @@ import { OrganizerStandingCard } from '@/components/organizer-standing-card';
 import { OrganizerReviewCard } from '@/components/organizer-review-card';
 import { OrganizerEventsCard } from '@/components/organizer-events-card';
 import { PlatformFeeCard } from '@/components/platform-fee-card';
+import { OrganizerMessagesCard } from '@/components/organizer-messages-card';
+import { OrganizerBankCard } from '@/components/organizer-bank-card';
 import { roleWords } from '@/lib/words';
 
 export default function OrganizerDetail() {
@@ -32,6 +35,11 @@ export default function OrganizerDetail() {
   const toast = useToast();
 
   const orgQ = useQuery({ queryKey: ['org', id], queryFn: () => api.organizations.get(id) });
+  const applicationQ = useQuery({
+    queryKey: ['admin', 'organizer-application', id],
+    queryFn: () => api.admin.organizerApplication(id),
+    enabled: orgQ.data?.status === 'PENDING',
+  });
   const membersQ = useQuery({
     queryKey: ['org', id, 'members'],
     queryFn: () => api.organizations.members(id),
@@ -79,21 +87,37 @@ export default function OrganizerDetail() {
   if (orgQ.isLoading || !org) return <Skeleton className="h-64 w-full" />;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
         title={org.name}
         breadcrumbs={[{ label: 'Organizers', href: '/admin/organizers' }, { label: org.name }]}
       />
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <Card title="Details" className="lg:col-span-2">
-          <dl className="grid grid-cols-2 gap-y-3 text-brand-ui">
+      {/*
+        Laid out to be read without scrolling (owner, 2026-12-14): anything waiting on a decision
+        first, then the short facts side by side, then the long lists. Nothing was removed.
+      */}
+      <LegalIdentityReviewCard organizationId={id} />
+
+      {/* A pending organizer's application is the decision this page exists for: full width. */}
+      {org.status === 'PENDING' && <OrganizerReviewCard org={org} />}
+
+      <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <Card title="Details">
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-brand-ui">
             <dt className="text-text-muted">Status</dt>
             <dd>
-              <StatusBadge status={org.status} />
+              {org.status === 'PENDING' && applicationQ.data ? (
+                // Never "Pending" for an organizer still filling in their checklist.
+                <Badge tone="neutral">{applicationQ.data.stageLabel}</Badge>
+              ) : (
+                <StatusBadge status={org.status} />
+              )}
             </dd>
             <dt className="text-text-muted">Contact</dt>
-            <dd className="text-text-primary">{accountContactText(org.contactEmail) ?? '—'}</dd>
+            <dd className="break-all text-text-primary">
+              {accountContactText(org.contactEmail) ?? '—'}
+            </dd>
             <dt className="text-text-muted">Events</dt>
             <dd className="text-text-primary">{org._count?.events ?? 0}</dd>
             <dt className="text-text-muted">Members</dt>
@@ -103,11 +127,11 @@ export default function OrganizerDetail() {
           </dl>
         </Card>
 
-        <OrganizerReviewCard org={org} />
+        {org.status !== 'PENDING' && <OrganizerReviewCard org={org} />}
 
         <Card title="Publishing">
-          <div className="space-y-3">
-            <p className="text-brand-ui text-text-secondary">
+          <div className="space-y-2">
+            <p className="text-brand-ui text-text-primary">
               {org.autoApproveEvents
                 ? 'Their events go live the moment they are submitted. Nobody reviews them.'
                 : 'Every event they submit waits for a reviewer before it can sell a ticket.'}
@@ -122,6 +146,7 @@ export default function OrganizerDetail() {
               somebody buys a ticket.
             </p>
             <Button
+              size="sm"
               variant={org.autoApproveEvents ? 'danger' : 'primary'}
               loading={autoApprove.isPending}
               disabled={autoApprove.isPending}
@@ -133,28 +158,35 @@ export default function OrganizerDetail() {
         </Card>
       </div>
 
-      {/*
-        What they run and what they are charged, on their own page: the events list scoped to
-        them, and the platform fee their new sales pay (inherited or overridden).
-      */}
+      {/* Where they are paid (masked) beside their legal details: the founder pays organizers
+          by hand and checks one against the other. */}
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
+        <OrganizerBankCard organizationId={id} organizationName={org.name} />
+        <LegalIdentityCard organizationId={id} />
+      </div>
+
+      {/* What they run: the events list scoped to them. */}
       <OrganizerEventsCard organizationId={id} />
-      <PlatformFeeCard scope="ORGANIZATION" targetId={id} />
 
-      {/* Beside Review and Publishing, because recording a seller's registration is part of
-          onboarding them — not a settings detail to be found later. */}
-      <OrganizerStandingCard organizationId={id} name={org.name} status={org.status} />
+      {/* What they are charged, and their registration standing (part of onboarding them). */}
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
+        <PlatformFeeCard scope="ORGANIZATION" targetId={id} />
+        <OrganizerStandingCard organizationId={id} name={org.name} status={org.status} />
+      </div>
 
-      <LegalIdentityReviewCard organizationId={id} />
-      <LegalIdentityCard organizationId={id} />
-
-      <Card title="Team">
-        <DataTable
-          columns={columns}
-          rows={membersQ.data}
-          loading={membersQ.isLoading}
-          rowKey={(m) => m.id}
-        />
-      </Card>
+      {/* Full width: the messages table has a subject column that half a page squeezed to one
+          word per line (QA, 2026-12-14). */}
+      <div className="grid grid-cols-1 items-start gap-4">
+        <OrganizerMessagesCard organizationId={id} />
+        <Card title="Team">
+          <DataTable
+            columns={columns}
+            rows={membersQ.data}
+            loading={membersQ.isLoading}
+            rowKey={(m) => m.id}
+          />
+        </Card>
+      </div>
     </div>
   );
 }

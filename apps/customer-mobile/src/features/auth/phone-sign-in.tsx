@@ -9,7 +9,11 @@ import { messageForError } from '@/services/errors';
 import { deviceLocale } from '@/services/locale';
 import { useResolvedLocation } from '@/features/location/api';
 import { phoneSignInOutcome } from '@eticketsgo/shared-types';
+import { useT } from '@/i18n';
+import { countryName } from '@/features/account/country-name';
 import { PHONE_COUNTRIES, phoneCountryGuess, readTypedNumber, toE164 } from './phone-number';
+import { shouldAskSmsConsent, shouldShowDisabledSmsConsent, smsConsentFields } from './sms-consent';
+import { SmsConsentDisclosure } from './sms-consent-disclosure';
 
 /**
  * Sign in with a mobile number and a texted code, as the storefront's Mobile tab does
@@ -42,6 +46,7 @@ export function PhoneSignIn({
   onUseEmail: () => void;
   signUp?: boolean;
 }) {
+  const t = useT();
   const { loginWithPhone } = useAuth();
   const located = useResolvedLocation();
   const reachable = useQuery({
@@ -51,7 +56,7 @@ export function PhoneSignIn({
   });
 
   const [chosenCountry, setChosenCountry] = useState<string | null>(null);
-  const guess = phoneCountryGuess(located.data?.country, deviceLocale.region);
+  const guess = phoneCountryGuess(located.data?.country, deviceLocale.country);
   const country = chosenCountry ?? guess;
   /*
     The guessed country leads the row. Alphabetical put the United States last, off the right
@@ -76,6 +81,7 @@ export function PhoneSignIn({
   const [unavailable, setUnavailable] = useState(false);
   const [loading, setLoading] = useState(false);
   const [fullName, setFullName] = useState('');
+  const [smsConsent, setSmsConsent] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
   // The code was right and the number already had an account: signed into THAT one.
   const [signedIntoExisting, setSignedIntoExisting] = useState(false);
@@ -87,11 +93,14 @@ export function PhoneSignIn({
     (countries.length === 0 || (market !== null && !countries.includes(market.code)));
   const noSms = blocked || unavailable;
   const e164 = toE164(country, national);
+  // The agreement is asked only where it applies (US numbers, A2P 10DLC), as on the website.
+  const askConsent = shouldAskSmsConsent({ signUp, country, noSms });
+  const showDisabledConsent = shouldShowDisabledSmsConsent({ signUp, country, noSms });
 
   const sendCode = async () => {
     if (!e164) return;
     if (signUp && fullName.trim().length < 2) {
-      setNameError('Please enter your name.');
+      setNameError(t('mobileAccount.auth.nameRequired'));
       return;
     }
     setError(null);
@@ -117,7 +126,9 @@ export function PhoneSignIn({
       const { isNewAccount } = await loginWithPhone(
         sentTo,
         code,
-        signUp ? { fullName: fullName.trim() } : undefined,
+        signUp
+          ? { fullName: fullName.trim(), ...smsConsentFields(askConsent, smsConsent) }
+          : undefined,
       );
       haptics.success();
       if (phoneSignInOutcome(signUp ? 'sign-up' : 'sign-in', isNewAccount) === 'existing') {
@@ -128,9 +139,7 @@ export function PhoneSignIn({
     } catch (err) {
       const refused =
         err instanceof AxiosError && (err.response?.status === 401 || err.response?.status === 400);
-      setError(
-        refused ? 'That code is not right. Check it, or send a new one.' : messageForError(err),
-      );
+      setError(refused ? t('mobileAccount.auth.codeWrong') : messageForError(err));
     } finally {
       setLoading(false);
     }
@@ -140,9 +149,9 @@ export function PhoneSignIn({
     return (
       <Card tone="sunken" className="gap-4">
         <Text variant="ui" accessibilityRole="alert" className="font-semibold">
-          You already have an account with this number. We signed you in.
+          {t('storefront.auth.existingAccountSignedIn')}
         </Text>
-        <Button label="Continue" size="lg" onPress={onSignedIn} />
+        <Button label={t('storefront.auth.continueSignedIn')} size="lg" onPress={onSignedIn} />
       </Card>
     );
   }
@@ -151,10 +160,10 @@ export function PhoneSignIn({
     return (
       <View className="gap-5">
         <Text variant="ui" tone="secondary">
-          We sent a 6-digit code to {sentTo}.
+          {t('mobileAccount.auth.codeSent', { phone: sentTo })}
         </Text>
         <Field
-          label="Code"
+          label={t('mobileAccount.auth.code')}
           value={code}
           onChangeText={(v) => setCode(v.replace(/\D/g, '').slice(0, 6))}
           keyboardType="number-pad"
@@ -168,16 +177,16 @@ export function PhoneSignIn({
         />
         {error ? <FormError message={error} /> : null}
         <Button
-          label={signUp ? 'Create account' : 'Sign in'}
+          label={signUp ? t('common.action.register') : t('common.action.signIn')}
           size="lg"
           loading={loading}
           disabled={code.length !== 6}
           onPress={() => void verify()}
         />
         <View className="flex-row justify-between gap-4">
-          <TextLink label="Send a new code" onPress={() => void sendCode()} />
+          <TextLink label={t('storefront.auth.resendCode')} onPress={() => void sendCode()} />
           <TextLink
-            label="Change number"
+            label={t('mobileAccount.auth.changeNumber')}
             onPress={() => {
               setSentTo(null);
               setCode('');
@@ -193,7 +202,7 @@ export function PhoneSignIn({
     <View className="gap-5">
       {signUp ? (
         <Field
-          label="Full name"
+          label={t('storefront.auth.fullName')}
           value={fullName}
           onChangeText={(v) => {
             setFullName(v);
@@ -206,7 +215,7 @@ export function PhoneSignIn({
       ) : null}
       <View className="gap-2">
         <Text variant="ui" className="font-semibold">
-          Country
+          {t('storefront.auth.countryLabel')}
         </Text>
         <ScrollView
           horizontal
@@ -218,7 +227,7 @@ export function PhoneSignIn({
           {ordered.map((c) => (
             <Chip
               key={c.code}
-              label={`+${c.callingCode} ${c.name}`}
+              label={`+${c.callingCode} ${countryName(c.code, c.name)}`}
               selected={c.code === country}
               onPress={() => {
                 setChosenCountry(c.code);
@@ -231,7 +240,7 @@ export function PhoneSignIn({
       </View>
 
       <Field
-        label="Mobile number"
+        label={t('storefront.auth.phoneLabel')}
         value={national}
         onChangeText={(typed) => {
           const read = readTypedNumber(typed, country);
@@ -242,8 +251,8 @@ export function PhoneSignIn({
         }}
         hint={
           market
-            ? `Without +${market.callingCode}. We text you a code.`
-            : 'Choose your country first.'
+            ? t('mobileAccount.auth.numberHint', { code: market.callingCode })
+            : t('mobileAccount.auth.chooseCountryFirst')
         }
         keyboardType="phone-pad"
         autoComplete="tel"
@@ -257,21 +266,45 @@ export function PhoneSignIn({
         <Card tone="sunken" className="gap-3">
           <Text variant="ui" className="font-semibold">
             {blocked && market && countries && countries.length > 0
-              ? `We cannot text a code to ${market.name} numbers yet.`
+              ? t('mobileAccount.auth.cannotTextCountry', {
+                  country: countryName(market.code, market.name),
+                })
               : blocked
-                ? 'Sign-in by text message is not available yet.'
-                : 'We cannot send text messages right now.'}
+                ? t('mobileAccount.auth.textSignInUnavailable')
+                : t('mobileAccount.auth.cannotTextNow')}
           </Text>
           <Text variant="meta" tone="secondary">
-            Sign in with your email address instead.
+            {signUp
+              ? t('storefront.auth.smsUseEmailSignUp')
+              : t('storefront.auth.smsUseEmailSignIn')}
           </Text>
-          <Button label="Use email instead" variant="secondary" onPress={onUseEmail} />
+          {showDisabledConsent ? (
+            <>
+              <Text variant="meta" tone="secondary">
+                {t('storefront.auth.smsSignUpOpensLater')}
+              </Text>
+              <SmsConsentDisclosure checked={false} disabled />
+            </>
+          ) : null}
+          <Button
+            label={t('storefront.auth.useEmailInstead')}
+            variant="secondary"
+            onPress={onUseEmail}
+          />
         </Card>
       ) : (
         <>
+          {signUp ? (
+            <Text variant="meta" tone="secondary">
+              {t('storefront.auth.signUpPhoneHint')}
+            </Text>
+          ) : null}
+          {askConsent ? (
+            <SmsConsentDisclosure checked={smsConsent} onChange={setSmsConsent} />
+          ) : null}
           {error ? <FormError message={error} /> : null}
           <Button
-            label="Send code"
+            label={t('storefront.auth.sendCode')}
             size="lg"
             loading={loading}
             disabled={!market || national.length < 6}

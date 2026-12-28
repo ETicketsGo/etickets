@@ -29,7 +29,10 @@ const APPROVED_COMPANY = {
   legalIdentityReviewNote: null,
 };
 
-function setup(org: Record<string, unknown>, opts: { member?: boolean } = {}) {
+function setup(
+  org: Record<string, unknown>,
+  opts: { member?: boolean; roles?: string[]; userStatus?: string } = {},
+) {
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
   const verifiedAccount = {
     id: 'acct-1',
@@ -48,6 +51,12 @@ function setup(org: Record<string, unknown>, opts: { member?: boolean } = {}) {
       update: jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({ ...org, ...data })),
     },
     organizationMember: { count: jest.fn().mockResolvedValue(opts.member ? 1 : 0) },
+    // The approver's role, read from the database at decision time (admin/self-approval.ts).
+    user: {
+      findUnique: jest
+        .fn()
+        .mockResolvedValue({ roles: opts.roles ?? ['ADMIN'], status: opts.userStatus ?? 'ACTIVE' }),
+    },
     organizerPayoutAccount: {
       findMany: jest.fn().mockResolvedValue([verifiedAccount]),
       update: jest.fn(async () => ({ ...verifiedAccount, verifiedAt: null, version: 2 })),
@@ -56,6 +65,8 @@ function setup(org: Record<string, unknown>, opts: { member?: boolean } = {}) {
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       create: jest.fn().mockResolvedValue({}),
     },
+    // Razorpay Route linked account paused when the bank loses its verification.
+    organizerPaymentAccount: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
   };
   prisma.$transaction = (fn: (tx: unknown) => unknown) => fn(prisma);
   const access = { assertMember: jest.fn().mockResolvedValue(undefined) };
@@ -147,12 +158,130 @@ describe('reviewing a changed identity', () => {
     );
   });
 
+  describe('the sole operator approving their own change (owner decision 2026-12-14)', () => {
+    const REASON = 'Corrected the legal form after the organizer confirmed it by phone.';
+
+    it('a Super Admin approves their own change with a confirmation and a reason', async () => {
+      const { service, prisma, audit } = setup(PENDING, { roles: ['ADMIN', 'SUPER_ADMIN'] });
+      const r = await service.reviewLegalIdentity(STAFF_A, 'org-1', {
+        decision: 'APPROVE',
+        selfApproval: true,
+        reason: REASON,
+      });
+      expect(r).toEqual({ status: 'APPROVED', bankAccountsToReverify: ['acct-1'] });
+      expect(prisma.organization.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            legalIdentityStatus: 'APPROVED',
+            legalIdentityApprovedByUserId: 'staff-a',
+          }),
+        }),
+      );
+      // The bank details were not re-entered by anybody: the reset has no saver, so the same
+      // operator can verify the account again instead of being locked out of it for good.
+      expect(prisma.organizerPayoutAccount.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ verifiedAt: null, updatedByUserId: null }),
+        }),
+      );
+      expect(prisma.organizerPayoutAccountVersion.create).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ savedByUserId: null }) }),
+      );
+      expect(audit.record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'ORGANIZATION_LEGAL_IDENTITY_APPROVED',
+          actorUserId: 'staff-a',
+          metadata: expect.objectContaining({ selfApproval: true, selfApprovalReason: REASON }),
+        }),
+      );
+    });
+
+    it('is never inferred: a Super Admin without the confirmation or a reason is told what is missing', async () => {
+      const { service, prisma } = setup(PENDING, { roles: ['SUPER_ADMIN'] });
+      await expect(
+        service.reviewLegalIdentity(STAFF_A, 'org-1', { decision: 'APPROVE' }),
+      ).rejects.toMatchObject({ details: { reason: 'SELF_APPROVAL_NOT_CONFIRMED' } });
+      await expect(
+        service.reviewLegalIdentity(STAFF_A, 'org-1', {
+          decision: 'APPROVE',
+          selfApproval: true,
+          reason: 'too short',
+        }),
+      ).rejects.toMatchObject({ details: { reason: 'SELF_APPROVAL_NOT_CONFIRMED' } });
+      expect(prisma.organization.update).not.toHaveBeenCalled();
+    });
+
+    it('an admin who is not a Super Admin still may not approve their own change', async () => {
+      const { service, prisma } = setup(PENDING, { roles: ['ADMIN'] });
+      await expect(
+        service.reviewLegalIdentity(STAFF_A, 'org-1', {
+          decision: 'APPROVE',
+          selfApproval: true,
+          reason: REASON,
+        }),
+      ).rejects.toMatchObject({ message: expect.stringMatching(/someone else/) });
+      expect(prisma.organization.update).not.toHaveBeenCalled();
+    });
+
+    it('a suspended Super Admin may not', async () => {
+      const { service, prisma } = setup(PENDING, {
+        roles: ['SUPER_ADMIN'],
+        userStatus: 'SUSPENDED',
+      });
+      await expect(
+        service.reviewLegalIdentity(STAFF_A, 'org-1', {
+          decision: 'APPROVE',
+          selfApproval: true,
+          reason: REASON,
+        }),
+      ).rejects.toMatchObject({ message: expect.stringMatching(/someone else/) });
+      expect(prisma.organization.update).not.toHaveBeenCalled();
+    });
+
+    it('a Super Admin who made the change AND belongs to the organization may not', async () => {
+      const { service, prisma } = setup(PENDING, { roles: ['SUPER_ADMIN'], member: true });
+      await expect(
+        service.reviewLegalIdentity(STAFF_A, 'org-1', {
+          decision: 'APPROVE',
+          selfApproval: true,
+          reason: REASON,
+        }),
+      ).rejects.toMatchObject({ message: expect.stringMatching(/belong to this organization/) });
+      expect(prisma.organization.update).not.toHaveBeenCalled();
+    });
+
+    it('a Super Admin who belongs to the organization may never approve it', async () => {
+      const { service, prisma } = setup(
+        { ...PENDING, legalIdentityChangedByUserId: 'owner-1' },
+        { roles: ['SUPER_ADMIN'], member: true },
+      );
+      await expect(
+        service.reviewLegalIdentity(STAFF_B, 'org-1', {
+          decision: 'APPROVE',
+          selfApproval: true,
+          reason: REASON,
+        }),
+      ).rejects.toMatchObject({ message: expect.stringMatching(/belong to this organization/) });
+      expect(prisma.organization.update).not.toHaveBeenCalled();
+    });
+  });
+
   it('a member of the organization may not approve it', async () => {
     const { service, prisma } = setup(PENDING, { member: true });
     await expect(
       service.reviewLegalIdentity(STAFF_B, 'org-1', { decision: 'APPROVE' }),
     ).rejects.toMatchObject({ message: expect.stringMatching(/belong to this organization/) });
     expect(prisma.organization.update).not.toHaveBeenCalled();
+  });
+
+  it('a Super Admin approving an organizer change resets the bank account with no saver, so they can verify it', async () => {
+    const { service, prisma } = setup(PENDING, { roles: ['ADMIN', 'SUPER_ADMIN'] });
+    await service.reviewLegalIdentity(STAFF_B, 'org-1', { decision: 'APPROVE', note: 'ok' });
+    expect(prisma.organizerPayoutAccount.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ verifiedAt: null, updatedByUserId: null }),
+      }),
+    );
   });
 
   it('independent approval writes the new snapshot and sends the bank account back for verification', async () => {
@@ -173,7 +302,7 @@ describe('reviewing a changed identity', () => {
       }),
     );
     // Verified under the old identity -> unverified, as a NEW version saved by the reviewer
-    // (so the reviewer cannot also verify it); the old version stays in history.
+    // (so an ordinary reviewer cannot also verify it); the old version stays in history.
     expect(prisma.organizerPayoutAccount.update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
@@ -197,6 +326,16 @@ describe('reviewing a changed identity', () => {
         entityId: 'acct-1',
       }),
     );
+    // Razorpay keeps paying the bank it was given: automatic Route payouts pause until the
+    // organizer sends the re-verified bank again.
+    expect(prisma.organizerPaymentAccount.updateMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        organizationId: 'org-1',
+        provider: 'razorpay',
+        accountSource: 'API',
+      }),
+      data: { onboardingStatus: 'RESTRICTED', payoutsEnabled: false, chargesEnabled: false },
+    });
   });
 
   it('a tax-number-only change approves without sending the bank account back', async () => {
@@ -209,6 +348,7 @@ describe('reviewing a changed identity', () => {
     const r = await service.reviewLegalIdentity(STAFF_B, 'org-1', { decision: 'APPROVE' });
     expect(r.bankAccountsToReverify).toEqual([]);
     expect(prisma.organizerPayoutAccount.update).not.toHaveBeenCalled();
+    expect(prisma.organizerPaymentAccount.updateMany).not.toHaveBeenCalled();
   });
 
   it('asking for changes keeps payouts on hold and leaves the bank account alone', async () => {

@@ -3,6 +3,7 @@ import { Pressable, TextInput, View, type TextInputProps } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { palette } from '@/theme';
 import { Text } from './text';
+import { useT } from '@/i18n';
 
 export interface FieldProps extends Omit<TextInputProps, 'className' | 'style'> {
   label: string;
@@ -44,6 +45,7 @@ export const Field = forwardRef<TextInput, FieldProps>(function Field(
   ref,
 ) {
   const colors = palette;
+  const t = useT();
   const [focused, setFocused] = useState(false);
   const [revealed, setRevealed] = useState(false);
   const errorId = useId();
@@ -125,7 +127,9 @@ export const Field = forwardRef<TextInput, FieldProps>(function Field(
         {secure ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={revealed ? `Hide ${label}` : `Show ${label}`}
+            accessibilityLabel={
+              revealed ? t('mobile.input.hide', { label }) : t('mobile.input.show', { label })
+            }
             onPress={() => setRevealed((v) => !v)}
             hitSlop={12}
             className="active:opacity-60"

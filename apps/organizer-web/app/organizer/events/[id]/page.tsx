@@ -7,10 +7,8 @@ import { useParams, useRouter } from 'next/navigation';
 import { Pencil } from 'lucide-react';
 import {
   api,
-  Button,
   ButtonLink,
   Card,
-  Dialog,
   Skeleton,
   SkeletonCard,
   ErrorState,
@@ -31,6 +29,14 @@ import {
 import { TicketPricesSection } from '@/components/events/ticket-prices-section';
 import { ManageTiles, OverviewLead } from '@/components/events/overview-lead';
 import { CancelEventDialog } from '@/components/events/cancel-event-dialog';
+import { PauseEventDialog } from '@/components/events/pause-event-dialog';
+import {
+  NO_WHY,
+  sendChangeWhy,
+  useExitOptions,
+  type ChangeWhy,
+} from '@/components/events/change-reason-fields';
+import { DeleteEventDialog, deleteOutcomeMessage } from '@/components/events/delete-event-dialog';
 import { CancelEventResultDialog } from '@/components/events/cancel-event-result-dialog';
 import { timeAtVenue } from '@/components/events/event-list-model';
 import { useEventSaleState } from '@/components/events/event-header';
@@ -105,10 +111,20 @@ export default function EventOverview() {
       )(),
     onError,
   });
+  const [confirmPause, setConfirmPause] = useState(false);
+  // With the optional Why? switched off, Pause works as it always did: one click, no dialog.
+  const exitOptions = useExitOptions();
   const pause = useMutation({
-    mutationFn: () => api.events.pause(id),
-    onSuccess: onSuccess('Sales paused. Nobody can buy until you resume.'),
-    onError,
+    mutationFn: (why: ChangeWhy) => api.events.pause(id).then((r) => ({ r, why })),
+    onSuccess: ({ why }) => {
+      setConfirmPause(false);
+      onSuccess('Sales paused. Nobody can buy until you resume.')();
+      void sendChangeWhy(event?.organizationId, id, 'PAUSE', why);
+    },
+    onError: (e) => {
+      setConfirmPause(false);
+      onError(e);
+    },
   });
   const resume = useMutation({
     mutationFn: () => api.events.resume(id),
@@ -131,8 +147,9 @@ export default function EventOverview() {
   // What the cancellation did, kept open as a summary with the cash list, not a passing toast.
   const [cancelResult, setCancelResult] = useState<EventCancelResult | null>(null);
   const cancel = useMutation({
-    mutationFn: (reason: string) => api.events.cancel(id, reason),
-    onSuccess: (r) => {
+    mutationFn: ({ reason }: { reason: string; why: ChangeWhy }) => api.events.cancel(id, reason),
+    onSuccess: (r, { why }) => {
+      void sendChangeWhy(event?.organizationId, id, 'CANCEL', why);
       setConfirmCancel(false);
       setCancelResult(r);
       qc.invalidateQueries({ queryKey: ['event', id] });
@@ -145,9 +162,10 @@ export default function EventOverview() {
   });
   const [confirmDelete, setConfirmDelete] = useState(false);
   const remove = useMutation({
-    mutationFn: () => api.events.remove(id),
-    onSuccess: () => {
-      toast.push('Event deleted.', 'success');
+    mutationFn: ({ reason }: { reason: string; why: ChangeWhy }) => api.events.remove(id, reason),
+    onSuccess: (result, { why }) => {
+      void sendChangeWhy(event?.organizationId, id, 'DELETE', why);
+      toast.push(deleteOutcomeMessage(result), 'success');
       qc.invalidateQueries({ queryKey: ['events'] });
       router.push('/organizer/events');
     },
@@ -201,6 +219,25 @@ export default function EventOverview() {
         </ButtonLink>
       </div>
 
+      {/*
+        Archived: what the organizer sees if they open the event's link after deleting it. It is
+        not in their list any more; this says why the page still exists and what it means.
+      */}
+      {event.status === 'ARCHIVED' ? (
+        <div
+          role="status"
+          className="rounded-lg border border-status-warning/40 bg-status-warning/10 p-4 text-brand-control"
+        >
+          <p className="font-medium text-text-primary">This event is archived</p>
+          <p className="mt-1 text-text-secondary">
+            You deleted it
+            {event.archivedAt ? ` on ${timeAtVenue(event.archivedAt, event.venue)}` : ''}. Buyers
+            cannot find it or buy tickets, and it is not in your event list. ETicketsGo keeps its
+            record. To list it again, duplicate it as a new draft, or contact support.
+          </p>
+        </div>
+      ) : null}
+
       <OverviewLead
         event={event}
         sale={state.sale}
@@ -208,7 +245,7 @@ export default function EventOverview() {
         next={state.next}
         onSubmit={() => submit.mutate()}
         onResume={() => resume.mutate()}
-        onPause={() => pause.mutate()}
+        onPause={() => (exitOptions.data?.enabled ? setConfirmPause(true) : pause.mutate(NO_WHY))}
         onDelete={() => setConfirmDelete(true)}
         onCancel={can.ownerActions ? () => setConfirmCancel(true) : undefined}
         busy={{ submit: submit.isPending, resume: resume.isPending, pause: pause.isPending }}
@@ -301,13 +338,20 @@ export default function EventOverview() {
         </div>
       </div>
 
+      <PauseEventDialog
+        open={confirmPause}
+        title={event.title}
+        busy={pause.isPending}
+        onClose={() => setConfirmPause(false)}
+        onConfirm={(why) => pause.mutate(why)}
+      />
       <CancelEventDialog
         open={confirmCancel}
         eventId={id}
         title={event.title}
         busy={cancel.isPending}
         onClose={() => setConfirmCancel(false)}
-        onConfirm={(reason) => cancel.mutate(reason)}
+        onConfirm={(reason, why) => cancel.mutate({ reason, why })}
       />
       <CancelEventResultDialog
         result={cancelResult}
@@ -316,36 +360,20 @@ export default function EventOverview() {
         onClose={() => setCancelResult(null)}
       />
 
-      <Dialog
+      {/*
+        The EVENT's own organization, not the switcher's: an organizer reaches this page by link
+        as well as by browsing, so naming the active organization could state something false
+        about what is being deleted.
+      */}
+      <DeleteEventDialog
         open={confirmDelete}
+        title={event.title}
+        removal={event.removal}
+        owningOrg={owningOrg}
+        busy={remove.isPending}
         onClose={() => setConfirmDelete(false)}
-        title="Delete this event?"
-        footer={
-          <>
-            <Button
-              variant="outline"
-              onClick={() => setConfirmDelete(false)}
-              disabled={remove.isPending}
-            >
-              Cancel
-            </Button>
-            <Button variant="danger" loading={remove.isPending} onClick={() => remove.mutate()}>
-              Delete event
-            </Button>
-          </>
-        }
-      >
-        <p>
-          <span className="font-medium text-text-primary">{event.title}</span>
-          {/*
-            The EVENT's own organization, not the switcher's: an organizer reaches this page by
-            link as well as by browsing, so naming the active organization could state something
-            false about what is being deleted.
-          */}
-          {owningOrg ? <> in {owningOrg}</> : null} will be deleted, with its sessions, ticket types
-          and images. This cannot be undone.
-        </p>
-      </Dialog>
+        onConfirm={(reason, why) => remove.mutate({ reason, why })}
+      />
     </div>
   );
 }

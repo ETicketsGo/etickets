@@ -4,6 +4,7 @@ import { LEGAL_ENTITIES, NotificationType } from '@eticketsgo/shared-types';
 import { NotificationTemplateService } from '../src/notifications/templates/notification-template.service';
 import { buildEmailView } from '../src/notifications/templates/email-view';
 import { escapeHtml, renderEmailHtml } from '../src/notifications/templates/email-html';
+import { renderEmailText } from '../src/notifications/templates/email-text';
 import {
   CAMPAIGN_TEMPLATES,
   TEMPLATE_KEYS,
@@ -125,22 +126,21 @@ const index: string[] = [];
 for (const locale of ['en', 'fr-CA'] as const) {
   for (const [type, payload, label] of CASES) {
     const rendered = templates.render(type, locale, payload);
-    const html = renderEmailHtml(
-      buildEmailView({
-        type,
-        locale,
-        subject: rendered.subject,
-        body: rendered.body,
-        payload,
-        helpUrl: HELP,
-      }),
-    );
+    const view = buildEmailView({
+      type,
+      locale,
+      subject: rendered.subject,
+      body: rendered.body,
+      payload,
+      helpUrl: HELP,
+    });
+    const html = renderEmailHtml(view);
     const name = `${locale}-${label}.html`;
     fs.writeFileSync(path.join(OUT, name), html);
     // The text part, as the email channel sends it beside the HTML (send-sample-emails reads it).
     fs.writeFileSync(
       path.join(OUT, `${locale}-${label}.txt`),
-      `Subject: ${rendered.subject}\n\n${rendered.body}\n`,
+      `Subject: ${rendered.subject}\n\n${renderEmailText(view)}`,
     );
     index.push(
       `<li><a href="${name}">${locale} &middot; ${label}</a><br /><span style="color:#6b7280">${escapeHtml(rendered.subject)}</span></li>`,
@@ -631,6 +631,71 @@ ALERTS.push(
         'in this environment for APP_ENV and the Redis it points at, and the Redis CLIENT LIST. ' +
         'Nothing was deleted: remove leftovers key by key after review (RUNBOOKS: "Keys from ' +
         'another environment in Redis").',
+    },
+    null,
+    'PRODUCTION',
+  ],
+  [
+    'CANCELLATION-REFUND-STALE',
+    {
+      kind: 'CANCELLATION_REFUND_STALE',
+      key: 'cancellation-refunds-stale',
+      summary: '3 refund(s) of cancelled shows are still unpaid after 48 hours',
+      facts: {
+        count: 3,
+        oldestRefundId: 'cmrefd0000000000000000002',
+        oldestStatus: 'REQUESTED',
+        oldestWaitingHours: 51,
+        organizationId: 'cmorg00000000000000000001',
+        effect: 'The buyers of a cancelled show have not had their money back yet.',
+      },
+      where:
+        'Admin console, Refunds & disputes > Refunds (REFUND_APPROVE, recent MFA): approve the ' +
+        'requested ones, retry the failed ones. A buyer gets 100% back in every cancellation.',
+    },
+    null,
+    'PRODUCTION',
+  ],
+  [
+    'PLATFORM-PAYOUT-ATTENTION',
+    {
+      kind: 'PLATFORM_PAYOUT_ATTENTION',
+      key: 'cmppay0000000000000000001',
+      summary: 'ETicketsGo earnings payout failed (USD 218.52)',
+      facts: {
+        platformPayoutId: 'cmppay0000000000000000001',
+        currency: 'usd',
+        amountMinor: 21852,
+        failureCode: 'account_closed',
+      },
+      where:
+        'Admin > Finance reconciliation > Money position (recent earnings payouts), and Stripe ' +
+        'Dashboard > Balance > Payouts. Organizer money is not affected. The next daily run pays ' +
+        'the company funds again once the cause (usually the bank account) is fixed.',
+    },
+    null,
+    'PRODUCTION',
+  ],
+  [
+    'CANCELLATION-COST-PENDING',
+    {
+      kind: 'CANCELLATION_COST_PENDING',
+      key: 'cmcost0000000000000000001',
+      summary: "A cancellation processing cost has waited 26 h for the provider's fee",
+      facts: {
+        costId: 'cmcost0000000000000000001',
+        bookingId: 'cmbook0000000000000000001',
+        refundId: 'cmrefd0000000000000000001',
+        organizationId: 'cmorg00000000000000000001',
+        provider: 'razorpay',
+        currency: 'INR',
+        attempts: 7,
+        reason: 'Razorpay has two captured payments on this order; a person must decide.',
+        effect: 'The booking is held out of payouts until the cost is known, entered or waived.',
+      },
+      where:
+        'Admin console, Payouts & reconciliation > Cancellation costs (FINANCE_RESOLVE, recent ' +
+        "MFA): decide who bears it, enter the provider dashboard's fee with its reference, or waive it.",
     },
     null,
     'PRODUCTION',

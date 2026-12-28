@@ -49,9 +49,9 @@ test.describe('creating an event', () => {
     await expect(kinds).toBeVisible({ timeout: 30_000 });
     await expect(kinds.getByRole('radio')).toHaveCount(7);
     await expect(page.getByText('Sessions, registrations and passes')).toBeVisible();
-    // Continue with nothing chosen says why it did not move on.
-    await page.getByRole('button', { name: 'Continue' }).click();
-    await expect(page.getByText('Choose the kind of event you are organizing')).toBeVisible();
+    // Continue is switched off until a kind is chosen, and the bar says why.
+    await expect(page.getByRole('button', { name: 'Continue' })).toBeDisabled();
+    await expect(page.getByText('Choose one to continue.')).toBeVisible();
 
     await kinds.getByRole('radio', { name: 'Comedy or theatre' }).check();
     await page.getByRole('button', { name: 'Continue' }).click();

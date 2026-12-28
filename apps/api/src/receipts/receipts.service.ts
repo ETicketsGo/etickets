@@ -1,3 +1,4 @@
+import { isReservedEmail } from '@eticketsgo/shared-types';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -162,7 +163,10 @@ export class ReceiptsService {
       issuedAt,
       currency: booking.currency,
       seller,
-      buyer: { name: booking.buyerName, email: booking.buyerEmail },
+      buyer: {
+        name: booking.buyerName,
+        email: isReservedEmail(booking.buyerEmail) ? null : booking.buyerEmail,
+      },
       order: {
         bookingId: booking.id,
         reference: booking.reference,
@@ -345,7 +349,10 @@ export class ReceiptsService {
       issuedAt,
       currency: booking.currency,
       seller,
-      buyer: { name: booking.buyerName, email: booking.buyerEmail },
+      buyer: {
+        name: booking.buyerName,
+        email: isReservedEmail(booking.buyerEmail) ? null : booking.buyerEmail,
+      },
       order: {
         bookingId: booking.id,
         reference: booking.reference,
@@ -476,7 +483,10 @@ export class ReceiptsService {
       issuedAt,
       currency: sale.currency,
       seller: this.sellerFrom(organization),
-      buyer: { name: booking.buyerName, email: booking.buyerEmail },
+      buyer: {
+        name: booking.buyerName,
+        email: isReservedEmail(booking.buyerEmail) ? null : booking.buyerEmail,
+      },
       order: saleDoc?.order ?? {
         bookingId: booking.id,
         reference: booking.reference,

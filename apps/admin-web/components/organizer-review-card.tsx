@@ -13,6 +13,7 @@ import {
   dateOnly,
   type Organization,
 } from '@eticketsgo/web-kit';
+import type { ApplicationItemState, ApplicationRequirement } from '@eticketsgo/shared-types';
 import { CountryLabel } from './country-filter';
 import { statusWords } from '../lib/words';
 
@@ -32,6 +33,29 @@ import { statusWords } from '../lib/words';
  *    record. The console had no way to give that reason, so the refusal was a dead end.
  *  - After a decision the card said "This organizer is approved." and nothing about it.
  */
+const REQUIREMENT_WORDS: Record<ApplicationRequirement, string> = {
+  APPROVAL: 'Needed for approval',
+  PAID_SALES: 'Needed for paid tickets',
+  RECOMMENDED: 'Recommended',
+};
+const ITEM_WORDS: Record<ApplicationItemState, string> = {
+  DONE: 'Given',
+  MISSING: 'Missing',
+  PENDING_VERIFICATION: 'Being checked',
+  NEEDS_CORRECTION: 'Correction asked',
+  NOT_NEEDED: 'Not needed',
+};
+const ITEM_TONE: Record<
+  ApplicationItemState,
+  'success' | 'warning' | 'info' | 'error' | 'neutral'
+> = {
+  DONE: 'success',
+  MISSING: 'warning',
+  PENDING_VERIFICATION: 'info',
+  NEEDS_CORRECTION: 'error',
+  NOT_NEEDED: 'neutral',
+};
+
 export function OrganizerReviewCard({ org }: { org: Organization }) {
   const qc = useQueryClient();
   const toast = useToast();
@@ -44,6 +68,33 @@ export function OrganizerReviewCard({ org }: { org: Organization }) {
     queryKey: ['admin', 'organizer-review-signals', org.id],
     queryFn: () => api.admin.organizerReviewSignals(org.id),
     enabled: pending,
+  });
+  // The organizer's own checklist, every item with what is on file: the one review screen.
+  const application = useQuery({
+    queryKey: ['admin', 'organizer-application', org.id],
+    queryFn: () => api.admin.organizerApplication(org.id),
+    enabled: pending,
+  });
+  // Items the reviewer is asking to be corrected, with what to change.
+  const [asks, setAsks] = useState<Record<string, string>>({});
+  const asked = Object.entries(asks).filter(([, note]) => note.trim().length > 0);
+  const corrections = useMutation({
+    mutationFn: () =>
+      api.admin.requestOrganizerCorrections(
+        org.id,
+        asked.map(([key, note]) => ({ key, note: note.trim() })),
+      ),
+    onSuccess: () => {
+      toast.push(
+        `Sent. ${org.name} has been emailed each item to correct, with a link to fix it.`,
+        'success',
+      );
+      setAsks({});
+      qc.invalidateQueries({ queryKey: ['admin', 'organizer-application', org.id] });
+      qc.invalidateQueries({ queryKey: ['admin', 'organizers'] });
+      qc.invalidateQueries({ queryKey: ['admin', 'dashboard'] });
+    },
+    onError: (e) => toast.push(errorMessage(e), 'error'),
   });
   const missing = signals.data?.identity.missing ?? [];
 
@@ -93,14 +144,145 @@ export function OrganizerReviewCard({ org }: { org: Organization }) {
     );
   }
 
+  const app = application.data;
+  const submitted = app?.stage === 'UNDER_REVIEW';
   const ageDays = signals.data?.owner?.accountAgeDays;
   const others = signals.data?.otherOrganizationsByOwner ?? [];
   const lookAlikes = signals.data?.nameCollisions ?? [];
   const overrideReady = missing.length === 0 || override.trim().length >= 10;
 
   return (
-    <Card title="Review">
-      <div className="space-y-4">
+    <Card
+      title="Application review"
+      action={
+        app ? (
+          <Badge
+            tone={submitted ? 'info' : app.stage === 'ACTION_REQUIRED' ? 'warning' : 'neutral'}
+          >
+            {app.stageLabel}
+          </Badge>
+        ) : undefined
+      }
+    >
+      <div className="space-y-4" data-testid="application-review">
+        {app && (
+          <p className="text-brand-ui text-text-secondary">
+            {submitted
+              ? `Submitted ${app.submittedForReviewAt ? dateOnly(app.submittedForReviewAt) : ''}. Everything approval needs is below; ask for a correction on any item, or decide.`
+              : app.stage === 'ACTION_REQUIRED'
+                ? `You asked for corrections${app.correctionsRequestedAt ? ` on ${dateOnly(app.correctionsRequestedAt)}` : ''}. It is their turn; they come back to the queue when they resubmit.`
+                : 'They have not submitted yet, so this is not in your queue. You can still decide now as Super Admin.'}
+          </p>
+        )}
+        {app && (
+          <div className="overflow-x-auto">
+            <table className="w-full text-brand-ui">
+              <thead>
+                <tr className="text-left text-brand-meta text-text-muted">
+                  <th className="py-1 pr-3 font-medium">Item</th>
+                  <th className="py-1 pr-3 font-medium">On file</th>
+                  <th className="py-1 pr-3 font-medium">State</th>
+                  <th className="py-1 font-medium">Ask to correct</th>
+                </tr>
+              </thead>
+              <tbody>
+                {app.items.map((item) => {
+                  const asking = item.key in asks;
+                  return (
+                    <tr
+                      key={item.key}
+                      className="border-t border-border align-top"
+                      data-testid={`review-item-${item.key}`}
+                    >
+                      <td className="py-2 pr-3">
+                        <p className="font-medium text-text-primary">{item.title}</p>
+                        <p className="text-brand-meta text-text-muted">
+                          {REQUIREMENT_WORDS[item.requirement]}
+                        </p>
+                      </td>
+                      <td className="max-w-xs break-words py-2 pr-3 text-text-primary">
+                        {item.summary ?? <span className="text-text-muted">Not given</span>}
+                        {item.note ? (
+                          <p className="text-brand-meta text-status-warning">Asked: {item.note}</p>
+                        ) : null}
+                      </td>
+                      <td className="whitespace-nowrap py-2 pr-3">
+                        <Badge tone={ITEM_TONE[item.state]}>{ITEM_WORDS[item.state]}</Badge>
+                      </td>
+                      <td className="min-w-[12rem] py-2">
+                        <label className="flex items-center gap-2 text-brand-meta text-text-secondary">
+                          <input
+                            type="checkbox"
+                            checked={asking}
+                            onChange={(e) =>
+                              setAsks((prev) => {
+                                const next = { ...prev };
+                                if (e.target.checked) next[item.key] = '';
+                                else delete next[item.key];
+                                return next;
+                              })
+                            }
+                          />
+                          Ask
+                        </label>
+                        {asking && (
+                          <Textarea
+                            id={`correct-${item.key}`}
+                            label="What should they change?"
+                            rows={2}
+                            value={asks[item.key]}
+                            onChange={(e) =>
+                              setAsks((prev) => ({ ...prev, [item.key]: e.target.value }))
+                            }
+                          />
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {app && (
+          <div className="space-y-2">
+            <label className="flex items-center gap-2 text-brand-meta text-text-secondary">
+              <input
+                type="checkbox"
+                checked={'other' in asks}
+                onChange={(e) =>
+                  setAsks((prev) => {
+                    const next = { ...prev };
+                    if (e.target.checked) next.other = '';
+                    else delete next.other;
+                    return next;
+                  })
+                }
+              />
+              Add a general note to the corrections
+            </label>
+            {'other' in asks && (
+              <Textarea
+                id="correct-other"
+                label="General note"
+                rows={2}
+                value={asks.other}
+                onChange={(e) => setAsks((prev) => ({ ...prev, other: e.target.value }))}
+              />
+            )}
+            <Button
+              variant="secondary"
+              loading={corrections.isPending}
+              disabled={corrections.isPending || asked.length === 0}
+              onClick={() => corrections.mutate()}
+            >
+              {asked.length === 0
+                ? 'Ask for corrections'
+                : `Ask for ${asked.length} correction${asked.length === 1 ? '' : 's'}`}
+            </Button>
+          </div>
+        )}
+
         <div className="space-y-2 text-brand-ui">
           <p className="font-medium text-text-primary">Who they say they are</p>
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">

@@ -31,6 +31,22 @@ export class ReviewsService {
    * before it (see `movieRatingsFor`).
    */
   async create(user: RequestUser, input: CreateReviewInput) {
+    return this.rateAs(user.id, input);
+  }
+
+  /**
+   * The same rule for a person identified some other way than a session: today the signed
+   * one-time link in a "How was it?" email (retention/event-feedback.service.ts). Every check
+   * above still applies - the link names WHO, never whether they may rate.
+   *
+   * `onThisListing`: the rating must land on THIS event, the one the person was asked about.
+   * For a film, an earlier rating through another cinema's listing is moved here (one voice
+   * per person per film still holds: the old row is removed in the same transaction) instead of
+   * updating the old row in place, where this organizer's view would never see it while their
+   * "answered" count went up.
+   */
+  async rateAs(userId: string, input: CreateReviewInput, opts: { onThisListing?: boolean } = {}) {
+    const user = { id: userId };
     const now = new Date();
     const [event, bookings] = await Promise.all([
       this.prisma.event.findUnique({
@@ -55,6 +71,31 @@ export class ReviewsService {
         'You can rate this once your show has started.',
         HttpStatus.FORBIDDEN,
       );
+    }
+
+    if (event.movieId && opts.onThisListing) {
+      const movieId = event.movieId;
+      // A rating with no comment keeps what they wrote before, wherever they wrote it.
+      const previous = input.comment
+        ? null
+        : await this.prisma.review.findFirst({
+            where: { userId: user.id, event: { movieId }, comment: { not: null } },
+            orderBy: { updatedAt: 'desc' },
+            select: { comment: true },
+          });
+      const comment = input.comment ?? previous?.comment ?? undefined;
+      const [, review] = await this.prisma.$transaction([
+        this.prisma.review.deleteMany({
+          where: { userId: user.id, eventId: { not: input.eventId }, event: { movieId } },
+        }),
+        this.prisma.review.upsert({
+          where: { eventId_userId: { eventId: input.eventId, userId: user.id } },
+          create: { eventId: input.eventId, userId: user.id, rating: input.rating, comment },
+          update: { rating: input.rating, comment },
+          select: REVIEW_SELECT,
+        }),
+      ]);
+      return review;
     }
 
     if (event.movieId) {

@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import {
@@ -67,6 +68,7 @@ const USER_STATUSES = ['ACTIVE', 'SUSPENDED'];
 
 export default function AdminUsers() {
   const maySuspend = useHolds('USER_SUSPEND');
+  const mayReadMessages = useHolds('BOOKING_READ');
   const [page, setPage] = useState(1);
   const [q, setQ] = useState('');
   // Role, status and search are local; the country is in the URL (see `useCountryParam`).
@@ -164,6 +166,23 @@ export default function AdminUsers() {
       Suspend, reinstate and sign out everywhere, only for an operator holding USER_SUSPEND. The
       column is not drawn at all without it: an empty column on every row reads as broken.
     */
+    ...(mayReadMessages
+      ? [
+          {
+            key: 'messages',
+            header: 'Messages',
+            render: (u: AdminUser) =>
+              u.status === 'DELETED' ? null : (
+                <Link
+                  href={`/admin/users/${u.id}/communications`}
+                  className="text-brand-ui font-medium text-action-primary hover:underline"
+                >
+                  Messages
+                </Link>
+              ),
+          },
+        ]
+      : []),
     ...(maySuspend
       ? [
           {

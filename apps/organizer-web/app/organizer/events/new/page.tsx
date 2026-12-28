@@ -1,5 +1,6 @@
 'use client';
 
+import { previewPriceText } from '@/components/create-event/preview-price';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useRef, useState, type FocusEvent, type ReactNode } from 'react';
@@ -1272,14 +1273,14 @@ function NewEventWizard() {
         ? `${newVenue.name}${newVenue.city ? `, ${newVenue.city}` : ''}`
         : 'No venue yet';
   const previewFromMinor = fromPriceMinor({ admission, sessions, tickets });
-  const previewPrice =
-    previewFromMinor === 0
-      ? 'Free'
-      : previewFromMinor !== null
-        ? money(previewFromMinor, eventCurrency)
-        : admission === 'seated'
-          ? 'Priced from the seat map'
-          : 'No price yet';
+  // A US event's buyers see an all-in price the wizard cannot work out: no face number (#785).
+  const buyerPrice = previewPriceText({
+    fromMinor: previewFromMinor,
+    currency: eventCurrency,
+    seated: admission === 'seated',
+    money,
+  });
+  const previewPrice = buyerPrice.text;
   const cover = images[0];
   const previewImage: PreviewImage | null = cover
     ? {
@@ -1303,7 +1304,7 @@ function NewEventWizard() {
       where={previewWhere}
       organizer={activeOrg.name}
       price={previewPrice}
-      showFrom={previewFromMinor !== null && previewFromMinor > 0}
+      showFrom={buyerPrice.showFrom}
     />
   );
 
@@ -1361,7 +1362,7 @@ function NewEventWizard() {
             ) : (
               <span className="text-brand-meta text-text-muted">Choose one to continue.</span>
             )}
-            <Button onClick={() => startExperience(picked)} className="ml-auto">
+            <Button onClick={() => startExperience(picked)} disabled={!picked} className="ml-auto">
               Continue{' '}
               <ArrowRight aria-hidden="true" className="hidden h-4 w-4 min-[22.5em]:inline" />
             </Button>

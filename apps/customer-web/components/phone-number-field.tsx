@@ -40,8 +40,16 @@ export interface PhoneNumberState {
  * The browser half is read after hydration, never during render: the zone does not exist on
  * the server, and a first render that disagrees with the server's is a hydration error.
  */
-export function usePhoneNumber(): PhoneNumberState {
-  const guess = usePhoneCountryGuess();
+export function usePhoneNumber(options: { countries?: readonly string[] } = {}): PhoneNumberState {
+  const allowed = options.countries;
+  const rawGuess = usePhoneCountryGuess();
+  // With a short list (guest checkout: India and the US), the visitor's country when it is on
+  // the list, otherwise the first one; the select never shows a country it does not offer.
+  const guess = allowed
+    ? rawGuess && allowed.includes(rawGuess)
+      ? rawGuess
+      : allowed[0]
+    : rawGuess;
   const [chosen, setChosen] = useState<string | null>(null);
   const [national, setNational] = useState('');
 
@@ -49,10 +57,17 @@ export function usePhoneNumber(): PhoneNumberState {
   return {
     country,
     national,
-    e164: toE164(country, national),
+    // Empty while the box holds a foreign "+..." number (see `type`): nothing valid to send.
+    e164: national.startsWith('+') ? '' : toE164(country, national),
     setCountry: (code) => setChosen(code),
     type: (typed) => {
       const read = readTypedNumber(typed, country);
+      if (read.country && allowed && !allowed.includes(read.country)) {
+        // A pasted number from a country this list does not offer (+44 ...): keep exactly what
+        // was typed, so it is refused as invalid, never re-read as a number in the chosen one.
+        setNational(typed.trim());
+        return;
+      }
       if (read.country) setChosen(read.country);
       setNational(read.national);
     },
@@ -87,8 +102,10 @@ export function PhoneNumberField({
   required,
   autoFocus,
   error,
+  hint,
   onEdit,
   countryOnly = false,
+  countries,
   brand = false,
 }: {
   phone: PhoneNumberState;
@@ -99,10 +116,17 @@ export function PhoneNumberField({
   required?: boolean;
   autoFocus?: boolean;
   error?: string;
+  /** A line under the number box, read out with it. */
+  hint?: string;
   /** Called on any change, so a form can clear an error about the number. */
   onEdit?: () => void;
   /** Only the country select, for a moment when no number can be used. */
   countryOnly?: boolean;
+  /**
+   * Offer only these countries (ISO codes), as a narrow code select beside the number at every
+   * width, with no "choose" option: guest checkout offers India and the US.
+   */
+  countries?: readonly string[];
   /**
    * Draw the two fields in brand tokens, for a page inside `data-brand="customer"` (the account
    * pages). The same fields, ids, labels and behaviour; only the classes differ. Sign-in keeps
@@ -115,9 +139,13 @@ export function PhoneNumberField({
   return (
     <div
       className={
-        countryOnly
-          ? 'grid grid-cols-1'
-          : 'grid grid-cols-1 gap-3 sm:grid-cols-[11rem_minmax(0,1fr)]'
+        countries
+          ? // Code beside the number; with large text on a narrow phone the number wraps under
+            // the code instead of being squeezed to nothing (WCAG 1.4.10 reflow check).
+            'flex flex-wrap items-start gap-3 [&>*:first-child]:w-[7.5rem] [&>*:first-child]:shrink-0 [&>*:last-child]:min-w-[min(9rem,100%)] [&>*:last-child]:flex-1'
+          : countryOnly
+            ? 'grid grid-cols-1'
+            : 'grid grid-cols-1 gap-3 sm:grid-cols-[11rem_minmax(0,1fr)]'
       }
     >
       <CountrySelect
@@ -130,10 +158,13 @@ export function PhoneNumberField({
         }}
         required={required}
       >
-        <option value="">{countryPlaceholder}</option>
-        {PHONE_COUNTRIES.map((c) => (
+        {countries ? null : <option value="">{countryPlaceholder}</option>}
+        {(countries
+          ? PHONE_COUNTRIES.filter((c) => countries.includes(c.code))
+          : PHONE_COUNTRIES
+        ).map((c) => (
           <option key={c.code} value={c.code}>
-            {c.name} +{c.callingCode}
+            {countries ? `${c.code} +${c.callingCode}` : `${c.name} +${c.callingCode}`}
           </option>
         ))}
       </CountrySelect>
@@ -153,6 +184,7 @@ export function PhoneNumberField({
           }}
           required={required}
           error={error}
+          hint={hint}
         />
       )}
     </div>

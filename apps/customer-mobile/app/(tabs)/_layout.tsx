@@ -4,6 +4,7 @@ import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { palette } from '@/theme';
 import { haptics } from '@/ui';
+import { useT } from '@/i18n';
 
 /**
  * The storefront's phone navigation (DESIGN-SYSTEM.md section 5): four items, Home,
@@ -32,6 +33,7 @@ export default function TabsLayout() {
   // 60 + the gesture-bar inset (the design system asks for at least 56 plus safe area); a fixed height would put the
   // labels under the system's own bar on a phone with gesture navigation.
   const insets = useSafeAreaInsets();
+  const t = useT();
   return (
     <Tabs
       screenOptions={{
@@ -55,8 +57,8 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Home',
-          tabBarAccessibilityLabel: 'Home',
+          title: t('common.nav.home'),
+          tabBarAccessibilityLabel: t('mobile.tabs.homeLabel'),
           tabBarIcon: ({ focused }) => (
             <TabIcon name={focused ? 'home' : 'home-outline'} focused={focused} />
           ),
@@ -65,8 +67,8 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="search"
         options={{
-          title: 'Explore',
-          tabBarAccessibilityLabel: 'Explore events',
+          title: t('common.nav.explore'),
+          tabBarAccessibilityLabel: t('mobile.tabs.explore'),
           tabBarIcon: ({ focused }) => (
             <TabIcon name={focused ? 'compass' : 'compass-outline'} focused={focused} />
           ),
@@ -75,8 +77,8 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="tickets"
         options={{
-          title: 'Tickets',
-          tabBarAccessibilityLabel: 'My tickets',
+          title: t('common.nav.tickets'),
+          tabBarAccessibilityLabel: t('mobile.tabs.tickets'),
           tabBarIcon: ({ focused }) => (
             <TabIcon name={focused ? 'ticket' : 'ticket-outline'} focused={focused} />
           ),
@@ -85,8 +87,8 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="profile"
         options={{
-          title: 'Account',
-          tabBarAccessibilityLabel: 'Account and settings',
+          title: t('common.nav.account'),
+          tabBarAccessibilityLabel: t('mobile.tabs.account'),
           tabBarIcon: ({ focused }) => (
             <TabIcon name={focused ? 'person' : 'person-outline'} focused={focused} />
           ),

@@ -95,12 +95,16 @@
     "body": "L'accès à votre billet a été révoqué."
   },
   "ORGANIZATION_REGISTERED": {
-    "subject": "Nouveaux organisateurs en attente d'approbation",
-    "body": "{organization} s'est inscrit et attend une révision. Contact : {contact}. Ouvrez la file de révision pour voir toutes les personnes en attente. Nous envoyons au plus un de ces courriels par heure. Un organisateur ne peut pas vendre de billets tant qu'un administrateur ne l'a pas approuvé."
+    "subject": "Demandes d'organisateurs en attente de révision",
+    "body": "{organization} a envoyé une demande complète et attend une révision. Contact : {contact}. Ouvrez la file de révision pour voir toutes les personnes en attente. Nous envoyons au plus un de ces courriels par heure."
   },
   "ORGANIZATION_APPROVED": {
     "subject": "{organization} est approuvé",
     "body": "{organization} a été approuvé et peut maintenant vendre des billets. Ouvrez la console organisateur pour ajouter vos lieux et vos événements."
+  },
+  "ORGANIZATION_CHANGES_REQUESTED": {
+    "subject": "{organization} : quelques corrections avant l'approbation",
+    "body": "Avant de pouvoir approuver {organization}, veuillez corriger ce qui suit. {corrections} Ouvrez votre liste de vérification, corrigez chaque élément, puis renvoyez-la pour révision."
   },
   "ORGANIZATION_REJECTED": {
     "subject": "{organization} n'a pas été approuvé",
@@ -129,6 +133,38 @@
     "subject": "« {event} » est en ligne mais ne peut pas être vendu",
     "body": "Les clients trouvent « {event} » et sont refusés au paiement. {reason} Ouvrez l'événement dans votre console organisateur pour corriger cela."
   },
+  "EVENT_LIFECYCLE_CHANGED": {
+    "subject_CANCELLED": "Événement annulé par l'organisateur : {event}",
+    "subject_SHOW_CANCELLED": "Représentation annulée par l'organisateur : {event}",
+    "subject_RESCHEDULED": "Représentation déplacée par l'organisateur : {event}",
+    "subject_ARCHIVED": "Événement supprimé par l'organisateur et archivé : {event}",
+    "subject_PAUSED": "Vente de billets suspendue par l'organisateur : {event}",
+    "body_CANCELLED": "{actor} chez {organization} a annulé « {event} ». Statut : {from} à {to}.{reason}",
+    "body_SHOW_CANCELLED": "{actor} chez {organization} a annulé la représentation de « {event} » du {when}.{reason}",
+    "body_RESCHEDULED": "{actor} chez {organization} a déplacé une représentation de « {event} » du {was} au {now}.",
+    "body_ARCHIVED": "{actor} chez {organization} a supprimé « {event} ». L'événement a plutôt été archivé : sa fiche et son historique restent dans la console d'administration. Statut : {from} à {to}.{reason}",
+    "body_PAUSED": "{actor} chez {organization} a suspendu la vente de billets pour « {event} ». Statut : {from} à {to}. Personne ne peut acheter avant la reprise.",
+    "actor": "{name} ({role})",
+    "moreDates": "{first}, et {count, plural, one {# autre date} other {# autres dates}}",
+    "noDates": "Aucune date restante",
+    "status": {
+      "DRAFT": "Brouillon",
+      "UNDER_REVIEW": "En révision",
+      "PUBLISHED": "Publié",
+      "PAUSED": "En pause",
+      "SOLD_OUT": "Complet",
+      "CANCELLED": "Annulé",
+      "COMPLETED": "Terminé",
+      "ARCHIVED": "Archivé"
+    },
+    "role": {
+      "ORGANIZER_OWNER": "propriétaire de l'organisation",
+      "ORGANIZER_MANAGER": "gestionnaire de l'organisation",
+      "CHECKIN_STAFF": "personnel d'accueil",
+      "ADMIN": "administrateur de la plateforme",
+      "SUPER_ADMIN": "super-administrateur de la plateforme"
+    }
+  },
   "EVENT_PAUSED_BY_ADMIN": {
     "subject": "ETicketsGo a suspendu la vente de « {event} »",
     "body": "ETicketsGo a suspendu « {event} » : les billets ne sont plus en vente.{reason} Les billets déjà vendus restent valides. Corrigez ce que la raison indique, puis écrivez au soutien ETicketsGo depuis Aide et soutien dans votre console organisateur pour demander la reprise des ventes. Seul ETicketsGo peut lever cette suspension."
@@ -136,6 +172,16 @@
   "EVENT_RESUMED_BY_ADMIN": {
     "subject": "« {event} » est de nouveau en vente",
     "body": "ETicketsGo a levé la suspension de « {event} ». Les billets sont de nouveau en vente."
+  },
+  "EVENT_CANCELLED_BY_ADMIN": {
+    "subject": "ETicketsGo a annulé « {event} »",
+    "body": "ETicketsGo a annulé « {event} »{when}.{reason} Chaque acheteur récupère tout ce qu'il a payé et en est informé par courriel. {cost} Vous pouvez voir et approuver les remboursements dans la page Remboursements de l'événement, dans votre console d'organisateur. ETicketsGo peut aussi les approuver : les acheteurs sont remboursés dans tous les cas.",
+    "costOrganizerFault": "ETicketsGo l'a annulé en raison d'un problème de votre côté : vous payez donc les frais de traitement que le fournisseur de paiement conserve sur chaque remboursement. Ils sont retenus sur votre prochain versement.",
+    "costOrganizerOther": "ETicketsGo a décidé que vous payez les frais de traitement que le fournisseur de paiement conserve sur chaque remboursement. Ils sont retenus sur votre prochain versement.",
+    "costPlatform": "ETicketsGo paie les frais de traitement que le fournisseur de paiement conserve sur chaque remboursement. Ils ne vous sont pas facturés, et les frais d'organisateur que vous avez payés sur ces réservations vous sont rendus.",
+    "when": " pour la date du {date}",
+    "paidByYou": "Payés par vous",
+    "paidByETicketsGo": "Payés par ETicketsGo"
   },
   "BILLING_PAYMENT_FAILED": {
     "yourPlan": "payant",
@@ -342,6 +388,8 @@
     "body": "Votre mot de passe vient d'être modifié et vous avez été déconnecté partout. Si ce n'était pas vous, réinitialisez-le immédiatement et contactez le soutien."
   },
   "labels": {
+    "joinLink": "Rejoindre en ligne",
+    "joinInstructions": "Comment rejoindre",
     "eventTitle": "Événement",
     "when": "Date et heure",
     "seats": "Sièges",
@@ -361,6 +409,7 @@
     "amountToGiveBack": "Montant à rendre",
     "ticketNumber": "Numéro du billet",
     "contact": "Contact",
+    "corrections": "À corriger",
     "problem": "Problème",
     "why": "Ce qui s'est passé",
     "bank": "Banque",
@@ -390,7 +439,13 @@
     "dispute": "Contestation",
     "detail": "Détail",
     "settlementAmount": "Montant du règlement",
-    "outcome": "Résultat"
+    "outcome": "Résultat",
+    "processingFee": "Frais de traitement des remboursements",
+    "schedule": "Horaire",
+    "statusChange": "Statut",
+    "actedBy": "Fait par",
+    "actedAt": "Fait le",
+    "show": "Représentation"
   },
   "cta": {
     "viewTickets": "Voir mes billets",
@@ -402,7 +457,9 @@
     "openInvitation": "Ouvrir l'invitation",
     "openLink": "Ouvrir ETicketsGo",
     "openSupportItem": "Ouvrir dans la console d'administration",
-    "reviewChanges": "Examiner les modifications"
+    "reviewChanges": "Examiner les modifications",
+    "openAdminEvent": "Ouvrir l'événement",
+    "openReports": "Ouvrir les rapports de ventes"
   },
   "layout": {
     "whyTransactional": "Vous recevez ce courriel en raison d'une réservation ou d'une action sur votre compte ETicketsGo.",
@@ -414,9 +471,14 @@
     "legal": "ETicketsGo {year}",
     "termsLabel": "Conditions",
     "privacyLabel": "Confidentialité",
-    "technicalTitle": "Référence"
+    "technicalTitle": "Référence",
+    "whyFeedback": "Vous recevez ce courriel parce que vous avez assisté à un événement réservé avec votre compte ETicketsGo.",
+    "unsubscribeFeedback": "Ne plus recevoir ces courriels",
+    "whyAdminMessage": "Vous recevez ce courriel parce qu'un membre de l'équipe ETicketsGo vous a écrit personnellement au sujet de votre compte.",
+    "whySalesSummary": "Vous recevez ce courriel parce que vous gérez cette organisation sur ETicketsGo. Pour l'arrêter, désactivez « Sommaire quotidien des ventes » dans vos préférences de notification."
   },
   "leads": {
+    "ORGANIZER_DAILY_SALES_SUMMARY": "Voici comment vos événements se sont vendus le {day}.",
     "BOOKING_CONFIRMED": "Votre réservation est confirmée. Voici les détails. Présentez le code QR de vos billets à l'entrée.",
     "EVENT_REMINDER": "Votre représentation approche. Gardez le code QR de vos billets prêt à l'entrée.",
     "EVENT_SUBMITTED": "Un événement attend votre examen. Il ne peut pas être mis en vente avant qu'un administrateur l'approuve.",
@@ -461,14 +523,16 @@
     "ATTENDEE_ACCEPTED": "Un billet que vous avez partagé a été récupéré. Vous n'avez rien à faire.",
     "ATTENDEE_DECLINED": "Une invitation pour votre billet a été refusée. Le billet est toujours à vous et vous pouvez inviter une autre personne depuis votre compte.",
     "SHARE_CREATED": "Un accès {permission} à un billet vous a été transmis. Ouvrez le lien pour le consulter.",
-    "ORGANIZATION_REGISTERED": "Un organisateur s'est inscrit et attend son examen. Nous envoyons au plus un de ces courriels par heure : d'autres personnes peuvent donc attendre aussi. Un organisateur ne peut pas vendre de billets avant qu'un administrateur l'approuve. Ouvrez la file d'examen pour voir tout le monde.",
+    "ORGANIZATION_REGISTERED": "Un organisateur a envoyé une demande complète et attend son examen. Nous envoyons au plus un de ces courriels par heure : d'autres personnes peuvent donc attendre aussi. Ouvrez la file d'examen pour voir tout le monde.",
     "ORGANIZATION_APPROVED": "Votre organisation a été approuvée et peut maintenant vendre des billets. Ouvrez la console d'organisateur pour ajouter vos lieux et vos événements.",
+    "ORGANIZATION_CHANGES_REQUESTED": "Nous avons examiné votre demande et avons besoin de quelques corrections avant de vous approuver. Ouvrez votre liste de vérification : chaque élément mène à l'endroit où le corriger. Renvoyez-la ensuite pour révision.",
     "ORGANIZATION_REJECTED": "Votre organisation n'a pas été approuvée. Communiquez avec le soutien si vous souhaitez en discuter.",
     "EVENT_APPROVED": "Votre événement a été approuvé et est maintenant publié. Ouvrez la console organisateur pour le consulter.",
     "EVENT_REJECTED": "Votre événement n'a pas été approuvé. Apportez les modifications et soumettez-le de nouveau.",
     "EVENT_NOT_SELLABLE": "Les clients peuvent trouver cet événement, mais sont refusés au moment du paiement. Ouvrez l'événement dans votre console d'organisateur pour corriger le problème.",
     "EVENT_PAUSED_BY_ADMIN": "ETicketsGo a mis cet événement en pause : les billets ne sont donc pas en vente. Les billets déjà vendus restent valides. Corrigez ce que le motif indique, puis écrivez au soutien ETicketsGo depuis Aide et soutien dans votre console d'organisateur pour demander la reprise des ventes. Seul ETicketsGo peut lever cette pause.",
     "EVENT_RESUMED_BY_ADMIN": "ETicketsGo a levé la pause. Les billets sont de nouveau en vente.",
+    "EVENT_CANCELLED_BY_ADMIN": "ETicketsGo a annulé cet événement. Chaque acheteur récupère tout ce qu'il a payé.",
     "PAYOUT_ACCOUNT_UPDATED": {
       "saved": "Votre compte bancaire de versement a été enregistré. Il reste en attente de vérification jusqu'à ce que l'équipe ETicketsGo le vérifie. Si ce n'était pas vous, communiquez avec le soutien maintenant et changez votre mot de passe.",
       "verified": "L'équipe ETicketsGo a vérifié votre compte bancaire de versement. Connectez-vous et ouvrez Versements pour confirmer que ce compte est le vôtre : les règlements peuvent attendre votre confirmation. S'il ne s'agit pas de votre compte, choisissez Signaler un problème, ce qui arrête immédiatement tout versement vers ce compte.",
@@ -506,7 +570,14 @@
     "SETTLEMENT_RELEASED": "Un versement pour vos ventes de billets a été libéré vers votre compte bancaire. Il peut falloir jusqu'à un jour ouvrable pour qu'il apparaisse dans votre compte. Ouvrez Versements pour voir chaque réservation qu'il couvre.",
     "TRANSFER_FAILED": "Un virement de règlement vers un organisateur n'a pas abouti. Ouvrez la console d'administration et vérifiez le règlement avant de faire quoi que ce soit d'autre.",
     "PAYMENT_DISPUTE_OPENED": "Un client a contesté un paiement par carte auprès de sa banque. Ouvrez le litige dans la console d'administration et examinez-le avant la date limite des preuves.",
-    "PAYMENT_DISPUTE_CLOSED": "Un litige sur un paiement par carte a été tranché. Consultez le résultat ci-dessous; la file des litiges dans la console d'administration contient le dossier complet."
+    "PAYMENT_DISPUTE_CLOSED": "Un litige sur un paiement par carte a été tranché. Consultez le résultat ci-dessous; la file des litiges dans la console d'administration contient le dossier complet.",
+    "EVENT_LIFECYCLE_CHANGED": {
+      "CANCELLED": "Un organisateur a annulé un événement révisé par votre équipe. Les acheteurs sont avisés et des remboursements sont ouverts pour les réservations payées.",
+      "SHOW_CANCELLED": "Un organisateur a annulé une représentation d'un événement révisé par votre équipe. Les acheteurs de cette représentation sont avisés.",
+      "RESCHEDULED": "Un organisateur a déplacé une représentation d'un événement révisé par votre équipe. Les détenteurs de billets sont avisés de la nouvelle heure.",
+      "ARCHIVED": "Un organisateur a supprimé un événement révisé par votre équipe. L'événement a été archivé plutôt que retiré : sa fiche et son historique restent dans la console d'administration.",
+      "PAUSED": "Un organisateur a suspendu la vente de billets d'un événement révisé par votre équipe. Personne ne peut acheter avant la reprise."
+    }
   },
   "campaign": {
     "why": "Vous recevez ce courriel parce que vous avez accepté de recevoir des nouvelles de {organizer} au sujet de {topic}.",
@@ -546,6 +617,15 @@
       "BANK_TRANSFER": "virement bancaire"
     }
   },
+  "review": {
+    "when": "Quand",
+    "dates": "Dates",
+    "moreDates": "et {count, plural, one {# autre date} other {# autres dates}}, du {first} au {last}",
+    "venue": "Lieu",
+    "tickets": "Billets",
+    "free": "Gratuit",
+    "range": "{lo} à {hi}"
+  },
   "changes": {
     "none": "Aucun",
     "longText": "{count} caractères : « {excerpt} »",
@@ -569,7 +649,7 @@
     },
     "labels": {
       "status": "Statut",
-      "submittedAt": "Envoyé",
+      "submittedAt": "Soumis",
       "changeCount": "Modifications",
       "more": "Autres",
       "changedFields": "Modifié"
@@ -674,5 +754,32 @@
     "VIEW": "en lecture seule",
     "GUEST": "invité",
     "TRANSFER": "de transfert"
+  },
+  "FEEDBACK_REQUEST": {
+    "subject": "Comment était {event}?",
+    "body": "Merci d'avoir assisté à {event}. Comment était-ce? Choisissez une note ci-dessous. Cela ne prend que quelques secondes, et vous pourrez ajouter un commentaire à la page suivante si vous le souhaitez.",
+    "bodyWithOrganizer": "Merci d'avoir assisté à {event}. Comment était-ce? Choisissez une note ci-dessous. Cela ne prend que quelques secondes, aide {organizer} à préparer la suite, et vous pourrez ajouter un commentaire à la page suivante si vous le souhaitez.",
+    "choicesPrompt": "1 est faible, 5 est excellent.",
+    "choice": {
+      "1": "1",
+      "2": "2",
+      "3": "3",
+      "4": "4",
+      "5": "5"
+    },
+    "choiceLabel": "Donner la note de {rating} sur 5"
+  },
+  "ADMIN_MESSAGE": {
+    "subject": "Un message d'ETicketsGo",
+    "body": "L'équipe ETicketsGo a un message pour vous."
+  },
+  "ORGANIZER_DAILY_SALES_SUMMARY": {
+    "subject": "Vos ventes du {day}",
+    "body": "Voici les ventes de {organization} le {day}. {lines}. Ouvrez vos événements dans la console de l'organisateur pour voir les rapports complets.",
+    "yourOrganization": "votre organisation",
+    "oneTicket": "1 billet vendu",
+    "manyTickets": "{count} billets vendus",
+    "line": "{tickets}, ventes {sales}",
+    "lineWithRefunds": "{tickets}, ventes {sales}, remboursements {refunds}"
   }
 }

@@ -153,6 +153,13 @@ Superseded by [feature-parity.md](feature-parity.md) (Web × Android × iOS, wit
 | 3   | Push notifications      | Groundwork done (2026-12): `PushRegistration`, `PUSH_ENABLED = NO`, API `PUSH_APNS_REGISTRATION_ENABLED` (off). Sending needs an APNs key and an APNs transport; see README "Push notifications" |
 | 4   | Razorpay / INR checkout | Built with the native SDK. QA already has Razorpay test keys: Android completed a QA test payment (ETG-IND-2026-000178, store-listing/play-1.0.0/06). Needs an iOS run on a phone |
 | 5   | Become an organizer     | Android has it; low priority for the customer app                                                      |
-| 6   | Discount codes          | Android has a code field at checkout; iOS always sends `couponCode: null`. `Quote.Coupon` already decodes |
+| 6   | ~~Discount codes~~      | Done (2026-12): code field on ticket selection; sent only once the quote accepted it |
 | 7   | ~~Ticket end time~~     | Done (2026-12): tickets carry `endsAt`; current until end + 2 h, else start + 12 h on an older server |
 | 8   | ~~Booking SMS consent~~ | Done (2026-12): disclosure + unticked box on mobile sign-up for +1 numbers, and a switch in Profile > Notifications |
+| 9   | ~~US all-in prices, stock badges~~ | Done (main, merged 2026-12-28): "incl. fees" From line, ticket and seat prices; organizer-set "Only N left" / "Filling fast" |
+| 10  | ~~App version gate~~    | Done (2026-12-28): GET /public/app-config?platform=ios at launch and on return; full-screen "Please update the app" below the minimum with the kill switch on, dismissible "new version" alert otherwise. Safe by default |
+| 11  | ~~Cancelled shows~~     | Done (2026-12-28): `showCancellation` on tickets and bookings; no code, "Show cancelled" / "Event cancelled", refund state, no second refund request |
+| 12  | ~~Online event join link~~ | Done (2026-12-28): "Join online" card on the booking (https links only) |
+| 13  | ~~Signed-in checkout details~~ | Done (2026-12-28): no email box; a phone-only account books without an email and the server fills it from the account |
+| 14  | ~~Saved events on the account~~ | Done (2026-12-28): signed in, /users/me/saved-events; this phone's hearts merge once at sign-in, as on the website |
+| 15  | Ticket bundles, add-ons, Apple Wallet pass | Android/web have them; not in iOS yet (optional purchases; Wallet needs the pass-signing setup) |

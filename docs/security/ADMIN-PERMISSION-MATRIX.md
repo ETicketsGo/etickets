@@ -133,6 +133,11 @@ assigns a capability, and no existing account changed.
   `test-send`, `schedule` and `send`, which are `@OrganizerOnly` (mail under the organization's
   name is its own decision). Owners and managers only, and each route also checks the plan
   entitlement (`@RequiresEntitlement`, then again in the service).
+- **Follower push ("Tell your followers").** `GET /organizations/:id/events/:eventId/follower-push`
+  and `GET /organizations/:id/marketing/follower-pushes` are `NONE` for staff (counts only).
+  `POST /organizations/:id/events/:eventId/follower-push` is `@OrganizerOnly` (a marketing push
+  under the organization's name is its own decision), and the service checks again for an active
+  owner or manager seat. No staff route sends one.
 - **Audit.** `CAMPAIGN_*` rows for create, schedule, send confirmed, pause, resume, cancel, test
   sends, system pauses, and `CAMPAIGN_PAUSED_BY_ADMIN` / `CAMPAIGN_RELEASED_BY_ADMIN` with the
   staff member and reason.
@@ -195,18 +200,19 @@ These stay on the read capability on purpose:
 
 ### Verified still correct from #291
 
-| Route                                                                                                               | Read needs           | Write needs                                        |
-| ------------------------------------------------------------------------------------------------------------------- | -------------------- | -------------------------------------------------- |
-| `/admin/fee-rules/**` (writes: 410)                                                                                 | PLATFORM_CONFIG_READ | PLATFORM_CONFIG                                    |
-| `/admin/fee-schedules/**` (draft, submit, withdraw)                                                                 | PLATFORM_CONFIG_READ | PLATFORM_CONFIG                                    |
-| `/admin/fee-schedules/drafts/:id/{approve,reject}`                                                                  | PLATFORM_CONFIG_READ | FEE_SCHEDULE_APPROVE (not a maker of the draft)    |
-| `/admin/fee-schedules/:currency/emergency-rollback`                                                                 | PLATFORM_CONFIG_READ | PLATFORM_CONFIG + FEE_SCHEDULE_APPROVE             |
-| `/admin/platform-fee-policies` (create), `/:id/deactivate` (request), `/:id/withdraw`, `/:id/deactivation/withdraw` | PLATFORM_CONFIG_READ | PLATFORM_CONFIG                                    |
-| `/admin/platform-fee-policies/:id/{approve,reject}`, `/:id/deactivation/{approve,reject}`                           | PLATFORM_CONFIG_READ | FEE_SCHEDULE_APPROVE (not the creator / requester) |
-| `/admin/platform-fee-policies/:id/emergency-deactivate`                                                             | PLATFORM_CONFIG_READ | PLATFORM_CONFIG + FEE_SCHEDULE_APPROVE             |
-| `/admin/tax-rules/**`                                                                                               | PLATFORM_CONFIG_READ | PLATFORM_CONFIG                                    |
-| `/admin/cinema-pricing-policies/**`                                                                                 | PLATFORM_CONFIG_READ | PLATFORM_CONFIG                                    |
-| `/admin/ops/maintenance`                                                                                            | OPS_READ             | PLATFORM_CONFIG                                    |
+| Route                                                                                                                                 | Read needs           | Write needs                                        |
+| ------------------------------------------------------------------------------------------------------------------------------------- | -------------------- | -------------------------------------------------- |
+| `/admin/fee-rules/**` (writes: 410)                                                                                                   | PLATFORM_CONFIG_READ | PLATFORM_CONFIG                                    |
+| `/admin/featured-requests/**` (list, approve, reject: home-page Featured spots; Super Admin, role re-read from the database; audited) | PLATFORM_CONFIG      | PLATFORM_CONFIG                                    |
+| `/admin/fee-schedules/**` (draft, submit, withdraw)                                                                                   | PLATFORM_CONFIG_READ | PLATFORM_CONFIG                                    |
+| `/admin/fee-schedules/drafts/:id/{approve,reject}`                                                                                    | PLATFORM_CONFIG_READ | FEE_SCHEDULE_APPROVE (not a maker of the draft)    |
+| `/admin/fee-schedules/:currency/emergency-rollback`                                                                                   | PLATFORM_CONFIG_READ | PLATFORM_CONFIG + FEE_SCHEDULE_APPROVE             |
+| `/admin/platform-fee-policies` (create), `/:id/deactivate` (request), `/:id/withdraw`, `/:id/deactivation/withdraw`                   | PLATFORM_CONFIG_READ | PLATFORM_CONFIG                                    |
+| `/admin/platform-fee-policies/:id/{approve,reject}`, `/:id/deactivation/{approve,reject}`                                             | PLATFORM_CONFIG_READ | FEE_SCHEDULE_APPROVE (not the creator / requester) |
+| `/admin/platform-fee-policies/:id/emergency-deactivate`                                                                               | PLATFORM_CONFIG_READ | PLATFORM_CONFIG + FEE_SCHEDULE_APPROVE             |
+| `/admin/tax-rules/**`                                                                                                                 | PLATFORM_CONFIG_READ | PLATFORM_CONFIG                                    |
+| `/admin/cinema-pricing-policies/**`                                                                                                   | PLATFORM_CONFIG_READ | PLATFORM_CONFIG                                    |
+| `/admin/ops/maintenance`                                                                                                              | OPS_READ             | PLATFORM_CONFIG                                    |
 
 `admin-config-authz.spec.ts` still passes, so these are still enforced.
 

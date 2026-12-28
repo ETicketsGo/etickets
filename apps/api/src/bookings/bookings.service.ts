@@ -13,7 +13,9 @@ import {
   priceBundle,
   salesCloseAt,
   sellsDuringEvent,
+  showCancellation,
   type SalesWindowEvent,
+  parseShareSource,
 } from '@eticketsgo/shared-types';
 import {
   SHOW_ZONE_SCREEN_SELECT,
@@ -22,8 +24,17 @@ import {
   type ShowZoneVenue,
 } from '../spaces/space-owner';
 import type { InventoryLine } from '../inventory/inventory-strategy.interface';
-import type { CreateBookingInput, QuoteBookingInput } from '@eticketsgo/validation';
+import type {
+  CreateAccountBookingInput,
+  CreateBookingInput,
+  QuoteBookingInput,
+} from '@eticketsgo/validation';
 import { PrismaService } from '../prisma/prisma.service';
+import {
+  bookingProcessingRate,
+  bookingProcessingSnapshot,
+} from '../pricing/processing-fee-settings.service';
+import { isCostRecovery } from '../pricing/fee-calculator';
 import { PricingService, buyerFees, type PricedFees } from '../pricing/pricing.service';
 import {
   FeePolicyUnavailableError,
@@ -247,6 +258,34 @@ export class BookingsService {
    * back entirely and the booking is priced once more from the start, when the next level of
    * precedence answers. A second miss is a real race and the buyer is asked to try again.
    */
+  /**
+   * A signed-in buyer's booking body with the name and email filled in from the account when
+   * the client left them out (owner decision 2026-12-24: no contact box for a signed-in buyer,
+   * and a phone-registered customer is not asked for an email just to buy).
+   *
+   * The email is the account's own address. For a phone-only account that is its reserved
+   * placeholder (`isReservedEmail`): never emailed (the email channel skips it), never shown
+   * or searchable for organizers (attendee queries mask it), so tickets and receipts are read
+   * in My Tickets. Values the client did send are kept, so older builds behave as before.
+   */
+  async withAccountBuyer(
+    user: RequestUser,
+    input: CreateAccountBookingInput,
+  ): Promise<CreateBookingInput> {
+    if (input.buyerName && input.buyerEmail) return input as CreateBookingInput;
+    const account = await this.prisma.user.findUnique({
+      where: { id: user.id },
+      select: { fullName: true, email: true },
+    });
+    if (!account) throw new AppException(ErrorCodes.UNAUTHORIZED, 'Sign in again to book.', 401);
+    const name = account.fullName?.trim() ?? '';
+    return {
+      ...input,
+      buyerName: input.buyerName ?? (name.length >= 2 ? name : 'Customer'),
+      buyerEmail: input.buyerEmail ?? account.email,
+    } as CreateBookingInput;
+  }
+
   async create(...args: Parameters<BookingsService['createAttempt']>) {
     const first = await this.createAttempt(...args);
     if (first !== FEE_POLICY_RETRY) return first;
@@ -537,6 +576,7 @@ export class BookingsService {
       subtotal,
       session.event.organizationId,
       currency,
+      session.eventId,
     );
     // Where this sale happens, for tax. The same function the quote uses, so the two cannot
     // disagree about the place of supply or the buyer's state - see `saleTaxPlace`.
@@ -877,6 +917,14 @@ export class BookingsService {
           couponId,
           buyerName: input.buyerName,
           buyerEmail: input.buyerEmail,
+          /*
+            A guest's mobile number, already normalised to E.164 by the guest route. Never for a
+            signed-in buyer: the account's own phone is not given to the organizer, and nothing
+            here copies it.
+          */
+          buyerPhone: user ? null : input.buyerPhone?.trim() || null,
+          // Marketing attribution only: kept only if it is a listed share channel.
+          source: parseShareSource(input.source),
           // Stored, not re-derived later: a GST invoice states the place of supply, and a
           // registration or a rate can change after the sale. See the schema comment.
           customerRegion: input.buyerRegion?.trim() || null,
@@ -935,6 +983,12 @@ export class BookingsService {
           subtotalMinor: subtotal,
           bookingFeeMinor: fees.bookingFeeMinor,
           paymentFeeMinor: fees.paymentFeeMinor,
+          /*
+            The processing fee RATE it was priced at, beside the amount: a re-price of this
+            booking (a coupon at checkout) uses it, never a rate an administrator set later.
+          */
+          // With the mode, and for COST_RECOVERY the provider rates and rounding that priced it.
+          ...bookingProcessingSnapshot(fees.paymentFeeRate),
           discountMinor: fees.discountMinor,
           customerFeeMinor: fees.customerFeeMinor,
           organizerFeeMinor: fees.organizerFeeMinor,
@@ -965,9 +1019,15 @@ export class BookingsService {
           idempotencyKey: idem?.key ?? null,
           items: {
             create: [
-              ...priceQuote.lines.map((pl) => ({
+              /*
+                Every line in the relation form (`ticketType: { connect }`), the same form the
+                add-on and bundle lines use. Prisma refuses a nested create list that mixes the
+                two forms ("Unknown argument ticketTypeId"), so any order with a ticket AND an
+                add-on or bundle failed with a 500 (seen on QA 2026-12-16).
+              */
+              ...priceQuote.lines.map((pl): Prisma.BookingItemCreateWithoutBookingInput => ({
                 kind: BookingItemKind.TICKET,
-                ticketTypeId: pl.ticketTypeId,
+                ticketType: { connect: { id: pl.ticketTypeId } },
                 quantity: pl.quantity,
                 unitPriceMinor: pl.unitPriceMinor,
                 lineTotalMinor: pl.lineTotalMinor,
@@ -1243,6 +1303,7 @@ export class BookingsService {
     const session = await this.prisma.eventSession.findUnique({
       where: { id: eventSessionId },
       select: {
+        eventId: true,
         event: { select: { organizationId: true, organization: { select: { status: true } } } },
       },
     });
@@ -1256,6 +1317,8 @@ export class BookingsService {
         status: 'ACTIVE',
         OR: [{ organizationId: session.event.organizationId }, { organizationId: null }],
         AND: [
+          // A code limited to one event is offered on that event only.
+          { OR: [{ eventId: null }, { eventId: session.eventId }] },
           { OR: [{ startsAt: null }, { startsAt: { lte: now } }] },
           { OR: [{ endsAt: null }, { endsAt: { gte: now } }] },
         ],
@@ -1548,11 +1611,16 @@ export class BookingsService {
       input.items.map((i) => byId.get(i.ticketTypeId)!),
       session.event.venue?.country,
     );
-    const { discountMinor, couponId } = await this.resolveCoupon(
+    const {
+      discountMinor,
+      couponId,
+      refusal: couponRefusal,
+    } = await this.resolveCoupon(
       input.couponCode,
       subtotal,
       session.event.organizationId,
       currency,
+      session.eventId,
     );
     /*
       The quote resolves the SAME policy the booking will, at the same instant, so the
@@ -1602,8 +1670,14 @@ export class BookingsService {
       feeScheduleVersion: fees.feeScheduleVersion ?? null,
       // Stated rather than inferred from a zero discount: "the code you typed was not
       // recognised" and "you typed no code" are different answers and the screen says which.
+      // `message` only when there is a reason worth telling the buyer (wrong event, wrong
+      // currency); an unknown code stays indistinguishable from another organizer's.
       coupon: input.couponCode
-        ? { code: input.couponCode, applied: Boolean(couponId) }
+        ? {
+            code: input.couponCode,
+            applied: Boolean(couponId),
+            ...(couponRefusal ? { message: couponRefusal } : {}),
+          }
         : { code: null, applied: false },
     };
   }
@@ -1871,6 +1945,7 @@ export class BookingsService {
       booking.subtotalMinor,
       booking.organizationId,
       booking.currency,
+      booking.eventId,
     );
     // An unrecognised code is told to the buyer rather than silently ignored: a discount box
     // that accepts anything and changes nothing is worse than one that says no.
@@ -1904,6 +1979,14 @@ export class BookingsService {
 
       The booking carries what it was priced under. That is what it stays priced under.
     */
+    const soldAtRate = bookingProcessingRate(booking);
+    /*
+      A cost-recovery processing fee follows the provider's cost on the new total, so it cannot
+      sit under the old fee: removing a coupon raises the total and the provider's cost with it.
+      There only the BOOKING fee keeps the old charge as its ceiling. A booking priced under a
+      regulated jurisdiction keeps the whole-fee ceiling as before: that limit is the law's.
+    */
+    const followCost = isCostRecovery(soldAtRate) && booking.complianceStatus === 'NOT_REGULATED';
     const snapshotEffect: PolicyEffect = {
       maintenanceMinor: booking.maintenanceMinor,
       maintenanceTreatment: booking.maintenanceTreatment,
@@ -1912,7 +1995,8 @@ export class BookingsService {
       maintenanceTaxCategory: null,
       // The fee already charged is the ceiling: a coupon must not become an opportunity to
       // charge MORE fee than the original policy permitted.
-      maxOnlineFeeMinor: booking.customerFeeMinor,
+      maxOnlineFeeMinor: followCost ? null : booking.customerFeeMinor,
+      maxBookingFeeMinor: followCost ? booking.bookingFeeMinor : null,
       complianceStatus: booking.complianceStatus,
       explanation: 'Re-priced under the policy snapshot recorded on this booking.',
     };
@@ -1948,6 +2032,12 @@ export class BookingsService {
           ? await this.prisma.platformFeePolicy.findUnique({ where: { id: booking.feePolicyId } })
           : null,
       },
+      /*
+        The processing fee rate from the SNAPSHOT too: a rate changed after this booking was
+        priced applies to new bookings only. A booking from before the snapshot was priced at
+        the old 2%, which is what `bookingProcessingRate` answers for it.
+      */
+      soldAtRate,
     );
 
     await this.prisma.$transaction(async (tx) => {
@@ -2037,6 +2127,7 @@ export class BookingsService {
     subtotal: number,
     sellingOrganizationId: string,
     currency: string,
+    eventId: string,
   ): Promise<{ discountMinor: number; couponId: string | null; refusal?: string }> {
     if (!code) return { discountMinor: 0, couponId: null };
     if (this.couponsDisabled()) {
@@ -2056,6 +2147,21 @@ export class BookingsService {
       (!coupon.endsAt || coupon.endsAt >= now) &&
       (coupon.maxRedemptions === null || coupon.redemptions < coupon.maxRedemptions);
     if (!valid) return { discountMinor: 0, couponId: null };
+
+    /*
+      ── A CODE LIMITED TO ONE EVENT ──────────────────────────────────────────────────
+      `eventId` null is every event of the organization - every code made before the column
+      existed, unchanged. A code for one event is refused on the organizer's other events with
+      its own reason: the scope check above has already established it is this organization's
+      code, so saying so tells the buyer nothing about anybody else.
+    */
+    if (coupon.eventId && coupon.eventId !== eventId) {
+      return {
+        discountMinor: 0,
+        couponId: null,
+        refusal: 'That code is for a different event, so it cannot be used for this one.',
+      };
+    }
 
     /*
       ── A FIXED AMOUNT IS MONEY IN ONE CURRENCY ──────────────────────────────────────
@@ -2789,10 +2895,15 @@ export class BookingsService {
             inclusive: true,
           },
         },
+        // Only the status: where the money stands when the show is cancelled (`showCancellation`).
+        refunds: { select: { status: true } },
         event: {
           select: {
             // The id seeds "You might also like", which keeps to this event's market.
             id: true,
+            // Whether it was cancelled, and when: see `showCancellation` below.
+            status: true,
+            cancelledAt: true,
             title: true,
             slug: true,
             // The organizer's terms, so the buyer is not offered a refund the organizer
@@ -2818,6 +2929,10 @@ export class BookingsService {
             // exists, the API will honour it, and nowhere tells the buyer it is there.
             id: true,
             startsAt: true,
+            // Whether the show still stands. A cancelled show leaves the booking CONFIRMED
+            // until its refund runs, so the buyer is told from these, not from the booking.
+            endsAt: true,
+            status: true,
             // A showtime means the time AT THE VENUE. Without this the page renders it in
             // the reader's own zone, which is how a ticket and its confirmation email came
             // to disagree by eleven and a half hours. `showTimezone` reads these.
@@ -2858,8 +2973,19 @@ export class BookingsService {
     ].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 
     await authorize(booking);
+    const { refunds, ...row } = booking;
     return {
-      ...booking,
+      ...row,
+      /*
+        Set when the show (or the whole event) was cancelled: which one, and where the refund
+        stands. Null when the show goes ahead. The booking and ticket statuses are untouched.
+      */
+      showCancellation: showCancellation({
+        session: booking.eventSession,
+        event: booking.event,
+        booking,
+        refunds,
+      }),
       /*
         The fees all-in, with the GST on them — the same figures the checkout quote gives, from
         the lines this booking stored. Without them the payment screen lost the "GST on fees"
@@ -2908,14 +3034,20 @@ export class BookingsService {
               // (App Store 3.1.3(d)) and must know before the detail loads.
               attendanceMode: true,
               venue: { select: { timezone: true, country: true } },
+              // A cancelled show is said so on the row, not only in the drawer.
+              status: true,
+              cancelledAt: true,
             },
           },
           eventSession: {
             select: {
               startsAt: true,
+              endsAt: true,
+              status: true,
               screen: { select: SHOW_ZONE_SCREEN_SELECT },
             },
           },
+          refunds: { select: { status: true } },
           _count: { select: { tickets: true } },
         },
       }),
@@ -2925,7 +3057,16 @@ export class BookingsService {
       zone, so "My bookings" printed every date in the reader's browser while the drawer beside
       it used the venue's — on QA one booking showed two different start times on one screen.
     */
-    const data = rows.map((booking) => ({ ...booking, timeZone: bookingTimeZone(booking) }));
+    const data = rows.map(({ refunds, ...booking }) => ({
+      ...booking,
+      timeZone: bookingTimeZone(booking),
+      showCancellation: showCancellation({
+        session: booking.eventSession,
+        event: booking.event,
+        booking,
+        refunds,
+      }),
+    }));
     return { data, meta: { page, pageSize, total, totalPages: Math.ceil(total / pageSize) } };
   }
 }

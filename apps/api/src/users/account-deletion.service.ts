@@ -1,11 +1,26 @@
-import { HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { HttpStatus, Injectable, Logger, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcryptjs';
 import { Prisma } from '@prisma/client';
-import { MemberStatus, Role, UserStatus } from '@eticketsgo/shared-types';
+import { FeedbackKind, MemberStatus, Role, UserStatus } from '@eticketsgo/shared-types';
 import { PrismaService } from '../prisma/prisma.service';
 import { AppException, ErrorCodes } from '../common/errors';
 import { SuppressionService } from '../notifications/delivery/suppression.service';
 import { currentConsent } from '../engagement/consent-purpose';
+import { retentionFlags } from '../retention/retention-rules';
+import {
+  ACCOUNT_DELETION_REASONS,
+  normaliseReason as knownReason,
+  scrubComment,
+  startOfUtcDay,
+} from '../retention/exit-feedback';
+
+/**
+ * The longest the deletion answer waits for the optional "why are you leaving?" save. The
+ * account is already deleted by then; this only bounds how long the person waits.
+ */
+export const EXIT_FEEDBACK_WAIT_MS = 2_000;
 
 /**
  * Self-service account deletion.
@@ -30,6 +45,7 @@ import { currentConsent } from '../engagement/consent-purpose';
  *   - notification history  → delivered messages contain event and booking detail
  *   - reviews               → public content authored by a person, not a business record
  *   - organizer follows and per-organizer preferences → who somebody follows is personal
+ *   - "How was it?" request rows → which events somebody went to; their links stop working
  *
  * Kept as evidence, unlinked from the account:
  *   - communication consent rows (organizer email permissions). Any permission that was
@@ -46,12 +62,14 @@ import { currentConsent } from '../engagement/consent-purpose';
  *   - user.passwordHash     → a fresh hash of an unguessable value, so the column stays
  *                             a valid bcrypt hash for any code that reads it while
  *                             matching no password that can ever be typed
- *   - booking.buyerName / buyerEmail → the PII on retained financial rows, for account
+ *   - booking.buyerName / buyerEmail / buyerPhone → the PII on retained financial rows, for account
  *                             bookings and for guest bookings made with the account's
  *                             VERIFIED email (plus the attendee fields on those tickets)
  *   - marketing consent     → email and phone snapshot; the consent evidence stays
  *   - ticket invites        → the recipient email/phone on invites to this person
  *   - feedback / support    → the sender email; the request itself stays
+ *   - organizer platform feedback → the person and their comment; the 0-10 score stays in
+ *                             the platform's average with no one behind it
  *
  * Left untouched deliberately: booking amounts, currencies, references, payment and
  * settlement rows, ticket serials, check-in facts. Those are the records being retained.
@@ -66,7 +84,10 @@ import { currentConsent } from '../engagement/consent-purpose';
 export class AccountDeletionService {
   private readonly logger = new Logger(AccountDeletionService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly config?: ConfigService,
+  ) {}
 
   /**
    * Delete the caller's account.
@@ -79,7 +100,7 @@ export class AccountDeletionService {
     userId: string,
     // No IP or user agent: the deletion audit row must not retain anything that identifies
     // the person whose identity is being removed (see the audit entry below).
-    options: { reason?: string } = {},
+    options: { reason?: string; comment?: string } = {},
   ): Promise<{ status: 'DELETED'; deletedAt: string; alreadyDeleted: boolean }> {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
@@ -126,9 +147,20 @@ export class AccountDeletionService {
       await tx.notificationPreference.deleteMany({ where: { userId } });
       await tx.notification.deleteMany({ where: { userId } });
       await tx.review.deleteMany({ where: { userId } });
+      // "How was it?" requests say which events this person went to. No retention basis.
+      await tx.eventFeedbackRequest.deleteMany({ where: { userId } });
+      // What they told us about ETicketsGo as an organizer: the score stays, unattributed; the
+      // comment goes, because free text can name the person or the people they work with.
+      await tx.organizerPlatformFeedback.updateMany({
+        where: { userId },
+        data: { userId: null, comment: null },
+      });
 
       // Following is personal data with no retention basis.
       await tx.organizerFollow.deleteMany({ where: { userId } });
+      // Saved events say what the person is interested in. The row is anonymised, not deleted, so
+      // the foreign key's cascade never fires: remove them here.
+      await tx.savedEvent.deleteMany({ where: { userId } });
       await tx.organizerNotificationPreference.deleteMany({ where: { userId } });
 
       /*
@@ -188,7 +220,7 @@ export class AccountDeletionService {
       // Financial records stay; the personal data on them does not.
       await tx.booking.updateMany({
         where: { userId },
-        data: { buyerName: 'Deleted user', buyerEmail: anonymousEmail },
+        data: { buyerName: 'Deleted user', buyerEmail: anonymousEmail, buyerPhone: null },
       });
 
       /*
@@ -252,7 +284,7 @@ export class AccountDeletionService {
         if (guestBookingIds.length > 0) {
           await tx.booking.updateMany({
             where: { id: { in: guestBookingIds }, userId: null },
-            data: { buyerName: 'Deleted user', buyerEmail: anonymousEmail },
+            data: { buyerName: 'Deleted user', buyerEmail: anonymousEmail, buyerPhone: null },
           });
           /*
             The attendee details the buyer typed onto those tickets. A ticket somebody has
@@ -262,6 +294,13 @@ export class AccountDeletionService {
           await tx.ticket.updateMany({
             where: { bookingId: { in: guestBookingIds }, attendeeUserId: null },
             data: ANONYMISED_ATTENDEE_FIELDS,
+          });
+          /*
+            "How was it?" requests sent to them as a guest, with any rating and comment they
+            gave: removed, like the account's own requests and reviews above.
+          */
+          await tx.eventFeedbackRequest.deleteMany({
+            where: { bookingId: { in: guestBookingIds } },
           });
         }
       }
@@ -327,7 +366,79 @@ export class AccountDeletionService {
     // The identifier only — never the email that was just anonymised.
     this.logger.log(`Account deleted (self-service): user=${userId}`);
 
+    /*
+      The deletion has COMMITTED above; the optional feedback is written only afterwards, so it
+      can never block it. It must not delay the answer either: a failure is logged and dropped,
+      and a save that hangs is not waited for beyond EXIT_FEEDBACK_WAIT_MS (it may still land).
+    */
+    const feedback = this.recordLeavingFeedback(user.memberships.length > 0, options).catch(
+      (err) => {
+        // Optional feedback must never turn a completed deletion into an error.
+        this.logger.warn(`deletion feedback not stored - ${(err as Error).name}`);
+      },
+    );
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([
+      feedback,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, EXIT_FEEDBACK_WAIT_MS);
+        timer.unref?.();
+      }),
+    ]);
+    if (timer) clearTimeout(timer);
+
     return { status: 'DELETED', deletedAt: deletedAt.toISOString(), alreadyDeleted: false };
+  }
+
+  /**
+   * "Why are you leaving?", kept WITHOUT the person (behind EXIT_FEEDBACK_ENABLED).
+   *
+   * A Feedback row with no user, no email, the reason code, the comment with addresses and
+   * numbers scrubbed, a random id, no support reference, and both timestamps rounded to the day, so it
+   * cannot be matched to this deletion's audit row by time or by order. `audience` says whether the account belonged to an organizer
+   * team (there is no separate "close my organizer account" flow: an organizer leaves by
+   * deleting their account). Nothing is written when neither a reason nor a comment was given.
+   */
+  private async recordLeavingFeedback(
+    wasOrganizer: boolean,
+    options: { reason?: string; comment?: string },
+  ): Promise<void> {
+    if (!retentionFlags(this.config).exitFeedback) return;
+    const reason = knownReason(ACCOUNT_DELETION_REASONS, options.reason);
+    const comment = scrubComment(options.comment);
+    if (!reason && !comment) return;
+    /*
+      Nothing on the row may carry the moment of the deletion, which the audit row (naming the
+      account) records to the millisecond: a random id (a cuid embeds its creation time), both
+      timestamps set to the day, and no support reference (see below).
+    */
+    const day = startOfUtcDay(new Date());
+    const id = randomUUID();
+    await this.prisma.$transaction(async (tx) => {
+      await tx.feedback.create({
+        data: {
+          id,
+          kind: FeedbackKind.ACCOUNT_DELETION,
+          userId: null,
+          email: null,
+          subject: reason ?? 'OTHER',
+          message: comment ?? '',
+          status: 'CLOSED',
+          metadata: {
+            reason: reason ?? 'OTHER',
+            audience: wasOrganizer ? 'ORGANIZER' : 'CUSTOMER',
+          },
+          createdAt: day,
+          updatedAt: day,
+        },
+      });
+      // The insert trigger stamps the next support reference, whose place in the sequence
+      // would date the row between its neighbours. This is not a support request: no reference.
+      await tx.feedback.update({
+        where: { id },
+        data: { reference: null, updatedAt: day },
+      });
+    });
   }
 
   /**
@@ -390,13 +501,7 @@ const ANONYMISED_ATTENDEE_FIELDS = {
  * typing their grievance into it would have that text retained in an audit table that
  * survives the deletion they just asked for.
  */
-const KNOWN_REASONS = new Set([
-  'NOT_USING',
-  'PRIVACY',
-  'TOO_MANY_EMAILS',
-  'FOUND_ALTERNATIVE',
-  'OTHER',
-]);
+const KNOWN_REASONS = new Set<string>(ACCOUNT_DELETION_REASONS);
 
 function normaliseReason(reason?: string): string | null {
   if (!reason) return null;

@@ -2,7 +2,12 @@
 
 import { useLocale, useTranslations } from 'next-intl';
 import { Check, Minus, Plus } from 'lucide-react';
-import { BRAND_FOCUS, BrandStatusPill, formatFor } from '@eticketsgo/web-kit';
+import {
+  BRAND_FOCUS,
+  BrandStatusPill,
+  formatFor,
+  type PublicAvailabilityBadge,
+} from '@eticketsgo/web-kit';
 import { useFormat } from '@/lib/format';
 import { venueWhenParts } from '@/lib/event-when';
 import { useReaderZone } from '@/lib/reader-zone';
@@ -30,14 +35,6 @@ export const BRAND_LINK = `rounded-sm font-medium text-brand-ink underline decor
 
 /** A text field on the brand layer: 44px, the field outline that reaches 3:1 everywhere. */
 export const BRAND_FIELD = `h-11 rounded-brand-control border border-brand-field bg-brand-surface px-3 text-brand-ui text-brand-ink placeholder:text-brand-ink-3 ${BRAND_FOCUS}`;
-
-/**
- * At or below this many left, a ticket says so as a caution pill rather than a quiet count.
- *
- * A count is only urgent when it is small. "1,178 left" is information; "6 left" is a reason to
- * decide now. Twenty is where a family or a group of friends starts to be at risk of not fitting.
- */
-export const FEW_LEFT = 20;
 
 /**
  * How many of a ticket, as a minus, a number and a plus - 44px each, for a thumb.
@@ -112,23 +109,29 @@ export function QuantityStepper({
   );
 }
 
-/** A ticket's sale state, in words, as the brand's pill or quiet meta text. */
+/**
+ * A ticket's sale state, in words, as the brand's pill or quiet meta text.
+ *
+ * Whether to say "Only N left" or "Filling fast" is the API's call (`badge`, from the
+ * organizer's setting and the honesty rules in shared-types); this only draws it. Without a
+ * badge, a ticket still says how many are left in gold small caps ("20 LEFT"), as it always
+ * did, unless the organizer chose not to show the number (`showCount` false).
+ */
 export function TicketAvailability({
   available,
+  badge,
+  showCount = true,
   saleState,
   salesStartAt,
   zone,
-  tone,
 }: {
   available: number;
+  badge?: PublicAvailabilityBadge | null;
+  /** The organizer lets the page say how many are left. Absent (older API): show it. */
+  showCount?: boolean;
   saleState?: string | null;
   salesStartAt?: string | null;
   zone?: string;
-  /**
-   * The event page's reservation card: a count still on sale in gold small caps ("112 LEFT"),
-   * as the owner's design draws it. Closed, not-yet and sold-out read as they always have.
-   */
-  tone?: 'caps';
 }) {
   const t = useTranslations('storefront.event');
   const tx = useTranslations('common');
@@ -146,18 +149,26 @@ export function TicketAvailability({
     );
   if (available <= 0)
     return <BrandStatusPill status="neutral">{tx('state.soldOut')}</BrandStatusPill>;
-  if (tone === 'caps')
-    return (
-      <span className="text-brand-eyebrow uppercase tabular-nums text-brand-gold-text">
-        {t('left', { count: available })}
-      </span>
-    );
-  if (available <= FEW_LEFT)
-    return <BrandStatusPill status="caution">{t('left', { count: available })}</BrandStatusPill>;
+  if (badge) return <AvailabilityBadgePill badge={badge} />;
+  if (!showCount) return null;
   return (
-    <span className="text-brand-meta tabular-nums text-brand-ink-3">
+    <span className="text-brand-eyebrow uppercase tabular-nums text-brand-gold-text">
       {t('left', { count: available })}
     </span>
+  );
+}
+
+/**
+ * "Only N left" or "Filling fast" as a caution pill; nothing when the API sent no badge.
+ * Shared by a ticket row and a date or showtime choice so the two always read alike.
+ */
+export function AvailabilityBadgePill({ badge }: { badge?: PublicAvailabilityBadge | null }) {
+  const t = useTranslations('storefront.event');
+  if (!badge) return null;
+  return (
+    <BrandStatusPill status="caution">
+      {badge.kind === 'FEW_LEFT' ? t('onlyLeft', { count: badge.count }) : t('fillingFast')}
+    </BrandStatusPill>
   );
 }
 

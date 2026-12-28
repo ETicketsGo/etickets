@@ -1,6 +1,12 @@
+import { isReservedEmail } from '@eticketsgo/shared-types';
 import { HttpStatus, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Stripe from 'stripe';
+import {
+  stripeProcessingFee,
+  type StripeBalanceTransactionFee,
+  type StripeChargeMethod,
+} from './processing-fee';
 import { AppException, ErrorCodes } from '../../common/errors';
 import { redirectUrl } from '../../common/console-urls';
 import { stripeReversalFailure } from './reversal-outcome';
@@ -18,10 +24,13 @@ import type {
   PaymentIntent,
   PaymentProvider,
   PaymentStatusResult,
+  ProcessingFeeLookup,
   ProviderRefundRecord,
   RefundInput,
   RefundResult,
   TransferInput,
+  TransferLookup,
+  TransferState,
   TransferOutcome,
   TransferReversalInput,
   ReversalOutcome,
@@ -109,7 +118,7 @@ export class StripePaymentProvider implements PaymentProvider {
     supportsRefundStatusQuery: false,
     refundMayBeAsynchronous: false,
     supportsIdempotentTransfer: true,
-    supportsTransferStatusQuery: false,
+    supportsTransferStatusQuery: true,
     supportsConnectedAccounts: true,
     supportsApplePay: true,
     supportsGooglePay: true,
@@ -128,6 +137,11 @@ export class StripePaymentProvider implements PaymentProvider {
   private readonly timeouts: ProviderTimeouts;
   private readonly logger = new Logger('StripePaymentProvider');
   private readonly webhookSecret: string;
+  /**
+   * Signing secret of the CONNECT webhook endpoint (events from connected accounts, such as an
+   * organizer's bank payout). A Connect endpoint has its own secret; optional.
+   */
+  private readonly connectWebhookSecret: string | null;
   private readonly successUrl: string;
   private readonly cancelUrl: string;
   private readonly testMode: boolean;
@@ -137,6 +151,7 @@ export class StripePaymentProvider implements PaymentProvider {
   constructor(config: ConfigService) {
     const secretKey = requireKey(config, 'STRIPE_SECRET_KEY');
     this.webhookSecret = requireKey(config, 'STRIPE_WEBHOOK_SECRET');
+    this.connectWebhookSecret = config.get<string>('STRIPE_CONNECT_WEBHOOK_SECRET') || null;
     /*
       Derived from where the storefront actually is, not from a localhost default.
 
@@ -245,7 +260,8 @@ export class StripePaymentProvider implements PaymentProvider {
     };
     const params: Stripe.Checkout.SessionCreateParams = {
       mode: 'payment',
-      customer_email: input.buyerEmail,
+      // A phone-only account's placeholder is not an address; Stripe asks for one instead.
+      ...(isReservedEmail(input.buyerEmail) ? {} : { customer_email: input.buyerEmail }),
       client_reference_id: input.bookingId,
       metadata,
       // Propagate metadata onto the PaymentIntent so payment_intent.* webhooks
@@ -411,7 +427,20 @@ export class StripePaymentProvider implements PaymentProvider {
         this.webhookSecret,
       );
     } catch (err) {
-      throw webhookRejection(err);
+      // The same URL serves the Connect endpoint, which signs with its own secret.
+      if (!this.connectWebhookSecret) throw webhookRejection(err);
+      try {
+        event = this.client.webhooks.constructEvent(
+          input.rawBody,
+          input.signature,
+          this.connectWebhookSecret,
+        );
+      } catch {
+        throw webhookRejection(err);
+      }
+      // A Connect endpoint only delivers events of connected accounts, which always name one.
+      // Without it the event would read as the platform's own, so it is refused.
+      if (!event.account) throw webhookRejection(err);
     }
     /*
       Stripe has two payload styles and this adapter understands one of them.
@@ -492,6 +521,42 @@ export class StripePaymentProvider implements PaymentProvider {
     }));
   }
 
+  /**
+   * The fee Stripe kept on a payment: the `fee` on its charge's balance transaction, which Stripe
+   * does not return on a refund. A READ, used when an organizer cancels a paid show and bears
+   * that fee. A Checkout Session ref is resolved to its PaymentIntent first.
+   */
+  async getProcessingFee(paymentRef: string): Promise<ProcessingFeeLookup> {
+    let pi = paymentRef;
+    if (paymentRef.startsWith('cs_')) {
+      const session = await this.call('read', 'retrieveCheckoutSession', (c) =>
+        c.checkout.sessions.retrieve(paymentRef),
+      );
+      const ref =
+        typeof session.payment_intent === 'string'
+          ? session.payment_intent
+          : (session.payment_intent?.id ?? null);
+      if (!ref) {
+        return {
+          kind: 'NOT_YET',
+          reason: `Checkout Session ${paymentRef} has no payment yet.`,
+        };
+      }
+      pi = ref;
+    }
+    const intent = await this.call('read', 'retrievePaymentIntentFee', (c) =>
+      c.paymentIntents.retrieve(pi, { expand: ['latest_charge.balance_transaction'] }),
+    );
+    const charge = intent.latest_charge;
+    if (!charge || typeof charge === 'string') {
+      return { kind: 'NOT_YET', reason: `PaymentIntent ${pi} has no charge yet.` };
+    }
+    return stripeProcessingFee(
+      charge.balance_transaction as StripeBalanceTransactionFee | string | null,
+      charge as unknown as StripeChargeMethod,
+    );
+  }
+
   // ─── Connect (marketplace) ───
 
   async createConnectedAccount(
@@ -525,6 +590,7 @@ export class StripePaymentProvider implements PaymentProvider {
       disabledReason: a.requirements?.disabled_reason ?? null,
       defaultCurrency: a.default_currency ?? null,
       country: a.country ?? null,
+      transfersActive: a.capabilities?.transfers === 'active',
     };
   }
 
@@ -575,7 +641,17 @@ export class StripePaymentProvider implements PaymentProvider {
         ACCEPTED, not COMPLETED. Stripe took the instruction and gave us a reference; nothing
         here proves the money has settled with the organizer.
       */
-      return { kind: 'ACCEPTED', transferId: transfer.id, raw: { id: transfer.id } };
+      /*
+        A Stripe transfer moves money between Stripe balances at once; `balance_transaction` is
+        the record of that movement on the platform balance. Present = the money is in the
+        connected account. Absent = not proven; the webhook or reconciliation confirms later.
+      */
+      return {
+        kind: 'ACCEPTED',
+        transferId: transfer.id,
+        raw: { id: transfer.id },
+        confirmed: transfer.balance_transaction != null,
+      };
     } catch (err) {
       /*
         Reported, not thrown. The caller must be able to tell a refusal Stripe made BEFORE
@@ -619,6 +695,80 @@ export class StripePaymentProvider implements PaymentProvider {
       return { kind: 'ACCEPTED', reversalId: reversal.id, raw: reversal };
     } catch (err) {
       return stripeReversalFailure(err);
+    }
+  }
+
+  /**
+   * What Stripe says became of a transfer we asked for.
+   *
+   * By id when we have one; otherwise by the transfer group and destination we sent, matched on
+   * the settlement id in its metadata AND the amount (a different amount is a different request).
+   * SENT only when Stripe shows the balance movement; a found transfer without one is PENDING.
+   * Nothing found is NOT_FOUND, which (see `TransferState`) is never a clearance to send again.
+   */
+  async getTransferState(lookup: TransferLookup): Promise<TransferState> {
+    type T = {
+      id: string;
+      amount: number;
+      currency: string;
+      balance_transaction: unknown;
+      metadata?: Record<string, string> | null;
+    };
+    const describe = (t: T): TransferState => ({
+      transferId: t.id,
+      disposition: t.balance_transaction != null ? 'SENT' : 'PENDING',
+      amountMinor: t.amount,
+      currency: t.currency,
+      providerStatusRaw:
+        t.balance_transaction != null ? 'balance_transaction' : 'no_balance_transaction',
+    });
+    try {
+      if (lookup.transferId) {
+        const t = (await this.call('read', 'retrieveTransfer', (c) =>
+          c.transfers.retrieve(lookup.transferId!),
+        )) as unknown as T;
+        return describe(t);
+      }
+      if (!lookup.transferGroup || !lookup.destinationAccountId) {
+        return {
+          transferId: null,
+          disposition: 'UNKNOWN',
+          amountMinor: null,
+          currency: null,
+          providerStatusRaw: null,
+        };
+      }
+      const page = (await this.call('read', 'listTransfers', (c) =>
+        c.transfers.list({
+          transfer_group: lookup.transferGroup!,
+          destination: lookup.destinationAccountId!,
+          limit: 100,
+        }),
+      )) as unknown as { data: T[] };
+      const settlementId = lookup.metadata?.settlementId;
+      const match = page.data.find(
+        (t) =>
+          t.amount === lookup.amountMinor &&
+          (!settlementId || t.metadata?.settlementId === settlementId),
+      );
+      if (!match) {
+        return {
+          transferId: null,
+          disposition: 'NOT_FOUND',
+          amountMinor: null,
+          currency: null,
+          providerStatusRaw: null,
+        };
+      }
+      return describe(match);
+    } catch {
+      return {
+        transferId: lookup.transferId,
+        disposition: 'UNKNOWN',
+        amountMinor: null,
+        currency: null,
+        providerStatusRaw: null,
+      };
     }
   }
 

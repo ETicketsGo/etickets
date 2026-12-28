@@ -3,6 +3,7 @@ export function buildCsp(options: {
   app: CspApp;
   apiUrls?: (string | undefined)[];
   imageOrigins?: string[];
+  sentryDsn?: string;
 }): string;
 export function cspReportOnlyHeader(options: {
   app: CspApp;

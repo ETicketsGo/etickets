@@ -46,6 +46,9 @@ export interface AllocationRefundRow {
   taxAddedMinor: number | null;
   /** The fees a cancellation returned; not the organizer's. See `organizerShareOfRefund`. */
   platformFeeRefundedMinor?: number | null;
+  /** The organizer's processing cost on a cancellation. See `organizerShareOfRefund`. */
+  organizerCostMinor?: number | null;
+  organizerFeeReturnedMinor?: number | null;
 }
 
 /** One booking's contribution, ready to persist. Currency is already case-folded. */

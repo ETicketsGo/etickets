@@ -216,7 +216,7 @@ actor MockCommerceServer {
         let holdExpiresAt = free ? nil : now.addingTimeInterval(holdDuration)
         let booking = Booking(
             id: id, eventId: event.id, eventSessionId: session.id, reference: free ? reference() : nil,
-            buyerName: body.buyerName, buyerEmail: body.buyerEmail, status: free ? "CONFIRMED" : "PENDING_PAYMENT",
+            buyerName: body.buyerName ?? "Customer", buyerEmail: body.buyerEmail ?? "", status: free ? "CONFIRMED" : "PENDING_PAYMENT",
             currency: fees.currency, subtotalMinor: fees.subtotalMinor, bookingFeeMinor: fees.bookingFeeMinor,
             paymentFeeMinor: fees.paymentFeeMinor, discountMinor: fees.discountMinor, customerFeeMinor: fees.customerFeeMinor,
             totalMinor: fees.totalMinor, holdExpiresAt: holdExpiresAt, confirmedAt: free ? now : nil, cancelledAt: nil,

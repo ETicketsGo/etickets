@@ -13,6 +13,7 @@ import {
   type CreatePaymentInput,
   type PaymentIntent,
   type PaymentProvider,
+  type ProcessingFeeLookup,
   type ProviderRefundRecord,
   type RefundInput,
   type RefundResult,
@@ -220,6 +221,44 @@ export class PaymentOrchestrator {
         maxRetries: DEFAULT_OPS.maxRetries,
         retryBackoffMs: DEFAULT_OPS.retryBackoffMs,
         run: () => provider.findPaymentRefunds!(paymentRef),
+      },
+    ]);
+  }
+
+  /**
+   * The processing fee the provider kept on a payment. A READ, with the usual retry and timeout
+   * protection. Throws when the provider cannot answer, including an adapter with no lookup:
+   * "could not ask" must never read as a fee of zero.
+   */
+  async getProcessingFee(
+    paymentRef: string,
+    opts: { provider?: string; timeoutMs?: number; maxRetries?: number } = {},
+  ): Promise<ProcessingFeeLookup> {
+    const provider = opts.provider ? this.resolveNamed(opts.provider) : this.defaultProvider;
+    if (typeof provider.getProcessingFee !== 'function') {
+      throw new PaymentProviderError(
+        PaymentErrorCode.UNSUPPORTED,
+        `The payment provider '${provider.name}' cannot be asked for a payment's processing fee.`,
+        provider.name,
+      );
+    }
+    return executeWithFailover([
+      {
+        provider: provider.name,
+        /*
+          Its own breaker: a slow fee read (a cancel preview asks up to ten at once) must never
+          open the breaker checkout and refunds use, which would refuse payments that would work.
+        */
+        breaker: this.breakerFor(
+          `${provider.name}:fee-read`,
+          DEFAULT_OPS.circuitFailureThreshold,
+          DEFAULT_OPS.circuitCooldownMs,
+        ),
+        // A preview asks with a short timeout and no retry; everyone else with the defaults.
+        timeoutMs: opts.timeoutMs ?? DEFAULT_OPS.timeoutMs,
+        maxRetries: opts.maxRetries ?? DEFAULT_OPS.maxRetries,
+        retryBackoffMs: DEFAULT_OPS.retryBackoffMs,
+        run: () => provider.getProcessingFee!(paymentRef),
       },
     ]);
   }

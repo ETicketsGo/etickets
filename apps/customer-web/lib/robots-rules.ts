@@ -19,6 +19,7 @@ export const PRIVATE_PATHS = [
   '/share',
   // A signed link from somebody's email.
   '/unsubscribe',
+  '/feedback',
 ] as const;
 
 export function disallowedPaths(): string[] {

@@ -647,6 +647,8 @@ export default function SettingsPage() {
           </div>
         </Card>
 
+        <SalesSummaryCard />
+
         <Card title="Your profile">
           {isError ? (
             <ErrorState
@@ -1256,5 +1258,57 @@ export default function SettingsPage() {
         </Card>
       </div>
     </div>
+  );
+}
+
+const SUMMARY_TYPE = 'ORGANIZER_DAILY_SALES_SUMMARY';
+
+/**
+ * The daily sales email, per person. It goes to owners and managers; each of them decides for
+ * themselves, so this is the signed-in person's setting, not the organization's.
+ */
+function SalesSummaryCard() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const { data, isLoading, isError } = useQuery({
+    queryKey: ['me', 'notification-preferences'],
+    queryFn: () => api.notifications.preferences(),
+  });
+  const row = data?.types.find((t) => t.type === SUMMARY_TYPE);
+  const email = row?.channels.find((c) => c.channel === 'email');
+  const toggle = useMutation({
+    mutationFn: (enabled: boolean) =>
+      api.notifications.setPreference({ type: SUMMARY_TYPE, channel: 'email', enabled }),
+    onSuccess: (view, enabled) => {
+      qc.setQueryData(['me', 'notification-preferences'], view);
+      toast.push(
+        enabled ? 'You will get the daily sales email.' : 'Daily sales email turned off.',
+        'success',
+      );
+    },
+    onError: (e) => toast.push(errorMessage(e), 'error'),
+  });
+  if (isError || (!isLoading && !email)) return null;
+  return (
+    <Card title="Daily sales email">
+      <div className="space-y-3">
+        <p className="text-brand-control text-text-secondary">
+          Each morning, a short email with yesterday&apos;s tickets sold, sales and refunds for each
+          event. Sent only on days with a sale or a refund.
+        </p>
+        <label className="flex items-center gap-2.5">
+          <input
+            type="checkbox"
+            className="h-4 w-4 rounded border-border"
+            checked={email?.enabled ?? true}
+            disabled={isLoading || toggle.isPending}
+            onChange={(e) => toggle.mutate(e.target.checked)}
+          />
+          <span className="text-brand-control text-text-primary">
+            Email me the daily sales summary
+          </span>
+        </label>
+      </div>
+    </Card>
   );
 }

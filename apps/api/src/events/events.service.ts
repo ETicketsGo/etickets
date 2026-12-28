@@ -1,6 +1,13 @@
 import { HttpStatus, Injectable, Logger, Optional } from '@nestjs/common';
 import { canQueryRaw } from '../inventory/seated-availability';
 import {
+  TEST_EVENT_DEPENDENCY_SQL,
+  testEventCountsFromRow,
+  testEventVerdict,
+  isReservedEmail,
+  PHONE_ONLY_EMAIL_DOMAIN,
+} from '@eticketsgo/shared-types';
+import {
   emptySessionSeatCounts,
   seatCountsBySession,
   capacityByEvent,
@@ -21,10 +28,13 @@ import {
   effectiveSpaceKind,
   paymentOutcome,
   reachedGatewayOf,
+  TEST_EVENT_REASON_MIN,
+  withShareSource,
 } from '@eticketsgo/shared-types';
 import type {
   CreateEventInput,
   EventSalesWindowInput,
+  EventAvailabilityInput,
   CreateSessionInput,
   CreateTicketTypeInput,
   UpdateTicketTypeInput,
@@ -35,16 +45,37 @@ import { OrgAccessService, type PlatformPolicy } from '../tenancy/org-access.ser
 import { AuditService } from '../audit/audit.service';
 import { AdminAudienceService } from '../notifications/admin-audience.service';
 import { AppException, ErrorCodes } from '../common/errors';
+import { BANK_ACCOUNT_FACTS, payoutSetupStatus } from '../organizations/payout-setup-status';
+import { automaticPayoutProviders } from '../organizations/automatic-payout-providers';
 import { adminConsoleLink, redirectUrl } from '../common/console-urls';
+import { EventLifecycleNoticeService } from '../notifications/producers/event-lifecycle-notices.service';
+import { removalModes, reviewerHasSeen } from './event-lifecycle';
+import { isStaff } from '../auth/mfa/mfa.service';
 import { assembleAdminTicketing, type PriceRow } from './admin-event-ticketing';
 import { requireCommerceCurrency } from '../common/commerce-currency';
 import { EventSellabilityService } from './event-sellability.service';
 import { ShowsService } from '../shows/shows.service';
 import { CancellationRefundsService } from '../refunds/cancellation-refunds.service';
-import { cancelImpact, totalsByCurrency } from './event-cancel-impact';
+import { cancelImpact, feeBackFacts, totalsByCurrency } from './event-cancel-impact';
+import {
+  PROVIDER_COST_PAYMENT_SELECT,
+  ProcessingFeePreviewService,
+} from '../payments/processing-fee/processing-fee-preview.service';
+import { resolveProviderCosts } from '../payments/processing-fee/provider-cost';
+import {
+  UNDECIDED_DECISION,
+  adminDecision,
+  cancellationColumns,
+  organizerDecision,
+  type AdminCancelEventInput,
+  type CancellationDecision,
+  type ResolveRemainingDateInput,
+} from '../refunds/cancellation-responsibility';
+import { independenceFailure } from '../payouts/payout-account-safety';
 import type { RequestUser } from '../common/decorators';
 import { isUniqueViolation } from './request-key';
 import { EventModerationService, type ReviewKind } from './moderation/event-moderation.service';
+import { reviewFacts } from './moderation/review-facts';
 import {
   EVENT_IMAGE_URL_SELECT,
   coverImagePath,
@@ -258,6 +289,16 @@ export class EventsService {
       the one above; a harness that leaves it out gets one built on its own Prisma fake.
     */
     @Optional() moderation?: EventModerationService,
+    /*
+      Telling the platform team when an organizer cancels, archives or pauses an event they have
+      seen. Optional and last, for the hand-built harnesses: without it nothing is sent, as before.
+    */
+    @Optional() private readonly lifecycleNotices?: EventLifecycleNoticeService,
+    /*
+      The provider's fee on each paid booking for the cancel preview, asked of the provider when
+      not recorded. Optional and last, like the rest: absent, unrecorded fees are estimated.
+    */
+    @Optional() private readonly feePreview?: ProcessingFeePreviewService,
   ) {
     this.moderation = moderation ?? new EventModerationService(prisma);
   }
@@ -303,6 +344,7 @@ export class EventsService {
     } catch {
       // Without the round the key is still per revision: at worst a notice is deduplicated.
     }
+    const facts = await this.reviewFactsFor(input.eventId);
     await this.audience.notifyAdmins(
       NotificationType.EVENT_SUBMITTED,
       {
@@ -312,10 +354,39 @@ export class EventsService {
         organizationName: input.organizationName,
         submittedByUserId: input.submittedByUserId,
         ...(details ?? { reviewKind: input.kind, previousStatus: input.previousStatus }),
+        ...facts,
         ...this.reviewLinks(input.eventId, input.organizationId),
       },
       { intentKey: `event-review:${input.eventId}:${input.revision}:${round}` },
     );
+  }
+
+  /**
+   * When, where and how much, for the reviewers' email. Best effort: a failed read sends the
+   * notice without the extra rows rather than not sending it.
+   */
+  private async reviewFactsFor(eventId: string): Promise<Record<string, unknown>> {
+    try {
+      const event = await this.prisma.event.findUnique({
+        where: { id: eventId },
+        select: {
+          isFree: true,
+          venue: { select: { name: true, city: true, country: true, timezone: true } },
+          sessions: {
+            select: {
+              startsAt: true,
+              endsAt: true,
+              status: true,
+              screen: { select: SHOW_ZONE_SCREEN_SELECT },
+              ticketTypes: { select: { priceMinor: true, currency: true, status: true } },
+            },
+          },
+        },
+      });
+      return event ? reviewFacts(event) : {};
+    } catch {
+      return {};
+    }
   }
 
   /**
@@ -424,6 +495,13 @@ export class EventsService {
       ...(input.sellDuringEvent !== undefined ? { sellDuringEvent: input.sellDuringEvent } : {}),
       ...(input.sellDuringEventStopMinutes !== undefined
         ? { sellDuringEventStopMinutes: input.sellDuringEventStopMinutes }
+        : {}),
+      ...(input.availabilityDisplay !== undefined
+        ? { availabilityDisplay: input.availabilityDisplay }
+        : {}),
+      ...(input.fewLeftThreshold !== undefined ? { fewLeftThreshold: input.fewLeftThreshold } : {}),
+      ...(input.fillingFastPercent !== undefined
+        ? { fillingFastPercent: input.fillingFastPercent }
         : {}),
       feeMode: input.feeMode,
       isFree: input.isFree,
@@ -678,7 +756,11 @@ export class EventsService {
   async promotion(user: RequestUser, eventId: string) {
     const event = await this.loadOwnedEvent(user, eventId);
     const publicUrl = this.eventPublicUrl(event.slug);
-    const qrDataUrl = await QRCode.toDataURL(publicUrl, { margin: 1, width: 512 });
+    // The QR (and the poster built on it) carries src=qr, so scans show up in the share report.
+    const qrDataUrl = await QRCode.toDataURL(withShareSource(publicUrl, 'qr'), {
+      margin: 1,
+      width: 512,
+    });
     return {
       eventId: event.id,
       title: event.title,
@@ -946,6 +1028,61 @@ export class EventsService {
     };
   }
 
+  /**
+   * Which scarcity badge the event page shows, and when. Its own call (like the sales window)
+   * so it can change on a live event; it is a presentation setting, not a reviewed detail, and
+   * it never changes what can be bought. Same roles as any event edit (`loadOwnedEvent`).
+   */
+  async setAvailabilityDisplay(user: RequestUser, id: string, input: EventAvailabilityInput) {
+    const event = await this.loadOwnedEvent(user, id);
+    if (event.status === EventStatus.CANCELLED || event.status === EventStatus.ARCHIVED) {
+      throw new AppException(
+        ErrorCodes.CONFLICT,
+        'This event is cancelled or archived, so its page cannot change.',
+        HttpStatus.CONFLICT,
+      );
+    }
+    const updated = await this.prisma.event.update({
+      where: { id },
+      data: {
+        availabilityDisplay: input.availabilityDisplay,
+        fewLeftThreshold: input.fewLeftThreshold,
+        fillingFastPercent: input.fillingFastPercent,
+      },
+    });
+    if (
+      updated.availabilityDisplay !== event.availabilityDisplay ||
+      updated.fewLeftThreshold !== event.fewLeftThreshold ||
+      updated.fillingFastPercent !== event.fillingFastPercent
+    ) {
+      await this.audit.record({
+        actorUserId: user.id,
+        organizationId: event.organizationId,
+        action: 'EVENT_AVAILABILITY_DISPLAY_CHANGED',
+        entityType: 'Event',
+        entityId: id,
+        metadata: {
+          before: {
+            availabilityDisplay: event.availabilityDisplay,
+            fewLeftThreshold: event.fewLeftThreshold,
+            fillingFastPercent: event.fillingFastPercent,
+          },
+          after: {
+            availabilityDisplay: updated.availabilityDisplay,
+            fewLeftThreshold: updated.fewLeftThreshold,
+            fillingFastPercent: updated.fillingFastPercent,
+          },
+        },
+      });
+    }
+    return {
+      id: updated.id,
+      availabilityDisplay: updated.availabilityDisplay,
+      fewLeftThreshold: updated.fewLeftThreshold,
+      fillingFastPercent: updated.fillingFastPercent,
+    };
+  }
+
   private async auditSalesWindow(
     user: RequestUser,
     before: {
@@ -988,7 +1125,11 @@ export class EventsService {
 
     const [events, spans, upcoming, inventory, sales] = await Promise.all([
       this.prisma.event.findMany({
-        where: { organizationId },
+        /*
+          Not archived ones: an organizer who "deleted" an event expects it gone from their list.
+          The platform keeps it (see `archiveEvent`), and the event's own link still opens it.
+        */
+        where: { organizationId, status: { not: EventStatus.ARCHIVED } },
         orderBy: { createdAt: 'desc' },
         include: {
           // The zone, so a start time is shown as the time AT THE VENUE, not the reader's.
@@ -1032,8 +1173,12 @@ export class EventsService {
         sales,
       },
     );
+    // What "Delete" will do to each, so the button and its dialog say so before it is pressed.
+    // A label only (the delete itself decides again), so a failed read shows the safer "archive".
+    const removal = await removalModes(this.prisma, events).catch(() => new Map<string, string>());
     return events.map(({ images, ...event }) => ({
       ...event,
+      removal: removal.get(event.id) ?? 'ARCHIVE',
       imagePath: coverImagePath(event.id, images),
       imageVariants: coverImageVariants(event.id, images),
       // So the list can say why there is no Resume, as the event's own page does.
@@ -1101,8 +1246,17 @@ export class EventsService {
       seatIds.length > 0 && canQueryRaw(this.prisma)
         ? await seatCountsBySession(this.prisma, seatIds)
         : new Map<string, SessionSeatCounts>();
+    /*
+      What "Delete" will do: remove a draft nobody else has seen, or archive anything a reviewer
+      has seen. Null once archived - there is nothing left to delete from the organizer's side.
+    */
+    const removal =
+      row.status === EventStatus.ARCHIVED
+        ? null
+        : ((await removalModes(this.prisma, [row]).catch(() => null))?.get(row.id) ?? 'ARCHIVE');
     return {
       ...rest,
+      removal,
       sessions: sessions.map((x) => ({
         ...x,
         seatCounts: x.screenId ? (seatCounts.get(x.id) ?? emptySessionSeatCounts()) : null,
@@ -1129,21 +1283,48 @@ export class EventsService {
   async orders(
     user: RequestUser,
     eventId: string,
-    params: { page: number; pageSize: number; status?: string; q?: string },
+    params: {
+      page: number;
+      pageSize: number;
+      status?: string;
+      q?: string;
+      hideExpired?: boolean;
+    },
   ) {
     await this.loadOwnedEvent(user, eventId);
-    const where = {
+    /*
+      Abandoned checkouts (EXPIRED holds) took no money and released their tickets, yet read as
+      bookings. A caller can leave them out; asking for the EXPIRED status itself still shows them.
+    */
+    const hideExpired = params.hideExpired === true && params.status !== 'EXPIRED';
+    const searchWhere = {
       eventId,
-      ...(params.status ? { status: params.status as never } : {}),
       ...(params.q
         ? {
             OR: [
               { buyerName: { contains: params.q, mode: 'insensitive' as const } },
-              { buyerEmail: { contains: params.q, mode: 'insensitive' as const } },
+              /*
+                Never a phone-only account's placeholder: it is built from the phone number,
+                so matching it would let a search read a buyer's number digit by digit.
+              */
+              {
+                AND: [
+                  { buyerEmail: { contains: params.q, mode: 'insensitive' as const } },
+                  { NOT: { buyerEmail: { endsWith: `@${PHONE_ONLY_EMAIL_DOMAIN}` } } },
+                ],
+              },
               { reference: { contains: params.q, mode: 'insensitive' as const } },
             ],
           }
         : {}),
+    };
+    const where = {
+      ...searchWhere,
+      ...(params.status
+        ? { status: params.status as never }
+        : hideExpired
+          ? { status: { not: 'EXPIRED' as never } }
+          : {}),
     };
     const [total, bookings] = await this.prisma.$transaction([
       this.prisma.booking.count({ where }),
@@ -1160,13 +1341,18 @@ export class EventsService {
         },
       }),
     ]);
+    const expiredHidden =
+      hideExpired && !params.status
+        ? await this.prisma.booking.count({ where: { ...searchWhere, status: 'EXPIRED' as never } })
+        : 0;
     return {
       data: bookings.map((b) => ({
         id: b.id,
         reference: b.reference,
         status: b.status,
         buyerName: b.buyerName,
-        buyerEmail: b.buyerEmail,
+        // A phone-only account's placeholder is never shown (it carries the phone number).
+        buyerEmail: isReservedEmail(b.buyerEmail) ? null : b.buyerEmail,
         totalMinor: b.totalMinor,
         // The booking's own currency, so the console never has to guess it from the venue.
         currency: b.currency,
@@ -1193,7 +1379,7 @@ export class EventsService {
         cashCollected: b.cashCollectedAt !== null,
         cashReturned: b.cashReturnedAt !== null,
       })),
-      meta: paginate(params.page, params.pageSize, total),
+      meta: { ...paginate(params.page, params.pageSize, total), expiredHidden },
     };
   }
 
@@ -2059,6 +2245,67 @@ export class EventsService {
     return { org, autoApprove };
   }
 
+  /**
+   * The organization-level gates on putting an event up for sale, checked when it is submitted.
+   *
+   * 1. The organizer is approved. Drafts are fine at any stage of onboarding; submitting is not,
+   *    because an unapproved organizer's event can never be listed - it would sit in the review
+   *    queue as work nobody can finish.
+   * 2. Paid tickets need payout setup verified (`payoutSetupFromBankAccounts`, the one rule the
+   *    checklist shows). Free events never do. Checked only here, on the way to sale: an event
+   *    already on sale is never touched.
+   *
+   * Each refusal says what to do and links to where it is done.
+   */
+  private async assertOrganizationMaySell(
+    organizationId: string,
+    eventId: string,
+    skipPayoutCheck: boolean,
+  ) {
+    const org = await this.prisma.organization.findUnique({
+      where: { id: organizationId },
+      select: { status: true },
+    });
+    if (org?.status !== 'APPROVED') {
+      throw new AppException(
+        ErrorCodes.ORGANIZATION_NOT_APPROVED,
+        'Your organization is not approved yet, so events cannot go on sale. Keep this event as ' +
+          'a draft: finish your checklist on Get started and submit it for approval. Once we ' +
+          'approve you, submit this event again.',
+        HttpStatus.CONFLICT,
+        { fixPath: '/organizer/onboarding' },
+      );
+    }
+    if (skipPayoutCheck) return;
+    const paidTickets = await this.prisma.ticketType.count({
+      where: { eventSession: { eventId }, priceMinor: { gt: 0 } },
+    });
+    if (paidTickets === 0) return;
+    const accounts = await this.prisma.organizerPayoutAccount.findMany({
+      where: { organizationId },
+      select: BANK_ACCOUNT_FACTS,
+    });
+    const payout = payoutSetupStatus(
+      accounts,
+      await automaticPayoutProviders(this.prisma, this.config, organizationId),
+    );
+    if (payout.state !== 'VERIFIED') {
+      const why =
+        payout.state === 'PENDING_VERIFICATION'
+          ? 'We are still verifying your bank account; you will be told when it is done.'
+          : payout.state === 'NEEDS_CORRECTION'
+            ? 'We could not verify your bank account. Correct it on the Payouts page.'
+            : 'Add the bank account your ticket money is sent to on the Payouts page.';
+      throw new AppException(
+        ErrorCodes.PAYOUT_SETUP_REQUIRED,
+        `Paid tickets can go on sale only once your payout setup is verified. ${why} ` +
+          'Free events do not need it.',
+        HttpStatus.CONFLICT,
+        { fixPath: payout.fixPath, payoutState: payout.state },
+      );
+    }
+  }
+
   async submitForReview(user: RequestUser, id: string) {
     const event = await this.loadOwnedEvent(user, id);
     const submittable: EventStatus[] = [EventStatus.DRAFT, EventStatus.PAUSED];
@@ -2088,6 +2335,13 @@ export class EventsService {
         HttpStatus.CONFLICT,
       );
     }
+
+    await this.assertOrganizationMaySell(
+      event.organizationId,
+      id,
+      // An event that has been on sale before (paused, now resubmitted) keeps selling as it did.
+      Boolean(event.isFree) || event.publishedAt !== null,
+    );
 
     /*
       Everything checkout will refuse, checked here instead.
@@ -2201,7 +2455,12 @@ export class EventsService {
    *
    * An event that cannot be deleted can still be paused, which stops sales.
    */
-  async remove(user: RequestUser, id: string) {
+  async remove(
+    user: RequestUser,
+    id: string,
+    reason?: string | null,
+    confirmTitle?: string | null,
+  ) {
     /*
       The admin console can delete an event nobody bought into - taking down a spam or
       duplicate listing is moderation, so platform staff need EVENT_REVIEW, the capability that
@@ -2212,19 +2471,82 @@ export class EventsService {
       operation: 'event.delete',
     });
     /*
+      Platform staff (the admin console's Danger zone) confirm the way the super admin's test
+      tool does: the event's exact name and a written reason. The route also asks staff for a
+      fresh second factor. Organizers keep their own console's simpler confirmation.
+    */
+    if (isStaff(user.roles)) {
+      if ((confirmTitle ?? '').trim() !== event.title.trim()) {
+        throw new AppException(
+          ErrorCodes.VALIDATION_FAILED,
+          'Type the event name exactly as it is shown to confirm.',
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+      if ((reason ?? '').trim().length < TEST_EVENT_REASON_MIN) {
+        throw new AppException(
+          ErrorCodes.VALIDATION_FAILED,
+          `Give a reason of at least ${TEST_EVENT_REASON_MIN} characters.`,
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+    }
+    /*
+      Already archived: a retried request, or a second tab. Nothing new happens and nobody is
+      told twice; the answer is the same as the first time.
+    */
+    if (event.status === EventStatus.ARCHIVED) {
+      return { ok: true, outcome: 'ARCHIVED' as const, eventId: id };
+    }
+    /*
       Not while the platform team has it paused. Deleting would take the event out of moderation
       by a route the admin pause is meant to close — the same reason resume and submit refuse it.
     */
     if (event.status === EventStatus.PAUSED && event.pausedByAdminAt) {
       throw new AppException(ErrorCodes.FORBIDDEN, PAUSED_BY_ADMIN_MESSAGE, HttpStatus.FORBIDDEN);
     }
+    /*
+      ── A CANCELLED EVENT, ONCE NOTHING IS OWED ──────────────────────────────────────────
+      Its bookings stop a delete, rightly, but they made it impossible to put away at all: the
+      admin pressed Archive and got "pause it instead". It is archived (records kept) once no
+      booking still holds a buyer's money and nothing is in flight - the same in-flight checks
+      the test-event archive uses. Until then the refusal says exactly what is left.
+    */
     const refusal = await this.deletionBlocker(id, this.prisma);
+    if (refusal && event.status === EventStatus.CANCELLED) {
+      return this.archiveCancelled(user, event, reason);
+    }
     if (refusal) {
       throw new AppException(ErrorCodes.CONFLICT, refusal, HttpStatus.CONFLICT);
     }
+    /*
+      ── DELETE OR ARCHIVE ──────────────────────────────────────────────────────────────
+      An event a reviewer has seen (submitted, approved, published, or with any trail beyond a
+      draft's own) is ARCHIVED, never removed: hidden from buyers and from the organizer's list,
+      kept for the platform team with who archived it, when and why. Only a draft nobody else
+      has seen is deleted outright. See event-lifecycle.ts for the rule and the PROD case.
+    */
+    if (await reviewerHasSeen(this.prisma, event)) {
+      return this.archiveEvent(user, event, reason);
+    }
     try {
       await this.prisma.$transaction(async (tx) => {
-        // Asked again inside the transaction: a booking can land between the check and here.
+        /*
+          The row is locked first, so nothing can change it while this decides: a submission
+          (an UPDATE of the row) waits for this transaction, and a booking (whose foreign key
+          takes a share lock on the row) waits too, then fails because the row is gone.
+          Without the lock a submit landing between the re-read and the delete removed an
+          event that had just gone to review.
+        */
+        const fresh = await this.lockEventRow(tx, id);
+        if (!fresh || (await reviewerHasSeen(tx, fresh))) {
+          throw new AppException(
+            ErrorCodes.CONFLICT,
+            'This event changed while you were deleting it. Reload it and try again.',
+            HttpStatus.CONFLICT,
+          );
+        }
+        // Asked again with the row locked: a booking can land between the check and here.
         const late = await this.deletionBlocker(id, tx);
         if (late) throw new AppException(ErrorCodes.CONFLICT, late, HttpStatus.CONFLICT);
         // Rows that name the event without a foreign key, so nothing is left pointing at it.
@@ -2233,7 +2555,17 @@ export class EventsService {
           where: { eventId: id },
           data: { eventId: null, eventSessionId: null },
         });
-        await tx.event.delete({ where: { id } });
+        // Conditional on the status read under the lock, and counted: belt and braces.
+        const gone = await tx.event.deleteMany({
+          where: { id, status: fresh.status as EventStatus, publishedAt: null },
+        });
+        if (gone.count !== 1) {
+          throw new AppException(
+            ErrorCodes.CONFLICT,
+            'This event changed while you were deleting it. Reload it and try again.',
+            HttpStatus.CONFLICT,
+          );
+        }
       });
     } catch (err) {
       if (err instanceof AppException) throw err;
@@ -2253,9 +2585,201 @@ export class EventsService {
       action: 'EVENT_DELETED',
       entityType: 'Event',
       entityId: id,
-      metadata: { title: event.title, status: event.status },
+      metadata: { title: event.title, status: event.status, neverSubmitted: true },
     });
-    return { ok: true };
+    return { ok: true, outcome: 'DELETED' as const, eventId: id };
+  }
+
+  /**
+   * "Delete" for an event a reviewer has seen: ARCHIVED, with who, when and why.
+   *
+   * Archiving stops every sale at once (checkout sells only PUBLISHED events) and takes the
+   * event off the storefront and the organizer's list. The row, its dates, tickets and history
+   * stay, and the admin console keeps showing it (the Archived filter). The archive fields are
+   * generic - who, when, why - so a later permanent delete can read them without assuming who
+   * archived it.
+   *
+   * Conditional on the status that was read, so a review decision landing in between is not
+   * overwritten by a decision made without knowing about it.
+   */
+  private async archiveEvent(
+    user: RequestUser,
+    event: { id: string; status: string; title: string; organizationId: string },
+    reason?: string | null,
+  ) {
+    const archivedAt = new Date();
+    const why = reason?.trim() ? reason.trim().slice(0, 500) : null;
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        /*
+          The booking check is asked again HERE, with the row locked, in the transaction that
+          archives: a booking landing after the caller's check waits on the lock and is seen.
+        */
+        const fresh = await this.lockEventRow(tx, event.id);
+        if (!fresh || fresh.status !== event.status) {
+          throw new AppException(
+            ErrorCodes.CONFLICT,
+            'This event changed while you were deleting it. Reload it and try again.',
+            HttpStatus.CONFLICT,
+          );
+        }
+        // A cancelled event is archived with its refunded bookings: every money check is asked
+        // again HERE, under the lock. Every other event: no booking of any kind.
+        let late: string | null;
+        if (event.status === EventStatus.CANCELLED) {
+          const left = await this.cancelledArchiveBlockers(tx, event.id);
+          late =
+            left.length > 0
+              ? `This cancelled event cannot be archived yet. Finish these first: ${left.join('; ')}.`
+              : null;
+        } else {
+          late = await this.deletionBlocker(event.id, tx);
+        }
+        if (late) throw new AppException(ErrorCodes.CONFLICT, late, HttpStatus.CONFLICT);
+        await tx.event.update({
+          where: { id: event.id, status: event.status as EventStatus },
+          data: {
+            status: EventStatus.ARCHIVED,
+            archivedAt,
+            archivedByUserId: user.id,
+            archiveReason: why,
+            needsReviewOnResume: false,
+            /*
+              A cancelled event keeps a cancellation date once archived: it is what keeps its
+              money out of payouts (payableEventFilter), and an event cancelled before the
+              date was recorded gets the archive time.
+            */
+            ...(event.status === EventStatus.CANCELLED
+              ? { cancelledAt: fresh.cancelledAt ?? archivedAt }
+              : {}),
+          },
+        });
+      });
+    } catch (err) {
+      if (err instanceof AppException) throw err;
+      if ((err as { code?: string }).code === 'P2025') {
+        throw new AppException(
+          ErrorCodes.CONFLICT,
+          'This event changed while you were deleting it. Reload it and try again.',
+          HttpStatus.CONFLICT,
+        );
+      }
+      throw err;
+    }
+    await this.audit.record({
+      actorUserId: user.id,
+      organizationId: event.organizationId,
+      action: 'EVENT_ARCHIVED',
+      entityType: 'Event',
+      entityId: event.id,
+      metadata: {
+        from: event.status,
+        status: EventStatus.ARCHIVED,
+        title: event.title,
+        // Asked to delete; archived because a reviewer had seen it.
+        via: 'DELETE',
+        ...(why ? { reason: why } : {}),
+      },
+    });
+    await this.lifecycleNotices?.notify({
+      action: 'ARCHIVED',
+      eventId: event.id,
+      actorUserId: user.id,
+      previousStatus: event.status,
+      newStatus: EventStatus.ARCHIVED,
+      reason: why,
+      occurredAt: archivedAt,
+    });
+    return { ok: true, outcome: 'ARCHIVED' as const, eventId: event.id };
+  }
+
+  /** The event's row, locked until the transaction ends (status and publish date as read). */
+  private async lockEventRow(
+    tx: Prisma.TransactionClient,
+    id: string,
+  ): Promise<{
+    id: string;
+    status: string;
+    publishedAt: Date | null;
+    cancelledAt?: Date | null;
+  } | null> {
+    const rows = await tx.$queryRaw<
+      { id: string; status: string; publishedAt: Date | null; cancelledAt: Date | null }[]
+    >`
+      SELECT id, status::text AS status, "publishedAt", "cancelledAt"
+      FROM "Event" WHERE id = ${id} FOR UPDATE`;
+    return rows[0] ?? null;
+  }
+
+  /**
+   * Archive a cancelled event that has bookings, once no money is left with anyone.
+   *
+   * Nothing may still be owed to a buyer: no booking holding money, no payment captured and
+   * not refunded, no door cash unreturned, nothing in flight. Whatever was kept by policy (a
+   * buyer's own cancellation fee) stays out of payouts after archiving because the event keeps
+   * its cancellation date (payableEventFilter excludes cancelledAt), exactly as while CANCELLED.
+   * A cancelled event with nothing behind it at all is still deleted or archived as before.
+   */
+  private async archiveCancelled(
+    user: RequestUser,
+    event: { id: string; status: string; title: string; organizationId: string },
+    reason?: string | null,
+  ) {
+    const left = await this.cancelledArchiveBlockers(this.prisma, event.id);
+    if (left.length > 0) {
+      throw new AppException(
+        ErrorCodes.CONFLICT,
+        `This cancelled event cannot be archived yet. Finish these first: ${left.join('; ')}.`,
+        HttpStatus.CONFLICT,
+        { archiveBlockers: left },
+      );
+    }
+    return this.archiveEvent(user, event, reason);
+  }
+
+  /** What still stops a cancelled event being archived: money kept, or anything in flight. */
+  private async cancelledArchiveBlockers(
+    db: Pick<Prisma.TransactionClient, 'booking' | 'payment'>,
+    id: string,
+  ): Promise<string[]> {
+    const [holding, kept, cash] = await Promise.all([
+      db.booking.count({
+        where: {
+          eventId: id,
+          status: { in: ['PENDING_PAYMENT', 'CONFIRMED', 'PARTIALLY_REFUNDED', 'DISPUTED'] },
+        },
+      }),
+      db.payment.count({
+        where: {
+          booking: { eventId: id },
+          status: { in: ['PROCESSING', 'AUTHORIZED', 'SUCCEEDED'] },
+        },
+      }),
+      db.booking.count({
+        where: { eventId: id, cashCollectedAt: { not: null }, cashReturnedAt: null },
+      }),
+    ]);
+    const left: string[] = [];
+    if (holding > 0) left.push(`Bookings not fully refunded: ${holding}`);
+    if (kept > 0) left.push(`Payments not refunded: ${kept}`);
+    if (cash > 0) left.push(`Door cash not marked as returned: ${cash}`);
+    // The in-flight counts the test-event archive uses. Without raw SQL it refuses, never skips.
+    const raw = db as unknown as Partial<Pick<Prisma.TransactionClient, '$queryRawUnsafe'>>;
+    if (typeof raw.$queryRawUnsafe !== 'function') {
+      left.push('In-flight checks could not be run');
+      return left;
+    }
+    const rows = await raw.$queryRawUnsafe<Record<string, unknown>[]>(
+      TEST_EVENT_DEPENDENCY_SQL,
+      id,
+      new Date(),
+    );
+    // No `status`: the verdict's blanket "cancelled" refusal is what this replaces.
+    left.push(
+      ...testEventVerdict(testEventCountsFromRow(rows[0]), { testMarked: true, archived: false })
+        .archiveBlockers,
+    );
+    return left;
   }
 
   /** Why this event cannot be deleted, in words for the organizer — or null when it can. */
@@ -2306,9 +2830,405 @@ export class EventsService {
    * does, and the owner approves them (singly or all at once) on the event's refunds page.
    *
    * OWNER only. It refunds everyone and cannot be undone; the same role approves refunds.
+   *
+   * ── WHO BEARS THE PROCESSING FEE ─────────────────────────────────────────────────────
+   * The organizer's own cancellation is rule (a): they bear it, recorded on the event and on
+   * every date it cancels (`cancellation-responsibility.ts`). They cannot choose otherwise. A
+   * retry on an event that is already CANCELLED keeps that event's recorded decision, or records
+   * none (UNDECIDED, an admin decides) on an event cancelled before decisions were recorded.
    */
   async cancelEvent(user: RequestUser, id: string, reason: string) {
     const event = await this.loadOwnedEvent(user, id, [Role.ORGANIZER_OWNER]);
+    const decision =
+      event.status === EventStatus.CANCELLED
+        ? recordedDecision(event)
+        : organizerDecision(user.id, reason);
+    return this.runEventCancellation(user, event, reason, decision, 'ORGANIZER');
+  }
+
+  /**
+   * An admin cancelling a whole event: the same cancellation as the organizer's (every date still
+   * to come is cancelled, every paid booking gets a 100% refund request, every buyer is told),
+   * with the admin's decision of who bears the processing fee: (b) the organizer's fault, (c)
+   * ETicketsGo's fault, or (d) another reason with the bearer chosen. Reason mandatory.
+   *
+   * It replaced `adminSetStatus(CANCELLED)`, which marked the event cancelled and did nothing
+   * else: its dates stayed on, nobody was refunded ("Existing bookings were not refunded"), and
+   * the buyers were not told. The owner's rule is that in every cancellation the buyer gets 100%.
+   *
+   * Recent MFA and EVENT_REVIEW at the route. A member of the event's organization may not use it
+   * (they cancel in the organizer console, where the cost is theirs): otherwise a member could
+   * move their own organization's cost onto ETicketsGo. The refusal is audited.
+   */
+  async adminCancelEvent(admin: RequestUser, id: string, input: AdminCancelEventInput) {
+    const event = await this.prisma.event.findUnique({ where: { id } });
+    if (!event)
+      throw new AppException(ErrorCodes.NOT_FOUND, 'Event not found.', HttpStatus.NOT_FOUND);
+    await this.assertIndependentOfOrganization(admin, event.organizationId, 'Event', id);
+    const decision = adminDecision(input, admin.id);
+    await this.assertMayPutCostOnPlatform(admin, decision, event.organizationId, 'Event', id);
+    if (event.status === EventStatus.CANCELLED && event.cancellationResponsibility) {
+      /*
+        Decided once. A retry with the same decision finishes any dates a failed run did not
+        reach; a different one is refused rather than re-deciding who pays.
+      */
+      if (
+        event.cancellationResponsibility !== decision.responsibility ||
+        event.cancellationCostBearer !== decision.costBearer
+      ) {
+        throw new AppException(
+          ErrorCodes.CONFLICT,
+          'This event was already cancelled with a different decision about who bears the processing fee. It cannot be decided twice.',
+          HttpStatus.CONFLICT,
+          { responsibility: event.cancellationResponsibility },
+        );
+      }
+    }
+    const result = await this.runEventCancellation(
+      admin,
+      event,
+      input.reason.trim(),
+      decision,
+      'PLATFORM',
+    );
+    // Told once: on the run that records the decision, not on a retry of the same one.
+    if (!event.cancellationResponsibility) {
+      await this.notifyAdminCancellation(event.organizationId, {
+        eventId: id,
+        eventTitle: event.title,
+        decision,
+      });
+    }
+    return result;
+  }
+
+  /**
+   * A member of the organization may not act as the platform on it: they cancel in the organizer
+   * console, where the cost is theirs; otherwise a member could move their own organization's
+   * cost onto ETicketsGo. The refusal is audited.
+   */
+  private async assertIndependentOfOrganization(
+    admin: RequestUser,
+    organizationId: string,
+    entityType: string,
+    entityId: string,
+  ) {
+    const memberships = await this.prisma.organizationMember.count({
+      where: { organizationId, userId: admin.id },
+    });
+    const failure = independenceFailure({
+      actorUserId: admin.id,
+      savedByUserId: null,
+      actorIsMember: memberships > 0,
+    });
+    if (!failure) return;
+    await this.audit.record({
+      actorUserId: admin.id,
+      organizationId,
+      action: 'EVENT_CANCEL_REFUSED',
+      entityType,
+      entityId,
+      metadata: { reasonCode: failure },
+    });
+    throw new AppException(
+      ErrorCodes.SEPARATION_OF_DUTIES,
+      'You belong to this organization, so cancel the event from the organizer console, or ask another admin.',
+      HttpStatus.FORBIDDEN,
+      { hold: failure, rule: 'ADMIN_CANCEL_INDEPENDENT', reason: failure },
+    );
+  }
+
+  /**
+   * Putting the processing fee on ETicketsGo spends the platform's money, so it is a finance
+   * decision: FINANCE_RESOLVE on top of the route's EVENT_REVIEW (a super admin holds both by
+   * role). The organizer-fault choice stays an event-review decision. The check, allowed or
+   * refused, is on the audit log (`assertPlatformCapability`).
+   */
+  private async assertMayPutCostOnPlatform(
+    admin: RequestUser,
+    decision: CancellationDecision,
+    organizationId: string,
+    entityType: string,
+    entityId: string,
+  ) {
+    if (decision.costBearer !== 'PLATFORM') return;
+    await this.access.assertPlatformCapability(admin, {
+      permission: AdminPermission.FINANCE_RESOLVE,
+      operation: 'event.cancel.platform_cost',
+      organizationId,
+      entityType,
+      entityId,
+      message:
+        'Choosing ETicketsGo to pay the processing fee needs the FINANCE_RESOLVE permission. Ask a finance admin, or choose the organizer if the cause was theirs.',
+    });
+  }
+
+  /** Tell the organization's owners that ETicketsGo cancelled, who bears the fee, and why. */
+  private async notifyAdminCancellation(
+    organizationId: string,
+    facts: { eventId: string; eventTitle: string; decision: CancellationDecision; date?: string },
+  ) {
+    await this.audience.notifyOrganizationOwners(
+      organizationId,
+      NotificationType.EVENT_CANCELLED_BY_ADMIN,
+      {
+        eventId: facts.eventId,
+        eventTitle: facts.eventTitle,
+        reason: facts.decision.reason ?? '',
+        responsibility: facts.decision.responsibility,
+        costBearer: facts.decision.costBearer,
+        ...(facts.date ? { date: facts.date } : {}),
+      },
+    );
+  }
+
+  /**
+   * The dates of a CANCELLED event that were never cancelled themselves, for an admin to decide
+   * one by one. The old admin route (`adminSetStatus(CANCELLED)`) marked an event cancelled and
+   * cancelled none of its dates, so their buyers were never refunded; the worker then marks the
+   * ended ones COMPLETED like any finished show. The cancel route above finishes only dates still
+   * to come, so a date that has passed reaches nobody unless an admin says whether it took place.
+   *
+   * Listed: every date of the event not CANCELLED and not already confirmed as held, past or
+   * future, with its paid bookings and their refunds. Empty for an event that is not CANCELLED.
+   */
+  async remainingDates(id: string) {
+    const event = await this.prisma.event.findUnique({
+      where: { id },
+      select: { id: true, status: true },
+    });
+    if (!event)
+      throw new AppException(ErrorCodes.NOT_FOUND, 'Event not found.', HttpStatus.NOT_FOUND);
+    if (event.status !== EventStatus.CANCELLED) return { dates: [] };
+    const sessions = await this.prisma.eventSession.findMany({
+      where: {
+        eventId: id,
+        status: { not: SessionStatus.CANCELLED },
+        tookPlaceConfirmedAt: null,
+      },
+      select: {
+        id: true,
+        startsAt: true,
+        endsAt: true,
+        status: true,
+        bookings: {
+          where: { status: { in: [...CancellationRefundsService.OWED_STATUSES] } },
+          select: {
+            totalMinor: true,
+            currency: true,
+            paymentMethod: true,
+            refunds: { select: { status: true, amountMinor: true } },
+          },
+        },
+      },
+      orderBy: { startsAt: 'asc' },
+    });
+    const now = Date.now();
+    return {
+      dates: sessions.map((s) => {
+        const paid = s.bookings;
+        const refunds = paid.flatMap((b) => b.refunds);
+        const totals = new Map<string, number>();
+        for (const b of paid) totals.set(b.currency, (totals.get(b.currency) ?? 0) + b.totalMinor);
+        return {
+          sessionId: s.id,
+          startsAt: s.startsAt,
+          endsAt: s.endsAt,
+          status: s.status,
+          past: s.startsAt.getTime() <= now,
+          paidBookings: paid.length,
+          cashBookings: paid.filter((b) => b.paymentMethod === 'CASH').length,
+          paidTotals: [...totals.entries()].map(([currency, amountMinor]) => ({
+            currency,
+            amountMinor,
+          })),
+          refunds: refunds.length,
+          refundsOpen: refunds.filter((r) => r.status === 'REQUESTED' || r.status === 'PROCESSING')
+            .length,
+        };
+      }),
+    };
+  }
+
+  /**
+   * An admin's answer for one remaining date of a CANCELLED event (see `remainingDates`):
+   *
+   * - NOT_HELD: the date is cancelled now and every paid booking gets a 100% refund request,
+   *   through the same show cancellation as every other (`cancelShowAsPlatform`, then
+   *   `openFor`), with the admin's b/c/d decision of who bears the processing fee recorded on
+   *   the date. A finished (COMPLETED) date may be cancelled on this path only.
+   * - TOOK_PLACE: the date stands, its bookings with it; recorded on the date with the reason.
+   *
+   * Never decided automatically. Idempotent: the same answer again changes nothing; the other
+   * answer for a date already decided is refused (409). Independence, recent MFA (route) and,
+   * for ETicketsGo bearing the fee, FINANCE_RESOLVE, as for an event cancel. Audited.
+   */
+  async resolveRemainingDate(
+    admin: RequestUser,
+    eventId: string,
+    sessionId: string,
+    input: ResolveRemainingDateInput,
+  ) {
+    const session = await this.prisma.eventSession.findUnique({
+      where: { id: sessionId },
+      include: {
+        event: { select: { id: true, title: true, status: true, organizationId: true } },
+      },
+    });
+    if (!session || session.eventId !== eventId)
+      throw new AppException(ErrorCodes.NOT_FOUND, 'Date not found.', HttpStatus.NOT_FOUND);
+    const { event } = session;
+    if (event.status !== EventStatus.CANCELLED) {
+      throw new AppException(
+        ErrorCodes.CONFLICT,
+        'Only a date of a cancelled event is decided here. Cancel the event first.',
+        HttpStatus.CONFLICT,
+      );
+    }
+    await this.assertIndependentOfOrganization(
+      admin,
+      event.organizationId,
+      'EventSession',
+      sessionId,
+    );
+    const reason = input.reason.trim();
+    const decidedAlready =
+      session.status === SessionStatus.CANCELLED
+        ? 'NOT_HELD'
+        : session.tookPlaceConfirmedAt
+          ? 'TOOK_PLACE'
+          : null;
+    if (decidedAlready) {
+      if (decidedAlready !== input.outcome) {
+        throw new AppException(
+          ErrorCodes.CONFLICT,
+          decidedAlready === 'NOT_HELD'
+            ? 'This date is already cancelled and its buyers refunded. It cannot be marked as held.'
+            : 'This date was already confirmed as held. It cannot be cancelled now.',
+          HttpStatus.CONFLICT,
+          { outcome: decidedAlready },
+        );
+      }
+      if (input.outcome === 'NOT_HELD') {
+        /*
+          Same answer, but who bears the fee was decided with it. A retry with that decision is a
+          no-op; any other is refused, not quietly dropped: the admin must see that the first
+          decision stands. A date cancelled before decisions were recorded has none to match.
+        */
+        const asked = adminDecision(input, admin.id);
+        if (
+          session.cancellationResponsibility !== asked.responsibility ||
+          session.cancellationCostBearer !== asked.costBearer
+        ) {
+          throw new AppException(
+            ErrorCodes.CONFLICT,
+            session.cancellationResponsibility
+              ? 'This date was already cancelled with a different decision about who bears the processing fee. It cannot be decided twice.'
+              : 'This date was cancelled before decisions about the processing fee were recorded. It cannot be decided now.',
+            HttpStatus.CONFLICT,
+            {
+              outcome: decidedAlready,
+              responsibility: session.cancellationResponsibility,
+              costBearer: session.cancellationCostBearer,
+            },
+          );
+        }
+      }
+      return { sessionId, outcome: decidedAlready, changed: false };
+    }
+
+    if (input.outcome === 'TOOK_PLACE') {
+      if (session.startsAt.getTime() > Date.now()) {
+        throw new AppException(
+          ErrorCodes.CONFLICT,
+          'This date has not started yet, so it cannot have taken place.',
+          HttpStatus.CONFLICT,
+        );
+      }
+      const claimed = await this.prisma.eventSession.updateMany({
+        where: {
+          id: sessionId,
+          status: { not: SessionStatus.CANCELLED },
+          tookPlaceConfirmedAt: null,
+        },
+        data: {
+          tookPlaceConfirmedAt: new Date(),
+          tookPlaceConfirmedByUserId: admin.id,
+          tookPlaceReason: reason,
+        },
+      });
+      if (claimed.count !== 1) {
+        throw new AppException(
+          ErrorCodes.CONFLICT,
+          'Somebody decided this date a moment ago. Reload to see their answer.',
+          HttpStatus.CONFLICT,
+        );
+      }
+      await this.audit.record({
+        actorUserId: admin.id,
+        organizationId: event.organizationId,
+        action: 'EVENT_DATE_RESOLVED',
+        entityType: 'EventSession',
+        entityId: sessionId,
+        metadata: { eventId, outcome: 'TOOK_PLACE', reason },
+      });
+      return { sessionId, outcome: 'TOOK_PLACE' as const, changed: true };
+    }
+
+    const decision = adminDecision(input, admin.id);
+    await this.assertMayPutCostOnPlatform(
+      admin,
+      decision,
+      event.organizationId,
+      'EventSession',
+      sessionId,
+    );
+    const result = await this.shows.cancelShowAsPlatform(admin, sessionId, reason, decision, {
+      reopenFinished: true,
+    });
+    await this.cancellationRefunds?.openFor(sessionId).catch((err: unknown) => {
+      new Logger('Events').error(
+        `refunds for cancelled date ${sessionId} left to the sweep: ${(err as Error)?.message}`,
+      );
+    });
+    await this.audit.record({
+      actorUserId: admin.id,
+      organizationId: event.organizationId,
+      action: 'EVENT_DATE_RESOLVED',
+      entityType: 'EventSession',
+      entityId: sessionId,
+      metadata: {
+        eventId,
+        outcome: 'NOT_HELD',
+        reason,
+        responsibility: decision.responsibility,
+        costBearer: decision.costBearer,
+        bookingsRequiringRefund: result.bookingsRequiringRefund.length,
+      },
+    });
+    await this.notifyAdminCancellation(event.organizationId, {
+      eventId,
+      eventTitle: event.title,
+      decision,
+      date: session.startsAt.toISOString().slice(0, 10),
+    });
+    return {
+      sessionId,
+      outcome: 'NOT_HELD' as const,
+      changed: true,
+      bookingsRequiringRefund: result.bookingsRequiringRefund,
+    };
+  }
+
+  /** The one cancellation both doors share. See `cancelEvent`. */
+  private async runEventCancellation(
+    user: RequestUser,
+    event: Prisma.EventGetPayload<object>,
+    reason: string,
+    decision: CancellationDecision,
+    by: 'ORGANIZER' | 'PLATFORM',
+  ) {
+    const id = event.id;
     if (event.status === EventStatus.COMPLETED || event.status === EventStatus.ARCHIVED) {
       throw new AppException(
         ErrorCodes.CONFLICT,
@@ -2319,7 +3239,23 @@ export class EventsService {
 
     const now = new Date();
     if (event.status !== EventStatus.CANCELLED) {
-      await this.prisma.event.update({ where: { id }, data: { status: EventStatus.CANCELLED } });
+      // Conditional: two cancels racing record one decision, and the loser's is not written.
+      await this.prisma.event.updateMany({
+        where: { id, status: { not: EventStatus.CANCELLED } },
+        data: {
+          status: EventStatus.CANCELLED,
+          pausedByAdminAt: null,
+          pausedByAdminReason: null,
+          ...cancellationColumns(decision, now),
+        },
+      });
+    } else if (!event.cancellationResponsibility && decision.responsibility) {
+      // An event cancelled before decisions were recorded: the admin's decision covers the dates
+      // still to come. Dates cancelled back then stay UNDECIDED, one cost at a time.
+      await this.prisma.event.updateMany({
+        where: { id, cancellationResponsibility: null },
+        data: cancellationColumns(decision, now),
+      });
     }
 
     // Every date still to come. A second run (a retry after a failure part-way) finds only the
@@ -2335,7 +3271,10 @@ export class EventsService {
     });
     const bookingsRequiringRefund: string[] = [];
     for (const session of sessions) {
-      const result = await this.shows.cancelShow(user, session.id, reason);
+      const result =
+        by === 'PLATFORM'
+          ? await this.shows.cancelShowAsPlatform(user, session.id, reason, decision)
+          : await this.shows.cancelShow(user, session.id, reason, decision);
       bookingsRequiringRefund.push(...result.bookingsRequiringRefund);
       /*
         The refunds, opened now rather than on the next sweep: the organizer is about to be
@@ -2369,10 +3308,24 @@ export class EventsService {
       metadata: {
         from: event.status,
         reason,
+        by,
+        responsibility: decision.responsibility,
+        costBearer: decision.costBearer,
         datesCancelled: sessions.length,
         bookingsRequiringRefund: bookingsRequiringRefund.length,
         cashToReturn,
       },
+    });
+    // One notice per event, however many dates it cancelled or however often it is retried.
+    await this.lifecycleNotices?.notify({
+      action: 'CANCELLED',
+      eventId: id,
+      actorUserId: user.id,
+      previousStatus: event.status,
+      newStatus: EventStatus.CANCELLED,
+      reason,
+      occurredAt: now,
+      extra: { datesCancelled: sessions.length },
     });
 
     return {
@@ -2394,6 +3347,21 @@ export class EventsService {
    */
   async cancelPreview(user: RequestUser, id: string) {
     await this.loadOwnedEvent(user, id, [Role.ORGANIZER_OWNER]);
+    return this.cancelImpactOf(id);
+  }
+
+  /**
+   * The same preview for the platform team, before an admin cancels (`adminCancelEvent`). Reads
+   * only; the admin route's capability guards it.
+   */
+  async adminCancelPreview(id: string) {
+    const event = await this.prisma.event.findUnique({ where: { id }, select: { id: true } });
+    if (!event)
+      throw new AppException(ErrorCodes.NOT_FOUND, 'Event not found.', HttpStatus.NOT_FOUND);
+    return this.cancelImpactOf(id);
+  }
+
+  private async cancelImpactOf(id: string) {
     const sessions = await this.prisma.eventSession.findMany({
       where: {
         eventId: id,
@@ -2412,12 +3380,35 @@ export class EventsService {
         totalMinor: true,
         currency: true,
         cashCollectedAt: true,
+        organizerFeeMinor: true,
+        subtotalMinor: true,
+        discountMinor: true,
+        payment: { select: PROVIDER_COST_PAYMENT_SELECT },
+        // Refunds still standing, for the fee a cancellation would still hand back.
+        refunds: {
+          where: { status: { in: ['REQUESTED', 'PROCESSING', 'COMPLETED'] } },
+          select: {
+            amountMinor: true,
+            taxAddedMinor: true,
+            sessionCancelled: true,
+            organizerFeeReturnedMinor: true,
+          },
+        },
         _count: { select: { refunds: true } },
       },
     });
+    const costs = this.feePreview
+      ? await this.feePreview.resolve(bookings)
+      : await resolveProviderCosts(bookings);
     return cancelImpact(
       sessions.length,
-      bookings.map((b) => ({ ...b, refundCount: b._count.refunds })),
+      bookings.map(({ _count, payment, refunds, subtotalMinor, discountMinor, ...b }, i) => ({
+        ...b,
+        refundCount: _count.refunds,
+        provider: payment?.provider ?? null,
+        providerCost: costs[i],
+        ...feeBackFacts(subtotalMinor, discountMinor, refunds),
+      })),
     );
   }
 
@@ -2505,6 +3496,16 @@ export class EventsService {
         entityType: 'Event',
         entityId: id,
         metadata: { from, ...(atPause ? this.moderation.pauseMetadata(atPause.version) : {}) },
+      });
+      // Keyed on the moment of this pause: a second pause after a resume is news, a retry is not.
+      await this.lifecycleNotices?.notify({
+        action: 'PAUSED',
+        eventId: id,
+        actorUserId: user.id,
+        previousStatus: from,
+        newStatus: target,
+        occurredAt: pausedEvent.updatedAt,
+        discriminator: pausedEvent.updatedAt.toISOString(),
       });
       return pausedEvent;
     }
@@ -2786,7 +3787,9 @@ export class EventsService {
         name: true,
         status: true,
         registeredCountry: true,
-        _count: { select: { events: true } },
+        // Archived events are retired: the organizer still appears (the Archived tab filters by
+        // it), but its count is of the events an operator still works with.
+        _count: { select: { events: { where: { status: { not: EventStatus.ARCHIVED } } } } },
       },
       orderBy: [{ name: 'asc' }, { id: 'asc' }],
       take: 10,
@@ -3016,6 +4019,19 @@ export class EventsService {
       throw new AppException(ErrorCodes.NOT_FOUND, 'Event not found.', HttpStatus.NOT_FOUND);
     const note = reason?.trim() || null;
     /*
+      Not a cancellation. Marking an event CANCELLED here used to stop sales and nothing else: its
+      dates stayed on, nobody was refunded and nobody was told. A cancellation refunds every buyer
+      in full and records who bears the processing fee, so it has its own action
+      (`adminCancelEvent`, POST /admin/events/:id/cancel), with the decision and a reason.
+    */
+    if (status === EventStatus.CANCELLED) {
+      throw new AppException(
+        ErrorCodes.VALIDATION_FAILED,
+        'Cancel an event with the Cancel event action: it refunds the buyers and records who bears the processing fee.',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    /*
       Who paused it decides who may resume it, so an admin pause is recorded. Moving the event
       anywhere else lifts the marker — and settles any edits made while paused, because an
       admin putting it back on sale has looked at it, which is what review was for.
@@ -3148,4 +4164,20 @@ export class EventsService {
     }
     return finished.length;
   }
+}
+
+/** The decision an already-cancelled event recorded, or none (cancelled before decisions existed). */
+function recordedDecision(event: {
+  cancellationResponsibility: CancellationDecision['responsibility'];
+  cancellationCostBearer: CancellationDecision['costBearer'];
+  cancellationReason: string | null;
+  cancelledByUserId: string | null;
+}): CancellationDecision {
+  if (!event.cancellationResponsibility) return UNDECIDED_DECISION;
+  return {
+    responsibility: event.cancellationResponsibility,
+    costBearer: event.cancellationCostBearer,
+    reason: event.cancellationReason,
+    actorUserId: event.cancelledByUserId,
+  };
 }

@@ -1,5 +1,6 @@
 // Customer-web facade over the shared web-kit client. Keeps the flat call
 // shape existing pages use while the client logic lives in one shared package.
+import { withVisitSource } from '@/lib/share-source';
 import {
   api as wk,
   tokenStore,
@@ -28,6 +29,7 @@ export type {
   FollowingList,
   CommunicationConsentView,
   UnsubscribePreview,
+  EventFeedbackLinkPreview,
 } from '@eticketsgo/web-kit';
 export type {
   PublicEvent,
@@ -91,7 +93,7 @@ export const api = {
   updateResidence: wk.users.updateResidence,
   listEvents: (params: Record<string, string | undefined>) => wk.publicEvents.list(params),
   getEvent: wk.publicEvents.get,
-  createBooking: (body: BookingRequest) => wk.bookings.create(body),
+  createBooking: (body: BookingRequest) => wk.bookings.create(withVisitSource(body)),
   getBooking: wk.bookings.get,
   /*
     Buying without an account (guest checkout).
@@ -100,7 +102,8 @@ export const api = {
     place that knows what this browser is holding. A page that read the token itself would be
     a second copy of that rule, and the copy is what goes stale.
   */
-  createGuestBooking: wk.guestBookings.create,
+  createGuestBooking: (body: BookingRequest, anonSession?: string | null) =>
+    wk.guestBookings.create(withVisitSource(body), anonSession),
   getGuestBooking: wk.guestBookings.get,
   payGuestBooking: wk.guestBookings.pay,
   cancelGuestBooking: wk.guestBookings.cancel,
@@ -116,6 +119,7 @@ export const api = {
   guestBookingReceipt: wk.guestBookings.receipt,
   guestBookingRefund: wk.guestBookings.refund,
   claimGuestBooking: wk.guestBookings.claim,
+  guestCommunicationChoices: wk.guestBookings.communicationChoices,
   createPaymentIntent: wk.bookings.pay,
   setBookingCoupon: wk.bookingCoupon.set,
   extendBookingHold: wk.bookingHold.extend,
@@ -144,10 +148,10 @@ export const api = {
   ) => wk.payments.razorpayVerify(bookingId, body),
   wallet: wk.tickets.wallet,
   getTicket: wk.tickets.get,
-  // Wallet-pass sandbox (Apple/Google) — projections of an existing valid ticket.
+  // Wallet passes (Apple/Google): projections of an existing valid ticket.
   walletProviders: wk.walletPasses.providers,
-  generateWalletPass: (ticketId: string, provider: 'apple' | 'google') =>
-    wk.walletPasses.generate(ticketId, provider),
+  googleWalletLink: wk.walletPasses.googleLink,
+  appleWalletPass: wk.walletPasses.applePass,
   // Attendee identity (ADR-031): assign / invite / transfer / claim.
   assignAttendee: (ticketId: string, body: AssignAttendeeBody) =>
     wk.attendees.assign(ticketId, body),
@@ -243,6 +247,10 @@ export const api = {
     Following organizers. A follow grants NO email consent; the email switches are separate
     and write their own consent rows (see the API's engagement module).
   */
+  /* Saved events on the account (the heart). Guests keep theirs in the browser: see lib/saved.ts. */
+  savedEventsList: () => wk.savedEvents.list(),
+  saveEventToAccount: (eventId: string) => wk.savedEvents.save(eventId),
+  removeSavedEventFromAccount: (eventId: string) => wk.savedEvents.remove(eventId),
   followingList: (params?: { page?: number; pageSize?: number }) => wk.following.list(params),
   followStatus: (organizationId: string) => wk.following.status(organizationId),
   follow: (organizationId: string, source?: FollowSource) =>
@@ -261,4 +269,10 @@ export const api = {
   ) => wk.communicationConsent.setOrganizer(organizationId, purpose, granted),
   unsubscribePreview: (token: string) => wk.unsubscribe.preview(token),
   unsubscribeConfirm: (token: string) => wk.unsubscribe.confirm(token),
+  // "How was it?" emails: an opt-out, so no decision means yes.
+  setFeedbackRequests: (granted: boolean) => wk.communicationConsent.setFeedbackRequests(granted),
+  // The rating page behind those emails. The signed link is the authority; no sign-in.
+  eventFeedbackPreview: (token: string) => wk.eventFeedbackLink.preview(token),
+  eventFeedbackSubmit: (token: string, body: { rating: number; comment?: string }) =>
+    wk.eventFeedbackLink.submit(token, body),
 };

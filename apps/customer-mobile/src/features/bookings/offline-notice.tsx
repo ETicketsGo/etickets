@@ -1,6 +1,7 @@
 import { View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@/ui';
+import { useT } from '@/i18n';
 import { describeFreshness } from '@/services/ticket-cache';
 
 /**
@@ -18,6 +19,8 @@ export function OfflineTicketNotice({
   syncedAt: number | null;
   stale: boolean;
 }) {
+  const t = useT();
+  const sync = syncedAt ? describeFreshness(syncedAt) : t('mobileBooking.offline.unknown');
   return (
     <View
       accessibilityRole="alert"
@@ -32,13 +35,12 @@ export function OfflineTicketNotice({
       />
       <View className="flex-1">
         <Text variant="uiStrong" tone={stale ? 'danger' : 'primary'}>
-          {stale ? 'These saved tickets are out of date' : 'Showing saved tickets'}
+          {stale ? t('mobileBooking.offline.staleTitle') : t('mobileBooking.offline.savedTitle')}
         </Text>
         <Text variant="meta" tone="secondary">
-          {syncedAt ? describeFreshness(syncedAt) : 'Last sync time unknown'}
           {stale
-            ? '. Reconnect to confirm they are still valid before you travel.'
-            : '. Reconnect to check for changes.'}
+            ? t('mobileBooking.offline.staleLine', { sync })
+            : t('mobileBooking.offline.freshLine', { sync })}
         </Text>
       </View>
     </View>

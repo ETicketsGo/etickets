@@ -84,6 +84,8 @@ const FILTER_KEYS = [
   'to',
   'sort',
   'size',
+  // 'true': only events a super admin flagged as a test.
+  'test',
 ] as const;
 
 const GROUP_OPTIONS: { value: '' | EventGroupBy; label: string }[] = [
@@ -178,6 +180,7 @@ export default function AdminEventsPage() {
     city: v.city || undefined,
     from: v.from || undefined,
     to: v.to || undefined,
+    test: v.test === 'true' ? ('true' as const) : undefined,
   };
 
   /*
@@ -217,7 +220,12 @@ export default function AdminEventsPage() {
       render: (e) => (
         <div className="min-w-0 space-y-1">
           <p className="font-medium text-text-primary [overflow-wrap:anywhere]">{e.title}</p>
-          <p className="text-brand-meta text-text-muted">{e.category}</p>
+          <p className="text-brand-meta text-text-muted">
+            {e.category}
+            {e.testMarkedAt && (
+              <span className="ml-2 font-medium text-status-warning">Test event</span>
+            )}
+          </p>
         </div>
       ),
     },
@@ -345,42 +353,57 @@ export default function AdminEventsPage() {
         }
       />
 
-      <div role="radiogroup" aria-label="Status" className="flex flex-wrap gap-2">
-        {EVENT_STATUS_TABS.map((tab) => {
-          const n = counts.data
-            ? tab.value
-              ? (counts.data.counts[tab.value] ?? 0)
-              : counts.data.total
-            : undefined;
-          return (
-            <button
-              key={tab.label}
-              type="button"
-              role="radio"
-              aria-checked={status === tab.value}
-              onClick={() => filters.set({ status: tab.value })}
-              className={`rounded-full border px-3 py-1 text-brand-ui font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
-                status === tab.value
-                  ? 'border-action-primary bg-tint-primary text-action-primary'
-                  : 'border-border text-text-secondary hover:bg-background-subtle'
-              }`}
-            >
-              {tab.label}
-              {n !== undefined && (
-                <span
-                  className={`ml-1.5 rounded-full px-1.5 text-brand-label tabular-nums ${
-                    tab.value === 'UNDER_REVIEW' && n > 0
-                      ? 'bg-status-warning/15 text-status-warning'
-                      : 'text-text-muted'
-                  }`}
-                >
-                  {n.toLocaleString('en-IN')}
-                  <span className="sr-only"> {n === 1 ? 'event' : 'events'}</span>
-                </span>
-              )}
-            </button>
-          );
-        })}
+      <div className="flex flex-wrap gap-2">
+        <div role="radiogroup" aria-label="Status" className="contents">
+          {EVENT_STATUS_TABS.map((tab) => {
+            const n = counts.data
+              ? tab.value
+                ? (counts.data.counts[tab.value] ?? 0)
+                : counts.data.total
+              : undefined;
+            return (
+              <button
+                key={tab.label}
+                type="button"
+                role="radio"
+                aria-checked={status === tab.value}
+                onClick={() => filters.set({ status: tab.value })}
+                className={`rounded-full border px-3 py-1 text-brand-ui font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
+                  status === tab.value
+                    ? 'border-action-primary bg-tint-primary text-action-primary'
+                    : 'border-border text-text-secondary hover:bg-background-subtle'
+                }`}
+              >
+                {tab.label}
+                {n !== undefined && (
+                  <span
+                    className={`ml-1.5 rounded-full px-1.5 text-brand-label tabular-nums ${
+                      tab.value === 'UNDER_REVIEW' && n > 0
+                        ? 'bg-status-warning/15 text-status-warning'
+                        : 'text-text-muted'
+                    }`}
+                  >
+                    {n.toLocaleString('en-IN')}
+                    <span className="sr-only"> {n === 1 ? 'event' : 'events'}</span>
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+        {/* Not a status: narrows whichever tab is open to events flagged as tests. */}
+        <button
+          type="button"
+          aria-pressed={v.test === 'true'}
+          onClick={() => filters.set({ test: v.test === 'true' ? '' : 'true' })}
+          className={`rounded-full border border-dashed px-3 py-1 text-brand-ui font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
+            v.test === 'true'
+              ? 'border-action-primary bg-tint-primary text-action-primary'
+              : 'border-border text-text-secondary hover:bg-background-subtle'
+          }`}
+        >
+          Test events only
+        </button>
       </div>
 
       <Card>

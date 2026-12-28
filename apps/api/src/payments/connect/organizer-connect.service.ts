@@ -19,6 +19,7 @@ import {
 } from '../provider/payment-provider.interface';
 import { PaymentProviderResolver } from '../provider/payment-provider.resolver';
 import { payoutCountryFor } from './payout-country';
+import { optInVerifiedAccounts } from '../settlement/automatic-opt-in';
 
 /** Client-safe onboarding status (never exposes sensitive Stripe data). */
 export interface OrganizerPaymentStatus {
@@ -423,9 +424,12 @@ export class OrganizerConnectService {
       requirementsCurrentlyDue: snapshot.requirementsCurrentlyDue,
       disabledReason: snapshot.disabledReason,
     });
-    return this.prisma.organizerPaymentAccount.update({
+    const updated = await this.prisma.organizerPaymentAccount.update({
       where: { id: accountRowId },
       data: {
+        ...(typeof snapshot.transfersActive === 'boolean'
+          ? { transfersActive: snapshot.transfersActive }
+          : {}),
         detailsSubmitted: snapshot.detailsSubmitted,
         chargesEnabled: snapshot.chargesEnabled,
         payoutsEnabled: snapshot.payoutsEnabled,
@@ -436,6 +440,13 @@ export class OrganizerConnectService {
         ...(snapshot.country ? { country: snapshot.country } : {}),
       },
     });
+    // A newly verified organizer is switched to automatic payouts by default (flags permitting).
+    await optInVerifiedAccounts(this.prisma, this.config, this.audit, {
+      organizationId: updated.organizationId,
+    }).catch((err: unknown) =>
+      this.logger.warn(`automatic payout opt-in skipped: ${(err as Error).message}`),
+    );
+    return updated;
   }
 
   /** Resolve the account row for a Stripe connected-account id (webhook path). */

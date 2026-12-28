@@ -25,6 +25,7 @@ import { OrganizationsModule } from './organizations/organizations.module';
 import { VenuesModule } from './venues/venues.module';
 import { EventsModule } from './events/events.module';
 import { CouponsModule } from './coupons/coupons.module';
+import { PaymentModelRequestsModule } from './payment-model-requests/payment-model-requests.module';
 import { CommerceModule } from './commerce/commerce.module';
 import { MoviesModule } from './movies/movies.module';
 import { CinemasModule } from './cinemas/cinemas.module';
@@ -51,7 +52,9 @@ import { OpsAlertsModule } from './ops/alerts/ops-alerts.module';
 import { PilotModule } from './pilot/pilot.module';
 import { ReviewsModule } from './reviews/reviews.module';
 import { EngagementModule } from './engagement/engagement.module';
+import { RetentionModule } from './retention/retention.module';
 import { CampaignsModule } from './campaigns/campaigns.module';
+import { MarketingModule } from './marketing/marketing.module';
 import { SupportModule } from './support/support.module';
 import { AiModule } from './ai/ai.module';
 import { AiGrowthModule } from './ai-growth/ai-growth.module';
@@ -128,6 +131,7 @@ import { HttpObservationMiddleware } from './common/http-observation.middleware'
     EventsModule,
     NotificationFeedModule,
     CouponsModule,
+    PaymentModelRequestsModule,
     CommerceModule,
     MoviesModule,
     CinemasModule,
@@ -154,7 +158,9 @@ import { HttpObservationMiddleware } from './common/http-observation.middleware'
     PilotModule,
     ReviewsModule,
     EngagementModule,
+    RetentionModule,
     CampaignsModule,
+    MarketingModule,
     SupportModule,
     AiModule,
     AiGrowthModule,

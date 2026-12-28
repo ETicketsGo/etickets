@@ -10,6 +10,7 @@ import {
   CalendarClock,
   CircleCheck,
   Clock,
+  Video,
   ImagePlus,
   Info,
   MapPin,
@@ -43,7 +44,9 @@ import {
 } from '@eticketsgo/web-kit';
 import { useOrg } from '@/components/org-context';
 import { EditStateNote } from '@/components/events/edit-state-note';
+import { AvailabilityDisplaySettings } from '@/components/events/availability-display-settings';
 import { SellDuringEventSettings } from '@/components/events/sell-during-event-settings';
+import { OnlineJoinSettings } from '@/components/events/online-join-settings';
 import {
   canEditEvents,
   datesSummary,
@@ -515,6 +518,13 @@ export default function EditEvent() {
   const sellsSettingShown = (event as { experienceType?: string }).experienceType !== 'MOVIE';
   const sellingState: EditKind =
     canEdit && event.status !== 'CANCELLED' && event.status !== 'COMPLETED' ? 'editable' : 'locked';
+  /*
+    The join link, for an event SAVED as online or hybrid (a mode picked above but not yet saved
+    is not one yet: the API refuses a link for an in-person event). Saved on its own, like the
+    selling setting, and changeable while on sale.
+  */
+  const savedMode = (event as { attendanceMode?: AttendanceMode }).attendanceMode;
+  const joinLinkShown = savedMode === 'ONLINE' || savedMode === 'HYBRID';
   const sections: readonly [string, string][] = [
     ['edit-details', 'Details'],
     ['edit-dates', 'Dates and sessions'],
@@ -524,6 +534,8 @@ export default function EditEvent() {
     ...(sellsSettingShown
       ? [['edit-selling', 'Selling during the event'] as [string, string]]
       : []),
+    ['edit-availability', 'Availability on page'],
+    ...(joinLinkShown ? [['edit-online', 'Join link'] as [string, string]] : []),
   ];
 
   return (
@@ -897,6 +909,36 @@ export default function EditEvent() {
                 sellDuringEventStopMinutes={event.sellDuringEventStopMinutes}
                 disabled={sellingState === 'locked'}
               />
+            </Section>
+          ) : null}
+
+          <Section
+            id="edit-availability"
+            icon={Ticket}
+            tone="teal"
+            title="Availability on your event page"
+            intro="Saved on its own, and can change while the event is on sale."
+            kind={sellingState}
+          >
+            <AvailabilityDisplaySettings
+              eventId={id}
+              availabilityDisplay={event.availabilityDisplay}
+              fewLeftThreshold={event.fewLeftThreshold}
+              fillingFastPercent={event.fillingFastPercent}
+              disabled={sellingState === 'locked'}
+            />
+          </Section>
+
+          {joinLinkShown ? (
+            <Section
+              id="edit-online"
+              icon={Video}
+              tone="teal"
+              title="Join link"
+              intro="Saved on its own. Only ticket holders see it."
+              kind={sellingState}
+            >
+              <OnlineJoinSettings eventId={id} disabled={sellingState === 'locked'} />
             </Section>
           ) : null}
 

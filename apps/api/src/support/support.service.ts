@@ -268,7 +268,14 @@ export class SupportService {
     ]);
     const created = dayRangeWhere(params.from, params.to);
     const where = {
-      ...(params.kind ? { kind: params.kind } : {}),
+      /*
+        Exit feedback (why an account was deleted, why an event was cancelled) is stored as
+        Feedback too, but it is not a support request: it shows only when its kind is chosen,
+        and on the admin Feedback dashboard.
+      */
+      ...(params.kind
+        ? { kind: params.kind }
+        : { kind: { notIn: [FeedbackKind.ACCOUNT_DELETION, FeedbackKind.EVENT_CHANGE] } }),
       ...(params.status ? { status: params.status } : {}),
       ...(params.organizationId ? { organizationId: params.organizationId } : {}),
       ...(params.q

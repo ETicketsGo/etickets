@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { t } from '@/i18n';
 
 /**
  * Runtime contract for GET /public/shows/:sessionId/seats.
@@ -28,6 +29,11 @@ export const seatSchema = z.object({
   colIndex: z.number().int(),
   categoryId: z.string(),
   status: z.string(),
+  /**
+   * SEAT, GAP, WHEELCHAIR or COMPANION. A GAP holds a place in the row and is not a seat.
+   * Optional: an older API did not send it.
+   */
+  kind: z.string().nullish(),
 });
 
 export const seatRowSchema = z.object({
@@ -36,7 +42,13 @@ export const seatRowSchema = z.object({
 });
 
 export const seatSectionSchema = z.object({
+  /** The block's id on a sectioned venue; what `?section=` asks for. */
+  id: z.string().nullish(),
   name: z.string(),
+  /** ROWS, TABLES, BOXES or BOOTHS. Absent means ROWS. */
+  arrangement: z.string().nullish(),
+  /** Each row (a box, a table) is sold as a whole: all its seats or none. */
+  soldWhole: z.boolean().nullish(),
   rows: z.array(seatRowSchema),
 });
 
@@ -53,12 +65,22 @@ export const seatCategorySchema = z.object({
   priceMinor: z.number().int(),
 });
 
+/**
+ * All-in price display (#785): in an all-in market (the US) the map's prices are shown from this
+ * table, keyed by the face priceMinor as a string. Optional: an older API did not send either.
+ */
+const seatLayoutPriceFields = {
+  priceDisplayMode: z.string().nullish(),
+  allInPriceMinorByPrice: z.record(z.string(), z.number()).nullish(),
+};
+
 /** Seats to pick from: a whole cinema, or one block of a large venue. */
 export const seatMapSchema = z.object({
   view: z.literal('seats'),
   sessionId: z.string(),
   categories: z.array(seatCategorySchema),
   sections: z.array(seatSectionSchema),
+  ...seatLayoutPriceFields,
   /**
    * What the audience faces: a cinema SCREEN, a stage (STAGE_END, STAGE_THRUST, ...), a
    * FIELD. Optional and a plain string, so an older API or a new kind cannot fail the
@@ -73,20 +95,31 @@ export const seatMapSchema = z.object({
  * keeps the cinema default.
  */
 export function focalLabel(focal: { kind: string } | null | undefined): string {
-  if (!focal || focal.kind === 'SCREEN') return 'Screen';
-  if (focal.kind === 'FIELD') return 'Field';
-  return 'Stage';
+  if (!focal || focal.kind === 'SCREEN') return t('mobileEvents.seat.focal.screen');
+  if (focal.kind === 'FIELD') return t('mobileEvents.seat.focal.field');
+  return t('mobileEvents.seat.focal.stage');
 }
 
 /**
  * One block on a large venue's overview. No rows — that is the point of the overview.
  *
- * Only what identifies the block is required. The app does not draw venue maps, so pinning
- * outline and count fields it never reads would only add ways for a valid response to fail.
+ * Only what identifies the block is required; the counts and prices the app lists blocks with
+ * are optional, so an older API, or a block without them, cannot fail the parse. The outline
+ * (shape) is not read: the app lists the blocks, as the website does on a phone.
  */
 export const venueSectionSummarySchema = z.object({
   id: z.string(),
   name: z.string(),
+  /** SECTION, or ZONE: a standing zone, shown for context and bought by quantity. */
+  kind: z.string().nullish(),
+  availableCount: z.number().int().nullish(),
+  totalCount: z.number().int().nullish(),
+  /** ON_SALE, SOLD_OUT or CLOSED. */
+  state: z.string().nullish(),
+  priceMinorFrom: z.number().int().nullish(),
+  priceMinorTo: z.number().int().nullish(),
+  colorHex: z.string().nullish(),
+  categoryName: z.string().nullish(),
 });
 
 /**
@@ -101,6 +134,8 @@ export const venueOverviewSchema = z.object({
   sessionId: z.string(),
   categories: z.array(seatCategorySchema),
   sections: z.array(venueSectionSummarySchema),
+  ...seatLayoutPriceFields,
+  focal: z.object({ kind: z.string() }).nullish(),
 });
 
 /**
@@ -118,6 +153,7 @@ export type SeatSection = z.infer<typeof seatSectionSchema>;
 export type SeatCategory = z.infer<typeof seatCategorySchema>;
 export type SeatMap = z.infer<typeof seatMapSchema>;
 export type VenueOverview = z.infer<typeof venueOverviewSchema>;
+export type VenueSectionSummary = z.infer<typeof venueSectionSummarySchema>;
 export type SeatMapResponse = z.infer<typeof seatMapResponseSchema>;
 
 /**

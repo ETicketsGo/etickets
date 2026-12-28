@@ -257,7 +257,13 @@ export class SaleEligibilityService {
    */
   async forCinema(cinemaId: string, at: Date = new Date()): Promise<CinemaSaleEligibility> {
     const sessions = await this.prisma.eventSession.findMany({
-      where: { screen: { cinemaId }, startsAt: { gte: at }, status: { not: 'CANCELLED' } },
+      where: {
+        screen: { cinemaId },
+        startsAt: { gte: at },
+        status: { not: 'CANCELLED' },
+        // An archived event's shows sell nothing and are not upcoming.
+        event: { status: { not: 'ARCHIVED' } },
+      },
       select: {
         id: true,
         event: { select: { venue: { select: { country: true } } } },

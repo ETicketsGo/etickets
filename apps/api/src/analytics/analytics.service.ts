@@ -82,6 +82,7 @@ export interface CurrencyRefunds extends RefundMetrics {
  *
  * The three parts are reported so the Finance page can show each one as a server figure:
  *   netMinor = grossMinor - organizerFeesMinor - refundedSalesMinor - cashGivenBackMinor
+ *              - cancellationProcessingMinor
  */
 export interface OrganizerCurrencyRevenue extends CurrencyRevenue {
   /** The organizer's share of completed refunds: what came off their sales (`organizerShareOfRefund`). */
@@ -93,6 +94,12 @@ export interface OrganizerCurrencyRevenue extends CurrencyRevenue {
   refundedOutsideSalesMinor: number;
   /** Cash handed back at the counter for cancelled cash bookings (their ticket price). */
   cashGivenBackMinor: number;
+  /**
+   * Payment processing on cancelled bookings: the provider's actual fee on payments whose show
+   * the organizer cancelled, which the organizer bears (`CancellationProcessingCost`, CHARGED).
+   * Part of `organizerShareOfRefund`, stated apart so it is not mistaken for ticket money.
+   */
+  cancellationProcessingMinor: number;
 }
 
 /** One market an organization actually trades in, and what it took there. */
@@ -352,30 +359,36 @@ export class AnalyticsService {
    * `OrganizerCurrencyRevenue`.
    *
    * The refund share is `organizerShareOfRefund` written in SQL: the refund less tax added on top
-   * and the platform fees it returned, never below zero, row by row - the same clamp, so the two
-   * cannot round differently. Cash given back is the ticket price of cancelled cash bookings whose
+   * and the platform fees it returned (and the organizer's own fee handed back on a cancellation),
+   * never below zero, row by row - the same clamp, so the two
+   * cannot round differently - plus, as its own column, the organizer's processing cost on a
+   * cancellation (a CHARGED `CancellationProcessingCost`), which that function adds after the clamp. Cash given back is the ticket price of cancelled cash bookings whose
    * money was handed back; one still owed back is still with the organizer and stays in net.
    * One query, with the enum values as literals (a bound text parameter does not compare to an
    * enum column).
    */
   private async organizerDeductionsByCurrency(organizationId: string) {
     const rows = await this.prisma.$queryRaw<
-      { currency: string; sales: bigint; outside: bigint; cashback: bigint }[]
+      { currency: string; sales: bigint; outside: bigint; cashback: bigint; processing: bigint }[]
     >`
       SELECT x.currency AS currency,
              SUM(x.sales)::bigint AS sales,
              SUM(x.outside)::bigint AS outside,
-             SUM(x.cashback)::bigint AS cashback
+             SUM(x.cashback)::bigint AS cashback,
+             SUM(x.processing)::bigint AS processing
       FROM (
         SELECT b."currency" AS currency,
-               GREATEST(0, r."amountMinor" - r."taxAddedMinor" - r."platformFeeRefundedMinor") AS sales,
-               r."amountMinor" - GREATEST(0, r."amountMinor" - r."taxAddedMinor" - r."platformFeeRefundedMinor") AS outside,
-               0 AS cashback
+               (GREATEST(0, r."amountMinor" - r."taxAddedMinor" - r."platformFeeRefundedMinor") - r."organizerFeeReturnedMinor") AS sales,
+               r."amountMinor" - (GREATEST(0, r."amountMinor" - r."taxAddedMinor" - r."platformFeeRefundedMinor") - r."organizerFeeReturnedMinor") AS outside,
+               0 AS cashback,
+               GREATEST(0, COALESCE(c."amountMinor", 0)) AS processing
         FROM "Refund" r
         JOIN "Booking" b ON b."id" = r."bookingId"
+        LEFT JOIN "CancellationProcessingCost" c
+          ON c."refundId" = r."id" AND c."status" = 'CHARGED'
         WHERE r."status" = 'COMPLETED' AND r."organizationId" = ${organizationId}
         UNION ALL
-        SELECT b."currency", 0, 0, b."subtotalMinor"
+        SELECT b."currency", 0, 0, b."subtotalMinor", 0
         FROM "Booking" b
         WHERE b."organizationId" = ${organizationId}
           AND b."paymentMethod" = 'CASH'
@@ -388,7 +401,12 @@ export class AnalyticsService {
     return new Map(
       rows.map((r) => [
         r.currency,
-        { sales: Number(r.sales), outside: Number(r.outside), cashBack: Number(r.cashback) },
+        {
+          sales: Number(r.sales),
+          outside: Number(r.outside),
+          cashBack: Number(r.cashback),
+          processing: Number(r.processing ?? 0),
+        },
       ]),
     );
   }
@@ -603,13 +621,19 @@ export class AnalyticsService {
         too. See `OrganizerCurrencyRevenue` for why the whole refund was the wrong figure.
       */
       result.revenue = revenue.map((r) => {
-        const d = deductions?.get(r.currency) ?? { sales: 0, outside: 0, cashBack: 0 };
+        const d = deductions?.get(r.currency) ?? {
+          sales: 0,
+          outside: 0,
+          cashBack: 0,
+          processing: 0,
+        };
         return {
           ...r,
-          netMinor: r.netMinor - d.sales - d.cashBack,
+          netMinor: r.netMinor - d.sales - d.cashBack - d.processing,
           refundedSalesMinor: d.sales,
           refundedOutsideSalesMinor: d.outside,
           cashGivenBackMinor: d.cashBack,
+          cancellationProcessingMinor: d.processing,
         };
       });
       result.refunds = refunds.map((r) => {
@@ -792,8 +816,12 @@ export class AnalyticsService {
     const showFinancials = await this.canViewFinancials(user, venue.organizationId);
 
     const [eventCount, sessionCount, revenue, occupancy] = await Promise.all([
-      this.prisma.event.count({ where: { venueId } }),
-      this.prisma.eventSession.count({ where: { event: { venueId } } }),
+      // Counts of what the venue runs: archived (retired) events are left out. Money and
+      // occupancy below still read every sale, archived or not.
+      this.prisma.event.count({ where: { venueId, status: { not: EventStatus.ARCHIVED } } }),
+      this.prisma.eventSession.count({
+        where: { event: { venueId, status: { not: EventStatus.ARCHIVED } } },
+      }),
       showFinancials ? this.revenue({ event: { venueId } }) : Promise.resolve(null),
       // Reserved dates from their sellable seats, others from ticket stock: as the event page.
       capacityByEvent(this.prisma, Prisma.sql`e."venueId" = ${venueId}`),
@@ -896,14 +924,26 @@ export class AnalyticsService {
     const [dashboard, movieCount, eventCount, retention, checkedInBookings] = await Promise.all([
       this.reports.adminDashboard(),
       this.prisma.event.count({
-        where: { experienceType: ExperienceType.MOVIE, status: EventStatus.PUBLISHED },
+        where: {
+          experienceType: ExperienceType.MOVIE,
+          status: EventStatus.PUBLISHED,
+          testMarkedAt: null,
+        },
       }),
       this.prisma.event.count({
-        where: { experienceType: ExperienceType.EVENT, status: EventStatus.PUBLISHED },
+        where: {
+          experienceType: ExperienceType.EVENT,
+          status: EventStatus.PUBLISHED,
+          testMarkedAt: null,
+        },
       }),
-      this.repeatCustomers({}),
+      // Test events left out, as on the dashboard (reports.adminDashboard).
+      this.repeatCustomers({ event: { testMarkedAt: null } }),
       this.prisma.booking.count({
-        where: { tickets: { some: { status: TicketStatus.CHECKED_IN } } },
+        where: {
+          tickets: { some: { status: TicketStatus.CHECKED_IN } },
+          event: { testMarkedAt: null },
+        },
       }),
     ]);
 

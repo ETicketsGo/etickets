@@ -123,6 +123,15 @@ export const ErrorCodes = {
   PAYOUT_COUNTRY_UNSUPPORTED: 'PAYOUT_COUNTRY_UNSUPPORTED',
   ORGANIZATION_DETAILS_INCOMPLETE: 'ORGANIZATION_DETAILS_INCOMPLETE',
   /**
+   * Submit for approval was refused: a required checklist item is not given yet.
+   * `details.missing` lists the item keys. HTTP 409.
+   */
+  APPLICATION_INCOMPLETE: 'APPLICATION_INCOMPLETE',
+  /** An event was sent for review by an organization that is not approved yet. HTTP 409. */
+  ORGANIZATION_NOT_APPROVED: 'ORGANIZATION_NOT_APPROVED',
+  /** Paid tickets were sent for review before payout setup is verified. HTTP 409. */
+  PAYOUT_SETUP_REQUIRED: 'PAYOUT_SETUP_REQUIRED',
+  /**
    * The payout account id the organizer entered (a Razorpay linked account `acc_...`) does
    * not exist or is not readable by our platform account. The organizer can fix it by
    * checking the id; retrying the same id will not help.

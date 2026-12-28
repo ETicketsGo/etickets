@@ -20,6 +20,7 @@ import {
   type Column,
   type Organization,
 } from '@eticketsgo/web-kit';
+import { ORGANIZER_STAGE_LABEL, type OrganizerApplicationStage } from '@eticketsgo/shared-types';
 import { StatusBadge } from '@/components/status-badge';
 import { statusWords } from '@/lib/words';
 import { CountryFilter, CountryLabel, useCountryParam } from '../../../components/country-filter';
@@ -46,6 +47,17 @@ const STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'SUSPENDED'];
   choice away under Suspended or Every status.
 */
 const ACTIVE = 'ACTIVE';
+type ApplicationFilter = 'SUBMITTED' | 'CORRECTIONS' | 'NOT_SUBMITTED';
+const APPLICATION_FILTERS: ApplicationFilter[] = ['SUBMITTED', 'CORRECTIONS', 'NOT_SUBMITTED'];
+const STAGE_TONE: Partial<
+  Record<OrganizerApplicationStage, 'warning' | 'info' | 'error' | 'neutral' | 'success'>
+> = {
+  SETUP_INCOMPLETE: 'neutral',
+  READY_TO_SUBMIT: 'neutral',
+  UNDER_REVIEW: 'info',
+  ACTION_REQUIRED: 'warning',
+};
+
 const listTitle = (status: string) =>
   status === ACTIVE
     ? 'Active organizers'
@@ -68,7 +80,16 @@ export default function OrganizersPage() {
     Seeded once, then editable: the filter is still a control, not a property of the URL.
   */
   const params = useSearchParams();
-  const [status, setStatus] = useState(params.get('status') ?? ACTIVE);
+  // "Legal details changed" (from the Needs you queue): payouts are held until approved.
+  const [legalReview, setLegalReview] = useState(params.get('legalIdentity') === 'PENDING_REVIEW');
+  const [status, setStatus] = useState(
+    params.get('status') ?? (params.get('legalIdentity') ? '' : ACTIVE),
+  );
+  // Pending organizers by application: SUBMITTED is the review queue the dashboard counts.
+  const [application, setApplication] = useState<ApplicationFilter | ''>(
+    (APPLICATION_FILTERS.find((a) => a === params.get('application')) ?? '') as
+      ApplicationFilter | '',
+  );
   const [q, setQ] = useState('');
   const [applied, setApplied] = useState('');
   const [country, setCountryParam] = useCountryParam();
@@ -85,6 +106,8 @@ export default function OrganizersPage() {
       status,
       applied,
       country,
+      legalReview,
+      application,
       group.groupBy,
       group.groupKey,
     ],
@@ -96,6 +119,8 @@ export default function OrganizersPage() {
         status: status || undefined,
         q: applied || undefined,
         country,
+        legalIdentity: legalReview ? 'PENDING_REVIEW' : undefined,
+        application: application || undefined,
       }),
   });
 
@@ -131,7 +156,14 @@ export default function OrganizersPage() {
       className: 'whitespace-nowrap',
       render: (o) => (
         <div className="space-y-1">
-          <StatusBadge status={o.status} />
+          {o.status === 'PENDING' && o.applicationStage ? (
+            // Never "Pending" for an organizer who has not applied: say where the application is.
+            <Badge tone={STAGE_TONE[o.applicationStage] ?? 'neutral'}>
+              {ORGANIZER_STAGE_LABEL[o.applicationStage]}
+            </Badge>
+          ) : (
+            <StatusBadge status={o.status} />
+          )}
           <p className="text-brand-meta text-text-muted">Joined {dateOnly(o.createdAt)}</p>
         </div>
       ),
@@ -206,6 +238,32 @@ export default function OrganizersPage() {
             ))}
           </Select>
           <CountryFilter value={country} onChange={setCountry} />
+          {status === 'PENDING' && (
+            <Select
+              aria-label="Application filter"
+              value={application}
+              onChange={(e) => {
+                setApplication(e.target.value as ApplicationFilter | '');
+                setPage(1);
+              }}
+            >
+              <option value="">Every application stage</option>
+              <option value="SUBMITTED">Under review (submitted)</option>
+              <option value="CORRECTIONS">Action required (corrections asked)</option>
+              <option value="NOT_SUBMITTED">Not submitted yet</option>
+            </Select>
+          )}
+          <label className="flex items-center gap-2 text-brand-ui text-text-secondary">
+            <input
+              type="checkbox"
+              checked={legalReview}
+              onChange={(e) => {
+                setLegalReview(e.target.checked);
+                setPage(1);
+              }}
+            />
+            Only legal details waiting for approval
+          </label>
         </div>
       </Card>
 

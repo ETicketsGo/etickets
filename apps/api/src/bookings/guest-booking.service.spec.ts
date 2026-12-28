@@ -26,6 +26,7 @@ const CONFIRMED_BOOKING = {
   createdAt: new Date('2026-09-18T09:50:00.000Z'),
   buyerName: 'Bobby Tables',
   buyerEmail: 'bobby.tables@example.com',
+  buyerPhone: '+919876543210',
   subtotalMinor: 50000,
   customerFeeMinor: 3000,
   taxMinor: 1500,
@@ -240,6 +241,27 @@ describe('the masked buyer address never carries the whole address', () => {
     const view = await service.viewBySession('bk-1', session());
     expect(view.buyer.emailMasked).toBe('bo***@example.com');
     expect(JSON.stringify(view)).not.toContain('bobby.tables@example.com');
+    // The checkout mobile number is masked the same way: never whole on a forwardable link.
+    expect(view.buyer.phoneMasked).toBe('+91 ********10');
+    expect(JSON.stringify(view)).not.toContain('9876543210');
+  });
+});
+
+describe('readBySession says whether the booking is bound to this browser', () => {
+  /*
+    A legacy booking with no binding opens on ANY well-formed token, so the online join link (a
+    secret beyond the ticket view) is only handed out for a bound one.
+  */
+  it('is not bound for a legacy booking with no session binding', async () => {
+    const { service } = setup({ booking: { ...CONFIRMED_BOOKING, guestSessionHash: null } });
+    expect((await service.readBySession('bk-1', session())).bound).toBe(false);
+  });
+
+  it('is bound when the token matches the booking binding', async () => {
+    const token = session();
+    const hash = new AnonymousSessionService().hash(token);
+    const { service } = setup({ booking: { ...CONFIRMED_BOOKING, guestSessionHash: hash } });
+    expect((await service.readBySession('bk-1', token)).bound).toBe(true);
   });
 });
 
@@ -572,6 +594,29 @@ describe('the QR is only ever handed over when there is something to admit', () 
   });
 });
 
+describe('a cancelled show reads as cancelled on the guest link too', () => {
+  it('says the show was cancelled and where the refund stands, without touching the booking', async () => {
+    const { service } = setup({
+      booking: {
+        ...CONFIRMED_BOOKING,
+        eventSession: { ...CONFIRMED_BOOKING.eventSession, status: 'CANCELLED' },
+        event: { ...CONFIRMED_BOOKING.event, status: 'PUBLISHED' },
+        refunds: [{ status: 'REQUESTED' }],
+        paymentMethod: 'ONLINE',
+      },
+    });
+    const view = await service.viewBySession('bk-1', session());
+    expect(view.showCancellation).toEqual({ scope: 'SHOW', refund: 'REQUESTED' });
+    expect(view.status).toBe('CONFIRMED');
+  });
+
+  it('a show going ahead has no cancellation', async () => {
+    const { service } = setup({ booking: CONFIRMED_BOOKING });
+    const view = await service.viewBySession('bk-1', session());
+    expect(view.showCancellation).toBeNull();
+  });
+});
+
 describe('the money is read, never recalculated', () => {
   it('reports the money the booking stored, in minor units', async () => {
     const { service } = setup({ booking: CONFIRMED_BOOKING });
@@ -718,6 +763,7 @@ describe('the shape a guest is handed', () => {
         'items',
         'latePayment',
         'reference',
+        'showCancellation',
         'status',
         'tickets',
         'totals',
@@ -813,6 +859,7 @@ describe('the shape a guest is handed', () => {
       currency: 'INR',
       holdExpiresAt: '2026-09-18T10:10:00.000Z',
       latePayment: null,
+      showCancellation: null,
       event: {
         title: 'Kantara',
         slug: 'kantara',
@@ -825,7 +872,11 @@ describe('the shape a guest is handed', () => {
         cinemaName: 'PVR Vijayawada',
         screenName: 'Screen 3',
       },
-      buyer: { name: 'Bobby Tables', emailMasked: 'bo***@example.com' },
+      buyer: {
+        name: 'Bobby Tables',
+        emailMasked: 'bo***@example.com',
+        phoneMasked: '+91 ********10',
+      },
       totals: {
         subtotalMinor: 50000,
         feesMinor: 3000,

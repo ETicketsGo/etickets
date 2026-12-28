@@ -43,6 +43,9 @@ type StaffPolicy =
 const ADMIN_ROUTE_OPERATIONS: Record<string, string> = {
   // GET /admin/bookings/:id - a customer's booking, read by support. Audited allowed and refused.
   'booking.admin-read': AdminPermission.BOOKING_READ,
+  // POST /admin/events/:id/cancel and /admin/events/:id/dates/:sessionId/resolve, when the
+  // admin puts the processing fee on ETicketsGo: a finance decision on top of EVENT_REVIEW.
+  'event.cancel.platform_cost': AdminPermission.FINANCE_RESOLVE,
 };
 
 const ORG_READ = (operation: string) => ({ permission: AdminPermission.ORGANIZER_READ, operation });
@@ -170,6 +173,10 @@ export const ORGANIZER_ROUTE_POLICY: Record<string, StaffPolicy> = {
   'PATCH /events/:id': 'NONE',
   /** Selling after the start: the organizer's own setting, like the edit above. */
   'PATCH /events/:id/sales-window': 'NONE',
+  'PATCH /events/:id/availability-display': 'NONE',
+  /** An online event's join link (EVT-07): owners and managers only, never platform staff. */
+  'GET /events/:id/online-access': 'NONE',
+  'PUT /events/:id/online-access': 'NONE',
   /** The admin console's Delete on an event nobody bought into: moderation. */
   'DELETE /events/:id': { permission: AdminPermission.EVENT_REVIEW, operation: 'event.delete' },
   'POST /events/:id/images': 'NONE',
@@ -192,6 +199,15 @@ export const ORGANIZER_ROUTE_POLICY: Record<string, StaffPolicy> = {
   'GET /events/:id/cancel-preview': 'NONE',
   /** Review status and changes awaiting approval. Owner only (loadOwnedEvent); staff use the admin route. */
   'GET /events/:id/review-status': 'NONE',
+  // ── Retention and feedback (ratings without buyer identity; the organizer's own answers) ──
+  'GET /events/:id/feedback': 'NONE',
+  'GET /organizations/:id/feedback/events': 'NONE',
+  'GET /organizations/:id/platform-feedback/prompt': 'NONE',
+  'POST /organizations/:id/platform-feedback': 'NONE',
+  // Why an event was cancelled, deleted or paused: owners and managers of the organization.
+  'POST /organizations/:id/event-change-feedback': 'NONE',
+  // Whether the optional "why?" questions are on. A switch, no organization, no data.
+  'GET /feedback/exit-options': 'SELF',
   'POST /events/:id/resume': 'NONE',
   'GET /organizer-calendar': 'NONE',
   'GET /organizer-calendar/sale-eligibility': 'NONE',
@@ -219,6 +235,7 @@ export const ORGANIZER_ROUTE_POLICY: Record<string, StaffPolicy> = {
   'PUT /me/following/:organizationId/preferences': 'SELF',
   'GET /me/communication-consent': 'SELF',
   'PUT /me/communication-consent/marketing-email': 'SELF',
+  'PUT /me/communication-consent/feedback-requests': 'SELF',
   'PUT /me/communication-consent/organizers/:organizationId': 'SELF',
   // Aggregates only, owners and managers. Staff who are not members are refused.
   'GET /organizations/:id/audience/summary': 'NONE',
@@ -238,6 +255,10 @@ export const ORGANIZER_ROUTE_POLICY: Record<string, StaffPolicy> = {
   'GET /organizations/:id': ORG_READ('organization.read'),
   'GET /organizations/:id/readiness': ORG_READ('organization.read'),
   'GET /organizations/:id/actions': ORG_READ('organization.read'),
+  /** The application checklist; the admin console reads it on /admin/organizers/:id/application. */
+  'GET /organizations/:id/application': ORG_READ('organization.read'),
+  /** Submitting for approval is the organizer's own act. Staff decide on /admin routes. */
+  'POST /organizations/:id/application/submit': 'NONE',
   'POST /organizations/:id/logo': 'NONE',
   'DELETE /organizations/:id/logo': 'NONE',
   // The stored picture for the crop dialog: members who can edit it, as for uploading.
@@ -261,6 +282,18 @@ export const ORGANIZER_ROUTE_POLICY: Record<string, StaffPolicy> = {
   'POST /organizations/:id/cash-returns/:bookingId/returned': 'ORGANIZER_ONLY',
   // Organizer email campaigns. Staff oversee them on /admin/campaigns (ORGANIZER_READ, and
   // ORGANIZER_REVIEW to pause); nothing here returns a recipient or an address.
+  // Marketing hub: owner/manager aggregates and featured-spot requests. Staff decide requests on
+  // /admin/featured-requests (Super Admin).
+  'GET /organizations/:id/marketing/overview': 'NONE',
+  'GET /organizations/:id/marketing/share-results': 'NONE',
+  'GET /organizations/:id/events/:eventId/featured-requests': 'NONE',
+  'POST /organizations/:id/events/:eventId/featured-requests': 'NONE',
+  'DELETE /organizations/:id/events/:eventId/featured-requests/:requestId': 'NONE',
+  // "Tell your followers": the count and results are aggregates; sending a marketing push on an
+  // organizer's behalf is never a staff action, so the send is refused at the door.
+  'GET /organizations/:id/events/:eventId/follower-push': 'NONE',
+  'GET /organizations/:id/marketing/follower-pushes': 'NONE',
+  'POST /organizations/:id/events/:eventId/follower-push': 'ORGANIZER_ONLY',
   'GET /organizations/:id/campaigns/status': 'NONE',
   'GET /organizations/:id/campaigns': 'NONE',
   'POST /organizations/:id/campaigns': 'NONE',
@@ -309,8 +342,15 @@ export const ORGANIZER_ROUTE_POLICY: Record<string, StaffPolicy> = {
   'POST /organizers/:organizerId/payments/stripe/onboarding-link': 'ORGANIZER_ONLY',
   'GET /organizers/:organizerId/payments/status': 'ORGANIZER_ONLY',
   'POST /organizers/:organizerId/payments/stripe/dashboard-link': 'ORGANIZER_ONLY',
-  'POST /organizers/:organizerId/payments/razorpay/account': 'ORGANIZER_ONLY',
+  'GET /organizers/:organizerId/payments/razorpay/linked-account': 'ORGANIZER_ONLY',
+  'POST /organizers/:organizerId/payments/razorpay/linked-account': 'ORGANIZER_ONLY',
   'GET /organizers/:organizerId/payments/razorpay/status': 'ORGANIZER_ONLY',
+  'GET /organizers/:organizerId/payments/payout-setup': 'ORGANIZER_ONLY',
+  'GET /organizers/:organizerId/payments/automatic-payouts': 'ORGANIZER_ONLY',
+  // "How you get paid": a request and the organizer's own view of it. Records only, moves no money.
+  'GET /organizers/:organizerId/payment-model': 'ORGANIZER_ONLY',
+  'POST /organizers/:organizerId/payment-model/requests': 'ORGANIZER_ONLY',
+  'POST /organizers/:organizerId/payment-model/requests/:id/withdraw': 'ORGANIZER_ONLY',
   // ── Money ──
   'POST /payments/:bookingId/collect-cash': 'ORGANIZER_ONLY',
   'GET /payouts': 'NONE',
@@ -368,6 +408,7 @@ export const ORGANIZER_ROUTE_POLICY: Record<string, StaffPolicy> = {
   'POST /movies/:movieId/shows/copy': 'NONE',
   'POST /shows/:sessionId/pause': 'NONE',
   'POST /shows/:sessionId/reopen': 'NONE',
+  'GET /shows/:sessionId/cancel-preview': 'NONE',
   'POST /shows/:sessionId/cancel': 'NONE',
   'GET /shows/:sessionId/pricing': 'NONE',
   'PATCH /shows/:sessionId/pricing': 'NONE',
@@ -403,9 +444,13 @@ export const ORGANIZER_ROUTE_POLICY: Record<string, StaffPolicy> = {
   'POST /users/me/devices': 'SELF',
   'PATCH /users/me/devices/:deviceId': 'SELF',
   'DELETE /users/me/devices/:deviceId': 'SELF',
+  'GET /users/me/saved-events': 'SELF',
+  'PUT /users/me/saved-events/:eventId': 'SELF',
+  'DELETE /users/me/saved-events/:eventId': 'SELF',
   'GET /users/me': 'SELF',
   'PATCH /users/me': 'SELF',
   'DELETE /users/me': 'SELF',
+  'GET /users/me/data-export': 'SELF',
   'GET /users': 'ADMIN_ROUTE',
   'GET /users/directory-summary': 'ADMIN_ROUTE',
   // ── Venues ──
@@ -418,8 +463,8 @@ export const ORGANIZER_ROUTE_POLICY: Record<string, StaffPolicy> = {
   'GET /venues/:id/spaces': 'NONE',
   'POST /venues/:id/spaces': 'NONE',
   // ── Wallet passes (the holder's) ──
-  'GET /wallet/providers': 'SELF',
-  'POST /wallet/passes': 'SELF',
+  'GET /wallet/tickets/:ticketId/apple': 'SELF',
+  'GET /wallet/tickets/:ticketId/google': 'SELF',
 };
 
 /**

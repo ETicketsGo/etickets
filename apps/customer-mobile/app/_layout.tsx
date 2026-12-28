@@ -20,7 +20,12 @@ import { AppProviders } from '@/components/providers';
 import { useAuthStore } from '@/application/auth-store';
 import { initSentry, Sentry } from '@/services/sentry';
 import { useDeepLinks } from '@/hooks/use-deep-links';
+import { usePushTaps } from '@/hooks/use-push-taps';
+import * as Notifications from 'expo-notifications';
+import { env } from '@/services/env';
 import { syncPushRegistration } from '@/services/push-registration';
+import { UpdateGate } from '@/components/update-gate';
+import { loadLanguagePreference, useLocale } from '@/i18n';
 
 initSentry();
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
@@ -42,6 +47,7 @@ function RootLayout() {
 
   // Restore the session from secure storage on launch.
   useEffect(() => {
+    loadLanguagePreference();
     void hydrate();
   }, [hydrate]);
 
@@ -56,6 +62,7 @@ function RootLayout() {
   return (
     <AppProviders>
       <DeepLinkHandler />
+      <UpdateGate />
       {/* iOS pushes slide like every other iPhone app; Android keeps the fade it has always had. */}
       <Stack
         screenOptions={{
@@ -87,6 +94,7 @@ export default Sentry.wrap(RootLayout);
  */
 function DeepLinkHandler() {
   useDeepLinks();
+  usePushTaps();
   usePushSync();
   return null;
 }
@@ -94,7 +102,17 @@ function DeepLinkHandler() {
 /** Register this phone for push once a session exists (no prompt; see push-registration). */
 function usePushSync() {
   const status = useAuthStore((s) => s.status);
+  // The language is part of the registration, so a change re-registers (idempotent upsert).
+  const locale = useLocale();
   useEffect(() => {
     if (status === 'authenticated') void syncPushRegistration();
+  }, [status, locale]);
+
+  // The device token can change (reinstall restore, Google rotating it). Register the new one;
+  // the API keys on the token, so this adds a row rather than duplicating one.
+  useEffect(() => {
+    if (status !== 'authenticated' || !env.pushEnabled) return;
+    const sub = Notifications.addPushTokenListener(() => void syncPushRegistration());
+    return () => sub.remove();
   }, [status]);
 }

@@ -61,15 +61,23 @@ describe('every paid booking on a cancelled show gets a refund opened', () => {
     expect(calls).toEqual(['b1', 'b2']);
   });
 
-  it('asks only for bookings with NO refund row at all', async () => {
+  it('asks for bookings with no cancellation refund yet and no refund in flight', async () => {
     /*
-      `none`, not "no OPEN refund". A refund a human rejected must not be re-opened by a
-      sweep every two minutes - that is the sweep arguing with the person who decided.
+      A CANCELLATION refund a human rejected is not re-opened by a sweep every two minutes - that
+      would be the sweep arguing with the person who decided. But a buyer's own earlier refund,
+      completed (1 of 3 tickets) or rejected, must not hide the booking: the rest is still owed.
     */
     const { service, prisma } = makeService({});
     await service.openFor('s1');
     const where = prisma.booking.findMany.mock.calls[0][0].where;
-    expect(where.refunds).toEqual({ none: {} });
+    expect(where.refunds).toEqual({
+      none: {
+        OR: [
+          { sessionCancelled: true },
+          { status: { in: ['REQUESTED', 'APPROVED', 'PROCESSING'] } },
+        ],
+      },
+    });
     expect(where.status.in).toEqual([BookingStatus.CONFIRMED, BookingStatus.PARTIALLY_REFUNDED]);
   });
 
@@ -144,7 +152,7 @@ describe('the sweep is the guarantee', () => {
     await service.sweep();
     const args = prisma.eventSession.findMany.mock.calls[0][0];
     expect(args.where.status).toBe(SessionStatus.CANCELLED);
-    expect(args.where.bookings.some.refunds).toEqual({ none: {} });
+    expect(args.where.bookings.some.refunds).toEqual(CancellationRefundsService.OWED_REFUND_FILTER);
     // Bounded: an unbounded scan over every cancelled show eventually times out.
     expect(args.take).toBeGreaterThan(0);
     expect(args.where.updatedAt.gte).toBeInstanceOf(Date);

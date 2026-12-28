@@ -4,6 +4,7 @@ import { useKeyboardHeight } from '@/hooks/use-keyboard-height';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from './text';
 import { IconButton } from './button';
+import { useT } from '@/i18n';
 
 /**
  * Bottom sheet for secondary flows — filters, seat details, payment method choice.
@@ -29,6 +30,7 @@ export function Sheet({
   dismissable?: boolean;
 }) {
   const insets = useSafeAreaInsets();
+  const t = useT();
   const keyboard = useKeyboardHeight(visible);
 
   return (
@@ -74,7 +76,12 @@ export function Sheet({
             <Text variant="title3" accessibilityRole="header" className="flex-1">
               {title}
             </Text>
-            <IconButton icon="close" accessibilityLabel="Close" onPress={onClose} size={20} />
+            <IconButton
+              icon="close"
+              accessibilityLabel={t('common.action.close')}
+              onPress={onClose}
+              size={20}
+            />
           </View>
 
           <View className="px-4">{children}</View>

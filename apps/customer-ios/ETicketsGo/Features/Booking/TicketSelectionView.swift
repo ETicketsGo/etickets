@@ -143,17 +143,13 @@ final class TicketSelectionViewModel {
         }
     }
 
-    /// Where tickets are sent, for an account that has no email (signed up with a phone).
-    var contactEmail = "" { didSet { if oldValue != contactEmail { idempotencyKey = UUID().uuidString; unsettledRequest = nil } } }
-
-    /// The account's email, or for a phone-only account the one typed at checkout. The API
-    /// requires a deliverable address on every booking; this checks only that it is shaped
-    /// like one, and the server judges the rest.
-    nonisolated static func ticketEmail(account: String?, entered: String) -> String? {
-        if let account, !account.isEmpty { return account }
-        let typed = entered.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard typed.range(of: #"^[^\s@]+@[^\s@]+\.[^\s@]+$"#, options: .regularExpression) != nil else { return nil }
-        return typed
+    /// The buyer details sent with a booking: the account's own. A phone-only account has no
+    /// email and is not asked for one (owner decision 2026-12-24): the field is left out and the
+    /// server fills it from the account, whose tickets and receipts are then read in My Tickets.
+    nonisolated static func buyer(_ user: AuthenticatedUser) -> (name: String?, email: String?) {
+        let name = user.fullName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let email = user.email?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (name.count >= 2 ? name : nil, email?.isEmpty == false ? email : nil)
     }
 
     /// POST /bookings. Disabled while in flight, so a double tap cannot send twice; the
@@ -172,16 +168,13 @@ final class TicketSelectionViewModel {
             reserveError = InAppPurchasePolicy.onlineUnavailableMessage
             return
         }
-        guard let buyerEmail = Self.ticketEmail(account: buyer.email, entered: contactEmail) else {
-            reserveError = "Add an email address for your tickets."
-            return
-        }
+        let details = Self.buyer(buyer)
         isReserving = true
         reserveError = nil
         defer { isReserving = false }
         let body = unsettledRequest ?? CreateBookingBody(
-            eventSessionId: sessionId, items: items, buyerName: buyer.fullName,
-            buyerEmail: buyerEmail, paymentMethod: paymentMethod, couponCode: appliedCoupon)
+            eventSessionId: sessionId, items: items, buyerName: details.name,
+            buyerEmail: details.email, paymentMethod: paymentMethod, couponCode: appliedCoupon)
         do {
             reserved = try await repository.createBooking(body, idempotencyKey: idempotencyKey)
             idempotencyKey = UUID().uuidString
@@ -423,14 +416,14 @@ struct TicketSelectionView: View {
                         Text(type.name).font(ETGFont.headline).foregroundStyle(ETGColor.ink)
                         // A tier the app may not sell shows no price, only why (InAppPurchasePolicy).
                         if InAppPurchasePolicy.sellable(type, in: event) {
-                            Text(type.priceMinor == 0 ? "Free" : Formatters.money(minor: type.priceMinor, currency: type.currency))
+                            Text(PriceDisplay.ticketText(type, mode: event.priceDisplayMode))
                                 .font(ETGFont.subheadline).foregroundStyle(ETGColor.inkSecondary)
                         }
                         if let reason = EventDetailView.unavailableReason(type, event, timeZone: model.session?.timeZone ?? event.timeZone) {
                             Text(reason).font(ETGFont.caption.weight(.semibold))
                                 .foregroundStyle(type.available == 0 ? ETGColor.critical : ETGColor.muted)
-                        } else if type.available <= 10 {
-                            Text("Only \(type.available) left").font(ETGFont.caption).foregroundStyle(ETGColor.goldText)
+                        } else if let badge = type.availabilityBadge?.text {
+                            Text(badge).font(ETGFont.caption).foregroundStyle(ETGColor.goldText)
                         }
                     }
                     Spacer(minLength: 0)
@@ -461,18 +454,6 @@ struct TicketSelectionView: View {
                 Button("Sign in to book") { container.auth.isPresentingSignIn = true }
                     .buttonStyle(.etgPrimary)
             } else {
-                if container.auth.user?.email == nil {
-                    TextField("Email for your tickets", text: $model.contactEmail)
-                        .keyboardType(.emailAddress)
-                        .textContentType(.emailAddress)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .padding(ETGSpace.md)
-                        .background(ETGColor.surface, in: RoundedRectangle(cornerRadius: 12))
-                        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(ETGColor.muted))
-                        .accessibilityLabel("Email for your tickets")
-                        .accessibilityIdentifier("booking.contactEmail")
-                }
                 Button {
                     guard let user = container.auth.user else { return }
                     Task { await model.reserve(buyer: user) }
@@ -705,7 +686,7 @@ struct SeatPicker: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(section.name).font(ETGFont.headline).foregroundStyle(ETGColor.ink)
                             if let from = section.priceMinorFrom {
-                                Text(Self.priceRange(from, section.priceMinorTo, currency))
+                                Text(Self.priceRange(from, section.priceMinorTo, currency, map: map))
                                     .font(ETGFont.subheadline).foregroundStyle(ETGColor.inkSecondary)
                             }
                         }
@@ -726,10 +707,18 @@ struct SeatPicker: View {
         }
     }
 
-    static func priceRange(_ from: Int, _ to: Int?, _ currency: String) -> String {
-        let low = Formatters.money(minor: from, currency: currency)
-        guard let to, to != from else { return low }
-        return "\(low) – \(Formatters.money(minor: to, currency: currency))"
+    /// A section's price span as the seat map shows prices: all-in with "incl. fees" in an all-in
+    /// market (#785), "Price shown at checkout" when there is no all-in figure for the lowest price.
+    static func priceRange(_ from: Int, _ to: Int?, _ currency: String, map: SeatMap) -> String {
+        let mode = map.priceDisplayMode, table = map.allInPriceMinorByPrice
+        guard let low = PriceDisplay.seatPrice(faceMinor: from, mode: mode, table: table) else {
+            return PriceDisplay.priceAtCheckout
+        }
+        var text = Formatters.money(minor: low, currency: currency)
+        if let to, to != from, let high = PriceDisplay.seatPrice(faceMinor: to, mode: mode, table: table) {
+            text += " – \(Formatters.money(minor: high, currency: currency))"
+        }
+        return PriceDisplay.isAllIn(mode) && low > 0 ? text + " incl. fees" : text
     }
 
     private func seatGrid(_ map: SeatMap) -> some View {
@@ -788,7 +777,7 @@ struct SeatPicker: View {
         .accessibilityLabel("Row \(row.label), seat \(seat.label)")
         .accessibilityValue([selected ? "Selected" : seat.isSelectable ? "Available" : "Unavailable",
                              map.categories?.first { $0.id == seat.categoryId }
-                                .map { "\($0.name), \(Formatters.money(minor: $0.priceMinor, currency: currency))" }]
+                                .map { "\($0.name), \(PriceDisplay.seatPriceText(faceMinor: $0.priceMinor, currency: currency, map: map))" }]
                                 .compactMap { $0 }.joined(separator: ", "))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -801,7 +790,7 @@ struct SeatPicker: View {
                 swatch(ETGColor.rule, "Taken")
             }
             ForEach(map.categories ?? []) { category in
-                Text("\(category.name) · \(Formatters.money(minor: category.priceMinor, currency: currency))")
+                Text("\(category.name) · \(PriceDisplay.seatPriceText(faceMinor: category.priceMinor, currency: currency, map: map))")
                     .font(ETGFont.caption).foregroundStyle(ETGColor.muted)
             }
         }

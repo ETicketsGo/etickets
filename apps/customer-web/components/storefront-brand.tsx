@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Heart, Star } from 'lucide-react';
 import {
   BRAND_FOCUS,
@@ -13,7 +13,8 @@ import {
 } from '@eticketsgo/web-kit';
 import { useTranslations } from 'next-intl';
 import { Link } from '@/i18n/navigation';
-import { isSaved, toggleSaved } from '@/lib/saved';
+import { toggleSaved } from '@/lib/saved';
+import { useIsSaved } from '@/lib/use-saved';
 import { ContentLabelBadge } from './content-label-badge';
 import { useRatingText } from './reviews/use-rating-text';
 
@@ -171,8 +172,8 @@ export function SaveEventButton({ event }: { event: PublicEventCard }) {
   // The ticket page's wishlist words, so the heart says the same thing everywhere.
   const t = useTranslations('storefront.ticketDetail');
   const toast = useToast();
-  const [saved, setSaved] = useState(false);
-  useEffect(() => setSaved(isSaved(event.id)), [event.id]);
+  // Follows the account's list when signed in, this browser's when not (lib/saved.ts).
+  const saved = useIsSaved(event.id);
   return (
     <button
       type="button"
@@ -180,7 +181,6 @@ export function SaveEventButton({ event }: { event: PublicEventCard }) {
       aria-pressed={saved}
       onClick={() => {
         const now = toggleSaved(event);
-        setSaved(now);
         toast.push(now ? t('savedToWishlist') : t('removedFromWishlist'), 'success');
       }}
       className={`absolute right-2 top-2 z-10 flex h-11 w-11 items-center justify-center rounded-full bg-brand-surface text-brand-ink shadow-brand-overlay transition-colors duration-150 hover:bg-brand-sunken ${BRAND_FOCUS}`}

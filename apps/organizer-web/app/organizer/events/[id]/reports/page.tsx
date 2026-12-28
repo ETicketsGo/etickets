@@ -20,6 +20,7 @@ import {
   type Column,
 } from '@eticketsgo/web-kit';
 import { deriveEventInsights, type InsightLevel } from '@eticketsgo/shared-types';
+import { EventFeedbackPanel } from '@/components/events/event-feedback-panel';
 
 const LEVEL_ICON: Record<InsightLevel, typeof Lightbulb> = {
   warning: AlertTriangle,
@@ -271,6 +272,8 @@ export default function ReportsTab() {
           </div>
         </Card>
       )}
+
+      <EventFeedbackPanel eventId={id} />
     </div>
   );
 }

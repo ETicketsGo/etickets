@@ -1,0 +1,169 @@
+{
+  "status": {
+    "PENDING_PAYMENT": "Waiting for payment",
+    "PARTIALLY_REFUNDED": "Partly refunded",
+    "DISPUTED": "Payment disputed"
+  },
+  "amount": {
+    "paid": "Paid",
+    "total": "Total"
+  },
+  "ticket": {
+    "valid": "Valid"
+  },
+  "refund": {
+    "requested": "Requested, waiting for the organizer",
+    "approved": "Approved, being sent back",
+    "processing": "On its way to you",
+    "completed": "Refunded",
+    "rejected": "Not approved",
+    "failed": "Could not be sent. We are looking into it"
+  },
+  "fees": {
+    "fees": "Fees",
+    "maintenance": "Maintenance charge",
+    "tax": "Tax"
+  },
+  "hold": {
+    "heldFor": "Your tickets are held for",
+    "a11y": "Tickets held for {minutes} minutes {seconds} seconds"
+  },
+  "checkout": {
+    "emptyTitle": "Nothing to check out",
+    "emptyMessage": "Your selection was lost. Choose your tickets again.",
+    "nameError": "Enter the name on the booking.",
+    "emailError": "Enter a valid email address. Your tickets are sent here.",
+    "paymentUnavailable": "Payment unavailable",
+    "notCompleted": "Payment not completed",
+    "stillHeld": "Your tickets are still held for a few minutes. You can try again.",
+    "holdExpiredTitle": "Your hold expired",
+    "holdExpiredBody": "Those tickets have been released. Please start again.",
+    "yourTickets": "Your tickets",
+    "seats": "Seats {names}",
+    "addOn": "Add-on",
+    "bundle": "Bundle",
+    "inYourTotal": "In your total",
+    "sendTo": "Send tickets to",
+    "fullName": "Full name",
+    "emailHint": "Your tickets and receipt go to this address.",
+    "signInToPay": "Sign in to pay",
+    "signInBody": "It takes a minute with your phone number or email. Your tickets are then kept in your account, so you can open them on any device.",
+    "couponPlaceholder": "Optional",
+    "couponRejected": "This code does not apply to these tickets.",
+    "couponLocked": "Codes can be changed only before your tickets are held.",
+    "couponApplied": "Code {code} applied.",
+    "applyCode": "Apply code",
+    "priceBreakdown": "Price breakdown",
+    "itemsAll": "Tickets, add-ons and bundles",
+    "itemsAddOns": "Tickets and add-ons",
+    "itemsBundles": "Tickets and bundles",
+    "includedTax": "Ticket prices include {amount} tax.",
+    "totalNoteFree": "These tickets are free. Nothing is charged.",
+    "totalNote": "This is the total you will be charged. Every fee is listed above.",
+    "quoteError": "We could not get the final price. It is shown before you pay.",
+    "quoteLoading": "Getting the final price...",
+    "paymentPartner": "Payment is handled by our payment partner. We never see your card number.",
+    "payNow": "Pay now",
+    "continue": "Continue to payment",
+    "needConnection": "You need a connection to complete a booking.",
+    "bookingNotUnderstood": "The booking was created but the response was not understood.",
+    "noLink": "The payment could not be linked to a booking.",
+    "noAction": "The payment provider did not return an action.",
+    "notSecure": "The payment link was not a secure web address.",
+    "deviceUnsupported": "Payments are not available on this device."
+  },
+  "detail": {
+    "title": "Your booking",
+    "loading": "Loading your booking...",
+    "loadFailed": "We could not load this booking",
+    "tryAgain": "Please try again.",
+    "offlineNotSaved": "You are offline and this is not saved yet.",
+    "notFound": "Booking not found",
+    "notFoundBody": "It may belong to a different account, or it may have expired.",
+    "waitingBody": "If you paid, we are waiting for your bank to confirm. This page updates by itself. It usually takes a few seconds.",
+    "notReceived": "We have not received payment for this booking. If you paid, pull down to check again.",
+    "issuing": "Your tickets are being issued. They will appear here shortly.",
+    "onlineBody": "This event is online. Use this link to join when it starts.",
+    "joinHint": "Opens the event link in your browser",
+    "howToJoin": "How to join",
+    "linkPrivate": "This link is for ticket holders only. Please do not share it.",
+    "bookedBy": "Booked by"
+  },
+  "pass": {
+    "transferred": "This ticket has been transferred. Only its current holder can show it at the door.",
+    "used": "This ticket has been used to enter.",
+    "cannotUse": "This ticket cannot be used to enter.",
+    "shareHint": "Creates a view-only link to this ticket",
+    "transferHint": "Creates a link that gives this ticket to someone else"
+  },
+  "qr": {
+    "unavailable": "This ticket's code is not available. Show your booking reference at the door.",
+    "label": "Entry code for {type}. Show this at the door.",
+    "labelSeat": "Entry code for {type}, seat {seat}. Show this at the door.",
+    "shareQr": "QR code for the share link"
+  },
+  "wallet": {
+    "save": "Save to Google Wallet",
+    "failed": "Could not save - try again"
+  },
+  "offline": {
+    "staleTitle": "These saved tickets are out of date",
+    "savedTitle": "Showing saved tickets",
+    "unknown": "Last sync time unknown",
+    "staleLine": "{sync}. Reconnect to confirm they are still valid before you travel.",
+    "freshLine": "{sync}. Reconnect to check for changes.",
+    "justNow": "Synced just now",
+    "minutes": "Synced {n, plural, one {# minute} other {# minutes}} ago",
+    "hours": "Synced {n, plural, one {# hour} other {# hours}} ago",
+    "days": "Synced {n, plural, one {# day} other {# days}} ago",
+    "savedCount": "{n, plural, one {# saved ticket} other {# saved tickets}}",
+    "savedHint": "Opens the saved ticket"
+  },
+  "list": {
+    "offlineTitle": "You're offline",
+    "offlineBody": "Your bookings will appear once you're back online. Tickets you've already opened stay available on this device.",
+    "errorTitle": "Couldn't load your bookings",
+    "errorBody": "We couldn't reach the server. Pull to refresh once you're back online.",
+    "loadOlder": "Load older bookings",
+    "upcoming": "Upcoming",
+    "upcomingN": "Upcoming ({count})",
+    "past": "Past",
+    "pastN": "Past ({count})",
+    "received": "Transferred to you",
+    "emptyUpcoming": "No upcoming bookings",
+    "emptyUpcomingBody": "When you book something, it'll show up here with your ticket.",
+    "emptyPastBody": "Events you've already been to will appear here.",
+    "ticketCount": "{count, plural, one {# ticket} other {# tickets}}",
+    "reference": "reference {reference}",
+    "openHint": "Opens the booking and its tickets",
+    "openTickets": "Opens your tickets"
+  },
+  "manage": {
+    "notGoing": "Not going ahead?",
+    "releaseBody": "Release these tickets so someone else can have them. If a payment for this booking still goes through, we confirm your tickets if they are still available, or refund it in full.",
+    "release": "Release my tickets",
+    "releaseTitle": "Release these tickets?",
+    "releaseConfirm": "Your hold ends now and the tickets go back on sale.",
+    "keep": "Keep them",
+    "releaseAction": "Release",
+    "releaseFailed": "Could not release",
+    "title": "Cancel or refund",
+    "refundFallback": "Refund",
+    "asked": "Asked {when}",
+    "freeBody": "This booking was free, so there is nothing to refund. You can cancel until {when}. Cancelling releases your tickets for someone else and cannot be undone.",
+    "cancelTickets": "Cancel tickets",
+    "refundBody": "You can ask for a refund until {when}. The organizer approves it, and the money goes back the way you paid. Fees are not refunded. If the organizer cancels the event, you get everything back.",
+    "askRefund": "Ask for a refund",
+    "closed": "Refunds for this event closed on {when}.",
+    "notOffered": "This event does not offer refunds. If the event is cancelled, you are refunded automatically.",
+    "whyCancel": "Why are you cancelling? (optional)",
+    "whyRefund": "Why do you want a refund?",
+    "reasonHint": "The organizer reads this. A few words is enough.",
+    "send": "Send request",
+    "reasonRequired": "Tell the organizer why in a few words."
+  },
+  "transfer": {
+    "button": "Transfer",
+    "sendLink": "Send link"
+  }
+}

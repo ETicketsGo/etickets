@@ -1,3 +1,4 @@
+import type { ShowCancellation } from './show-cancellation';
 /**
  * What a buyer with no account is shown of their own booking.
  *
@@ -46,6 +47,8 @@ export interface GuestBookingEvent {
 export interface GuestBookingBuyer {
   name: string;
   emailMasked: string;
+  /** The mobile number given at checkout, masked the same way (`+91 ********10`); null when none. */
+  phoneMasked?: string | null;
 }
 
 /**
@@ -137,6 +140,16 @@ export interface LatePaymentView {
   refundProcessedAt: string | null;
 }
 
+/**
+ * An online or hybrid event's join link, for a holder whose booking still entitles them
+ * (confirmed, or partly refunded with a ticket left). Null otherwise. Never on a public event.
+ */
+export interface OnlineJoinAccess {
+  joinUrl: string;
+  /** Plain text from the organizer: a passcode, when the room opens. */
+  instructions: string | null;
+}
+
 export interface GuestBookingView {
   id: string;
   /** Null on a booking that has not been confirmed: a reference is assigned when it is paid. */
@@ -146,6 +159,13 @@ export interface GuestBookingView {
   holdExpiresAt: string | null;
   /** A payment that arrived after the hold lapsed, and its refund. Absent on older servers. */
   latePayment?: LatePaymentView | null;
+  /** The join link of an online event, for a valid holder. Absent on older servers. */
+  onlineAccess?: OnlineJoinAccess | null;
+  /**
+   * Set when the show (or the whole event) was cancelled: which, and where the refund stands.
+   * Null when it goes ahead. Absent on older servers.
+   */
+  showCancellation?: ShowCancellation | null;
   event: GuestBookingEvent;
   buyer: GuestBookingBuyer;
   totals: GuestBookingTotals;

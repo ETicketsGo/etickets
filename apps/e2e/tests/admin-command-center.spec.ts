@@ -30,7 +30,10 @@ const EXPECTED_HREF: Record<string, RegExp> = {
   'bank-accounts-pending': /\/admin\/payouts#bank-accounts$/,
   'settlements-blocked': /\/admin\/settlements\?status=BLOCKED$/,
   'reconciliation-open': /\/admin\/finance-reconciliation\?status=OPEN$/,
-  'organizers-pending': /\/admin\/organizers\?status=PENDING$/,
+  // Cancellation processing costs nobody decided yet: they hold the organizer's payout.
+  'cancellation-costs-undecided': /\/admin\/cancellation-costs\?status=UNDECIDED$/,
+  'organizers-pending': /\/admin\/organizers\?status=PENDING&application=SUBMITTED$/,
+  'organizers-legal-review': /\/admin\/organizers\?legalIdentity=PENDING_REVIEW$/,
   'events-review': /\/admin\/events\?status=UNDER_REVIEW$/,
   'complaints-open': /\/admin\/support\?kind=COMPLAINT&status=OPEN$/,
   'payments-failed-7d':
@@ -82,6 +85,13 @@ test.describe('dashboard: what needs attention', () => {
     await recon.click();
     await expect(page).toHaveURL(/\/admin\/finance-reconciliation\?status=OPEN/);
     await expect(page.getByLabel('Status filter')).toHaveValue('OPEN');
+
+    await page.goto(`${ADMIN}/admin`);
+    const costs = page.locator('[data-queue="cancellation-costs-undecided"]');
+    await expect(costs).toBeVisible({ timeout: 30_000 });
+    await costs.click();
+    await expect(page).toHaveURL(/\/admin\/cancellation-costs\?status=UNDECIDED/);
+    await expect(page.getByLabel('Status', { exact: true })).toHaveValue('UNDECIDED');
   });
 });
 

@@ -5,6 +5,32 @@ switched on only in QA for certification. Not in UAT or PROD.**
 Owner decision (2026-11-11): ETicketsGo has no operating staff team. The super admin is the
 platform operator. Launch must not depend on hiring or extra accounts.
 
+## 0. Current policy (owner, 2026-12-15) - supersedes the steps below where they differ
+
+The Super Admin is the only operator and may initiate and approve their own actions. No
+mandatory second person anywhere. What this changed in code:
+
+- **Payouts into an account you verified:** no 48-hour wait, no organizer re-confirmation, no
+  attestation. Still required: verification evidence on record (method + reference), the bank
+  reference and the exact amount typed again, fresh MFA, audit row `PAYOUT_PAID_SOLE_OPERATOR`.
+  No ops email to yourself.
+- **Before the provider settles:** the Super Admin may prepare (`companyFunds: true` on
+  `/admin/payouts/organizations/:id/prepare`) and pay (`companyFunds: true` on `/pay`) from
+  company funds. Shown as a warning (`fundsWarning`), never silent: the audit row records
+  `paidFromCompanyFunds` and the unsettled amount. Everyone else still waits for settlement.
+- **Bank accounts reset by a legal-identity approval:** reset with no saver, so the Super
+  Admin who approved the change can verify them (evidence still required). Membership of the
+  organization still refuses everyone.
+- **Settlement release you approved:** an active Super Admin may release it. Provider transfers
+  stay governed by the provider and by the standing provider-transfer gate.
+- **Fees and legal identity:** self-approval with a reason (unchanged, see
+  `apps/api/src/admin/self-approval.ts`).
+- **Kept for everyone:** bank ownership match, approved legal identity, disputes, duplicate and
+  over-payment refusals, provider-transfer claims, MFA, audit history.
+- **Optional multi-person approval:** not enforced. To bring it back when a team exists, turn
+  `SOLE_OPERATOR_MODE` off (payouts) and remove the Super Admin self paths named above; each is
+  one guarded branch.
+
 ## 1. Authorization is already complete
 
 The super admin holds every admin capability (`permissionsFor`: `SUPER_ADMIN` -> all

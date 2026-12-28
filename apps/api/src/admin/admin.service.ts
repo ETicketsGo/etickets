@@ -1,4 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
+import { invalidateAdvertisedPrices } from '../pricing/advertised-price-cache';
 import {
   feeBandLabel,
   paymentOutcome,
@@ -310,6 +311,7 @@ export class AdminService {
         active,
       },
     });
+    invalidateAdvertisedPrices();
 
     await this.audit.record({
       actorUserId,
@@ -524,6 +526,7 @@ export class AdminService {
     await this.assertCoverageKept(existing, next);
 
     const updated = await this.prisma.feeRule.update({ where: { id }, data: next });
+    invalidateAdvertisedPrices();
 
     await this.audit.record({
       actorUserId,
@@ -585,6 +588,7 @@ export class AdminService {
       where: { id },
       data: { active: false, deletedAt: new Date(), deletedByUserId: actorUserId },
     });
+    invalidateAdvertisedPrices();
 
     await this.audit.record({
       actorUserId,

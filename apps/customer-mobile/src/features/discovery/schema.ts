@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { movieRatingSchema } from '@/features/cinema/ratings';
 import { eventImageFields } from '@/features/events/event-image';
 
 /**
@@ -47,6 +48,12 @@ export const eventSummarySchema = z.object({
   /** Cheapest ticket, in MINOR units (paise/cents). Never render this unformatted. */
   fromPriceMinor: z.number().nullable(),
   currency: z.string(),
+  /** 'all_in' (the US) or 'itemised'; an open string (#785). */
+  priceDisplayMode: z.string().nullish(),
+  /** True when `fromPriceMinor` already includes every fee. */
+  fromPriceIncludesFees: z.boolean().nullish(),
+  /** True when no honest price exists: `fromPriceMinor` is then null and the card says "See prices". */
+  fromPriceWithheld: z.boolean().nullish(),
   /** The event's picture, when it has one. See event-image.ts for why both are optional. */
   ...eventImageFields,
 });
@@ -65,6 +72,8 @@ export const movieSummarySchema = z.object({
   language: z.string().nullable(),
   genres: z.array(z.string()),
   runtimeMinutes: z.number().nullable(),
+  /** Viewers' rating. Null when nobody has rated; absent on an older API. */
+  rating: movieRatingSchema.nullish().catch(null),
 });
 
 export const discoverySchema = z.object({

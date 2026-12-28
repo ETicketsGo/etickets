@@ -32,6 +32,11 @@ const passThroughCache = {
 };
 const advertisedAsStored = {
   forTicket: jest.fn(async (price: number | null) => price),
+  listingPrice: jest.fn(async (price: number | null) => ({
+    priceMinor: price,
+    includesFees: false,
+  })),
+  modeFor: () => 'itemised',
 } as never;
 
 describe('the public organizer rule', () => {

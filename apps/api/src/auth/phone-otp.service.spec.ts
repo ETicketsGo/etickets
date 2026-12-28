@@ -1,6 +1,6 @@
 import * as bcrypt from 'bcryptjs';
 import { PhoneOtpService } from './phone-otp.service';
-import { normalisePhone, maskPhone } from './phone';
+import { normalisePhone, normaliseGuestMobile, maskPhone } from './phone';
 import { withTransactions } from './test-support/otp-sms-memory-store';
 
 /**
@@ -524,5 +524,29 @@ describe('PhoneOtpService.attachToAccount', () => {
       service.attachToAccount('user-1', '+919000012345', '000000'),
     ).rejects.toMatchObject({ message: expect.stringMatching(/not valid/i) });
     expect(prisma.user.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('normaliseGuestMobile (guest checkout)', () => {
+  it('returns E.164 for India and US numbers', () => {
+    expect(normaliseGuestMobile('+91 98765 43210')).toBe('+919876543210');
+    expect(normaliseGuestMobile('+91 098765 43210')).toBe('+919876543210');
+    expect(normaliseGuestMobile('+1 (415) 555-0132')).toBe('+14155550132');
+  });
+
+  it.each([
+    [undefined, /enter a mobile number/i],
+    ['', /enter a mobile number/i],
+    ['9876543210', /country code/i],
+    ['+1 123 555 0132', /valid mobile number/i],
+    ['+91 1234', /valid mobile number/i],
+    ['+91 98765abc43210', /digits only/i],
+  ])('refuses %j with a plain 400', (input, message) => {
+    expect(() => normaliseGuestMobile(input as string | undefined)).toThrow(message);
+    try {
+      normaliseGuestMobile(input as string | undefined);
+    } catch (err) {
+      expect((err as { getStatus: () => number }).getStatus()).toBe(400);
+    }
   });
 });

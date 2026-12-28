@@ -285,6 +285,42 @@ async function main() {
       tiers.map((t) => ({ ...t, currency, country: countryForCurrency(currency) })),
     ),
   });
+  // The processing fee per market, at the rate the migration seeds (2%, no fixed part): the
+  // reset above emptied the rows the migration wrote. Changed afterwards through the admin.
+  // FLAT, with the provider's own rates stored for cost recovery (as migration
+  // 20261216090000_processing_cost_recovery fills them): Razorpay 2% + 18% GST, Stripe 2.9% + 30c.
+  const providerRates: Record<string, [number, number, number]> = {
+    INR: [200, 0, 1800],
+    USD: [290, 30, 0],
+  };
+  for (const currency of ['INR', 'USD']) {
+    const reason = 'Seeded: the rate every booking had before it was configurable.';
+    const [providerPercentBps, providerFixedMinor, providerTaxOnFeeBps] = providerRates[currency];
+    await prisma.processingFeeSetting.create({
+      data: {
+        currency,
+        percentBps: 200,
+        fixedMinor: 0,
+        mode: 'FLAT',
+        providerPercentBps,
+        providerFixedMinor,
+        providerTaxOnFeeBps,
+        reason,
+      },
+    });
+    await prisma.processingFeeSettingChange.create({
+      data: {
+        currency,
+        newPercentBps: 200,
+        newFixedMinor: 0,
+        newMode: 'FLAT',
+        newProviderPercentBps: providerPercentBps,
+        newProviderFixedMinor: providerFixedMinor,
+        newProviderTaxOnFeeBps: providerTaxOnFeeBps,
+        reason,
+      },
+    });
+  }
 
   console.log('Seeding payment platform (providers, routes, merchants)...');
   await seedPaymentPlatform();
@@ -359,6 +395,25 @@ async function main() {
           { userId: staff.id, role: Role.CHECKIN_STAFF, status: MemberStatus.ACTIVE },
         ],
       },
+    },
+  });
+
+  /*
+    A verified bank account, because paid tickets can be put up for sale only once payout setup
+    is verified (EventsService.assertOrganizationMaySell). Without it every seeded paid event
+    would be refused at submit. The cipher is a placeholder: nothing in a seeded world decrypts
+    it, and no money moves.
+  */
+  await prisma.organizerPayoutAccount.create({
+    data: {
+      organizationId: org.id,
+      currency: 'INR',
+      holderName: 'Bengaluru Live',
+      bankName: 'Seed Bank',
+      bankCode: 'SEED0000001',
+      accountLast4: '0000',
+      accountCipher: 'seed-fixture',
+      verifiedAt: new Date(),
     },
   });
 

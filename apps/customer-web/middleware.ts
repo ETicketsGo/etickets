@@ -97,11 +97,14 @@ export const config = {
 
     Unsubscribe links carry a signed token `<payload>.<signature>`. The pattern above skips every
     path with a dot (static files), so those links never got their locale and answered 404. They
-    are listed explicitly.
+    are listed explicitly. The "How was it?" rating links (`/feedback/<token>`) are signed the
+    same way and listed for the same reason.
   */
   matcher: [
     '/((?!api|_next|_vercel|opengraph-image|twitter-image|.*\\..*).*)',
     '/unsubscribe/:token*',
     '/:locale/unsubscribe/:token*',
+    '/feedback/:token*',
+    '/:locale/feedback/:token*',
   ],
 };

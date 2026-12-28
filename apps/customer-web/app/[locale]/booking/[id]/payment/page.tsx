@@ -132,7 +132,7 @@ function PayHeader({ title, steps, lead }: { title: string; steps: string[]; lea
   return (
     <div className="space-y-3">
       <BrandSteps steps={steps} current={1} />
-      <h1 className="font-brand-display text-brand-d1 text-brand-ink">{title}</h1>
+      <h1 className="font-brand-display text-brand-d2 text-brand-ink">{title}</h1>
       {lead ? <p className="text-brand-ui text-brand-ink-2">{lead}</p> : null}
     </div>
   );
@@ -881,6 +881,7 @@ function AccountPayment() {
             refundCutoffHours={booking.event.refundCutoffHours}
             refundPolicy={booking.event.refundPolicy}
             startsAt={booking.eventSession.startsAt}
+            buyerPaysFees={(booking.customerFeeMinor ?? 0) > 0}
           />
         </div>
       )}
@@ -1273,6 +1274,7 @@ function GuestPayment({ id, anonSession }: { id: string; anonSession: string }) 
           refundCutoffHours={view.event.refundCutoffHours}
           refundPolicy={view.event.refundPolicy}
           startsAt={view.event.startsAt}
+          buyerPaysFees={view.totals.feesMinor > 0}
         />
       )}
     </PayShell>

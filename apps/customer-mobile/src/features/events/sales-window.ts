@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import type { EventSession } from './schema';
 
 /**
@@ -9,6 +10,9 @@ import type { EventSession } from './schema';
 
 export const STARTED_NO_REFUND =
   'This event has already started. Tickets bought now cannot be cancelled for a refund.';
+
+/** The same line in the language in use. */
+export const startedNoRefundText = () => t('storefront.event.startedNoRefund');
 
 type Facts = Pick<EventSession, 'startsAt' | 'salesCloseAt'>;
 
@@ -26,7 +30,8 @@ export function onNowText(
   now: Date = new Date(),
 ): string | null {
   if (!isRunningOnSale(session, now)) return null;
-  return `Started at ${formatTime(session.startsAt)} - tickets on sale until ${formatTime(
-    session.salesCloseAt ?? session.startsAt,
-  )}`;
+  return t('storefront.event.sessionOnNow', {
+    start: formatTime(session.startsAt),
+    close: formatTime(session.salesCloseAt ?? session.startsAt),
+  });
 }

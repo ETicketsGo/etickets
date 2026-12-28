@@ -41,6 +41,8 @@ export const EVENT_STATUS_TABS: { value: string; label: string }[] = [
   { value: 'DRAFT', label: 'Draft' },
   { value: 'PAUSED', label: 'Paused' },
   { value: 'CANCELLED', label: 'Cancelled' },
+  // An organizer's "delete" of a reviewed event lands here: kept, hidden from buyers.
+  { value: 'ARCHIVED', label: 'Archived' },
 ];
 
 /**

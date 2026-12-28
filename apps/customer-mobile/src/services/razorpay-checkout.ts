@@ -1,4 +1,5 @@
 import { Platform } from 'react-native';
+import { t } from '@/i18n';
 import type { RazorpayOrder } from '@/features/checkout/schema';
 
 /**
@@ -53,7 +54,7 @@ const THEME_COLOR = '#B8893B';
 
 export async function openRazorpayCheckout(order: RazorpayOrder): Promise<RazorpayResult> {
   const open = loadOpener();
-  if (!open) return { kind: 'not-paid', reason: 'Payments are not available on this device.' };
+  if (!open) return { kind: 'not-paid', reason: t('mobileBooking.checkout.deviceUnsupported') };
 
   const prefill = order.prefill ?? {};
   const options = {

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 import { apiClient } from '@/services/api-client';
 import { getParsed } from '@/services/http';
+import { t } from '@/i18n';
 import { bookingKeys } from './api';
 
 /**
@@ -78,12 +79,16 @@ export function refundWindow(
     startsAt: string;
     refundsEnabled?: boolean | null;
     refundCutoffHours?: number | null;
+    /** False when no ticket in the booking is still active (all used, cancelled or sent on). */
+    hasActiveTicket?: boolean;
   },
   now: number,
 ): RefundWindow {
   const status = input.status.toUpperCase();
   if (status !== 'CONFIRMED' && status !== 'PARTIALLY_REFUNDED') return { kind: 'not-applicable' };
-  if (!input.refundsEnabled) return { kind: 'not-offered' };
+  if (input.hasActiveTicket === false) return { kind: 'not-applicable' };
+  // Offered unless the event says no, as on the web: a missing value is not a refusal.
+  if (input.refundsEnabled === false) return { kind: 'not-offered' };
   const cutoffMs = Math.max(0, input.refundCutoffHours ?? 0) * 3_600_000;
   const closesAt = new Date(new Date(input.startsAt).getTime() - cutoffMs);
   return now < closesAt.getTime()
@@ -98,17 +103,17 @@ export function refundStatusLabel(status: string): {
 } {
   switch (status.toUpperCase()) {
     case 'REQUESTED':
-      return { label: 'Requested, waiting for the organizer', tone: 'warning' };
+      return { label: t('mobileBooking.refund.requested'), tone: 'warning' };
     case 'APPROVED':
-      return { label: 'Approved, being sent back', tone: 'warning' };
+      return { label: t('mobileBooking.refund.approved'), tone: 'warning' };
     case 'PROCESSING':
-      return { label: 'On its way to you', tone: 'warning' };
+      return { label: t('mobileBooking.refund.processing'), tone: 'warning' };
     case 'COMPLETED':
-      return { label: 'Refunded', tone: 'success' };
+      return { label: t('mobileBooking.refund.completed'), tone: 'success' };
     case 'REJECTED':
-      return { label: 'Not approved', tone: 'error' };
+      return { label: t('mobileBooking.refund.rejected'), tone: 'error' };
     case 'FAILED':
-      return { label: 'Could not be sent. We are looking into it', tone: 'error' };
+      return { label: t('mobileBooking.refund.failed'), tone: 'error' };
     default:
       return { label: status, tone: 'neutral' };
   }

@@ -28,7 +28,9 @@ import {
   createEventSchema,
   createSessionSchema,
   createTicketTypeSchema,
+  eventAvailabilitySchema,
   eventSalesWindowSchema,
+  type EventAvailabilityInput,
   type EventSalesWindowInput,
   updateSessionSeatingSchema,
   updateSessionStandingSpaceSchema,
@@ -45,6 +47,8 @@ import {
   type ReviewDecisionInput,
 } from '@eticketsgo/validation';
 import { EventsService } from './events.service';
+import { EventHistoryService } from './event-history.service';
+import { TestEventToolsService } from './test-event-tools.service';
 import { PublicEventsService } from './public-events.service';
 import {
   EventImageService,
@@ -52,7 +56,20 @@ import {
   type UploadedImageFile,
 } from './event-image.service';
 import { EVENT_IMAGE_MAX_BYTES, EVENT_IMAGE_MAX_COUNT, eventImageVersion } from './event-image';
-import { RequiresAdmin, CurrentUser, Public, Roles, type RequestUser } from '../common/decorators';
+import {
+  RequiresAdmin,
+  RequiresRecentMfa,
+  CurrentUser,
+  Public,
+  Roles,
+  type RequestUser,
+} from '../common/decorators';
+import {
+  adminCancelEventSchema,
+  resolveRemainingDateSchema,
+  type ResolveRemainingDateInput,
+  type AdminCancelEventInput,
+} from '../refunds/cancellation-responsibility';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { idField } from '../admin/list-filters';
 import {
@@ -223,6 +240,19 @@ export class EventsController {
     return this.events.update(user, id, body);
   }
 
+  @Patch(':id/availability-display')
+  @ApiOperation({
+    summary:
+      'Choose whether the event page says "Only N left" and/or "Filling fast", and the thresholds. Allowed while the event is on sale.',
+  })
+  setAvailabilityDisplay(
+    @CurrentUser() user: RequestUser,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(eventAvailabilitySchema)) body: EventAvailabilityInput,
+  ) {
+    return this.events.setAvailabilityDisplay(user, id, body);
+  }
+
   @Patch(':id/sales-window')
   @ApiOperation({
     summary:
@@ -236,12 +266,39 @@ export class EventsController {
     return this.events.setSalesWindow(user, id, body);
   }
 
+  /*
+    "Delete" removes only a draft nobody else has seen. An event a reviewer has seen (submitted,
+    approved, published) is archived instead, with the reason given here, and the platform team
+    is told. `outcome` says which happened. The body is optional so an older console still works.
+  */
+  /*
+    Platform staff deleting or archiving from the admin console also need a fresh second factor,
+    the event's exact name and a reason (see EventsService.remove). The step-up applies to staff
+    sessions only (MfaGuard), so an organizer deleting their own draft is not asked for a code.
+  */
   @Delete(':id')
+  @RequiresRecentMfa()
   @ApiOperation({
-    summary: 'Delete an event that has no bookings (with its sessions, tickets and images).',
+    summary:
+      'Delete a never-submitted draft with no bookings, or archive an event a reviewer has seen (outcome DELETED or ARCHIVED).',
   })
-  remove(@CurrentUser() user: RequestUser, @Param('id') id: string) {
-    return this.events.remove(user, id);
+  remove(
+    @CurrentUser() user: RequestUser,
+    @Param('id') id: string,
+    @Body(
+      new ZodValidationPipe(
+        z
+          .object({
+            reason: z.string().trim().max(500).optional(),
+            confirmTitle: z.string().max(300).optional(),
+          })
+          .optional()
+          .default({}),
+      ),
+    )
+    body: { reason?: string; confirmTitle?: string },
+  ) {
+    return this.events.remove(user, id, body?.reason, body?.confirmTitle);
   }
 
   /*
@@ -370,12 +427,22 @@ export class EventsController {
     @Param('id') id: string,
     @Query(
       new ZodValidationPipe(
-        paginationSchema.extend({ status: z.string().optional(), q: z.string().optional() }),
+        paginationSchema.extend({
+          status: z.string().optional(),
+          q: z.string().optional(),
+          hideExpired: z.enum(['true', 'false']).optional(),
+        }),
       ),
     )
-    q: { page: number; pageSize: number; status?: string; q?: string },
+    q: {
+      page: number;
+      pageSize: number;
+      status?: string;
+      q?: string;
+      hideExpired?: 'true' | 'false';
+    },
   ) {
-    return this.events.orders(user, id, q);
+    return this.events.orders(user, id, { ...q, hideExpired: q.hideExpired === 'true' });
   }
 
   /**
@@ -511,6 +578,8 @@ export class PublicEventsController {
           // below. Coercing it would make `?freeOnly=false` mean true, `'false'` being a
           // perfectly truthy string.
           freeOnly: z.enum(['true', 'false']).optional(),
+          // Only events featured right now (the home "Featured" rail). Same text-not-boolean rule.
+          featured: z.enum(['true', 'false']).optional(),
         }),
       ),
     )
@@ -528,9 +597,14 @@ export class PublicEventsController {
       dateFrom?: Date;
       dateTo?: Date;
       freeOnly?: 'true' | 'false';
+      featured?: 'true' | 'false';
     },
   ) {
-    return this.publicEvents.list({ ...q, freeOnly: q.freeOnly === 'true' });
+    return this.publicEvents.list({
+      ...q,
+      freeOnly: q.freeOnly === 'true',
+      featured: q.featured === 'true',
+    });
   }
 
   @Public()
@@ -632,13 +706,30 @@ export class PublicOrganizersController {
   }
 }
 
+/*
+  The test-event tool's bodies. The reason's minimum length is the service's to enforce (one
+  message, the same for every caller); here only the shape and an upper bound.
+*/
+const TEST_MARK_BODY = z.object({
+  marked: z.boolean(),
+  reason: z.string().max(500).default(''),
+});
+const TEST_ACTION_BODY = z.object({
+  confirmTitle: z.string().max(300).default(''),
+  reason: z.string().max(500).default(''),
+});
+
 @ApiTags('admin')
 @ApiBearerAuth()
 @Roles(Role.ADMIN, Role.SUPER_ADMIN)
 @RequiresAdmin(AdminPermission.EVENT_REVIEW)
 @Controller('admin/events')
 export class AdminEventsController {
-  constructor(private readonly events: EventsService) {}
+  constructor(
+    private readonly events: EventsService,
+    private readonly history: EventHistoryService,
+    private readonly testTools: TestEventToolsService,
+  ) {}
 
   /*
     Search (title, organizer, city - in the DATABASE), status, market, organizer, city, a UTC
@@ -694,6 +785,67 @@ export class AdminEventsController {
   }
 
   /**
+   * The event's whole life, oldest first: its own audit rows and its dates', with who acted in
+   * what role. Answers for an archived or deleted event too (`event` is null once it is gone).
+   * Needs the audit log's capability on top of the class's EVENT_REVIEW.
+   */
+  @Get(':id/history')
+  @RequiresAdmin(AdminPermission.EVENT_REVIEW, AdminPermission.AUDIT_READ)
+  @ApiOperation({ summary: "An event's lifecycle history from the audit log (admin)." })
+  eventHistory(@Param('id') id: string) {
+    return this.history.history(id);
+  }
+
+  /*
+    ── TEST EVENTS (SUPER ADMIN ONLY) ─────────────────────────────────────────────────
+    Flag an event as a test, read what still points at it, archive it or delete it for good.
+    SUPER_ADMIN on top of the class's EVENT_REVIEW; the three writes also need a fresh second
+    factor (the console's step-up dialog opens by itself). See test-event-tools.service.ts.
+  */
+  @Get(':id/test-tools')
+  @Roles(Role.SUPER_ADMIN)
+  @ApiOperation({ summary: 'What still refers to an event, and whether it can be deleted.' })
+  testEventReport(@Param('id') id: string) {
+    return this.testTools.report(id);
+  }
+
+  @Post(':id/test-mark')
+  @Roles(Role.SUPER_ADMIN)
+  @RequiresRecentMfa()
+  @ApiOperation({ summary: 'Mark or unmark an event as a test event (super admin).' })
+  testEventMark(
+    @CurrentUser() admin: RequestUser,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(TEST_MARK_BODY)) body: z.infer<typeof TEST_MARK_BODY>,
+  ) {
+    return this.testTools.setTestMark(admin, id, body.marked, body.reason);
+  }
+
+  @Post(':id/test-archive')
+  @Roles(Role.SUPER_ADMIN)
+  @RequiresRecentMfa()
+  @ApiOperation({ summary: 'Archive a test event: hidden from operations, kept in finance.' })
+  testEventArchive(
+    @CurrentUser() admin: RequestUser,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(TEST_ACTION_BODY)) body: z.infer<typeof TEST_ACTION_BODY>,
+  ) {
+    return this.testTools.archive(admin, id, body);
+  }
+
+  @Post(':id/test-delete')
+  @Roles(Role.SUPER_ADMIN)
+  @RequiresRecentMfa()
+  @ApiOperation({ summary: 'Permanently delete a test event nothing refers to (super admin).' })
+  testEventDelete(
+    @CurrentUser() admin: RequestUser,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(TEST_ACTION_BODY)) body: z.infer<typeof TEST_ACTION_BODY>,
+  ) {
+    return this.testTools.permanentlyDelete(admin, id, body);
+  }
+
+  /**
    * The "Changes awaiting approval" panel: the version last approved, the one proposed, and
    * every change between them, with the revision the decision must name.
    */
@@ -731,5 +883,61 @@ export class AdminEventsController {
     body: { status: EventStatus; reason?: string },
   ) {
     return this.events.adminSetStatus(admin, id, body.status, body.reason);
+  }
+
+  /*
+    Cancel an event as the platform team: every date still to come is cancelled, every buyer gets
+    a 100% refund request and is told, and the admin records who bears the payment processing fee
+    the provider keeps - (b) the organizer's fault, (c) ETicketsGo's fault, (d) another reason with
+    the bearer chosen - with a mandatory reason. It decides money, so a fresh second factor.
+  */
+  @Post(':id/cancel')
+  @RequiresRecentMfa()
+  @ApiOperation({
+    summary: 'Cancel an event, refund its buyers, decide who bears the fee (admin).',
+  })
+  cancel(
+    @CurrentUser() admin: RequestUser,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(adminCancelEventSchema)) body: AdminCancelEventInput,
+  ) {
+    return this.events.adminCancelEvent(admin, id, body);
+  }
+
+  /*
+    What cancelling would do, read before the admin confirms: refunds, cash, and the processing
+    fees the provider keeps (actual where known, otherwise estimated). Changes nothing.
+  */
+  @Get(':id/cancel-preview')
+  @ApiOperation({ summary: 'What cancelling this event would refund and cost (admin).' })
+  cancelPreview(@Param('id') id: string) {
+    return this.events.adminCancelPreview(id);
+  }
+
+  /*
+    The dates of a CANCELLED event that were never cancelled themselves (the old admin route
+    cancelled none), past ones included, with their paid bookings and refunds: each waits for an
+    admin to say whether it took place. Read-only.
+  */
+  @Get(':id/remaining-dates')
+  @ApiOperation({ summary: 'Dates of a cancelled event still to be decided (admin).' })
+  remainingDates(@Param('id') id: string) {
+    return this.events.remainingDates(id);
+  }
+
+  /*
+    One remaining date decided: NOT_HELD cancels it and refunds every buyer 100% with the b/c/d
+    decision of who bears the fee; TOOK_PLACE keeps it. Decides money, so a fresh second factor.
+  */
+  @Post(':id/dates/:sessionId/resolve')
+  @RequiresRecentMfa()
+  @ApiOperation({ summary: 'Decide a remaining date of a cancelled event (admin).' })
+  resolveRemainingDate(
+    @CurrentUser() admin: RequestUser,
+    @Param('id') id: string,
+    @Param('sessionId') sessionId: string,
+    @Body(new ZodValidationPipe(resolveRemainingDateSchema)) body: ResolveRemainingDateInput,
+  ) {
+    return this.events.resolveRemainingDate(admin, id, sessionId, body);
   }
 }

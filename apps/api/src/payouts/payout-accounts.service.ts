@@ -1,4 +1,5 @@
 import { HttpStatus, Injectable, Optional } from '@nestjs/common';
+import { pauseRouteForBankChange } from '../payments/razorpay/route-bank-change';
 import { ConfigService } from '@nestjs/config';
 import { AdminPermission, NotificationType, Role } from '@eticketsgo/shared-types';
 import { Prisma } from '@prisma/client';
@@ -329,7 +330,7 @@ export class PayoutAccountsService {
         rejectedByUserId: null,
         rejectionReason: null,
         // New details: the old evidence, the organizer's confirmation and any dispute were about
-        // different details. Verification, confirmation and the 48 hours all start again.
+        // different details. Verification starts again.
         verificationMethod: null,
         verificationEvidence: null,
         ownerConfirmedAt: null,
@@ -348,6 +349,9 @@ export class PayoutAccountsService {
         : await tx.organizerPayoutAccount.create({
             data: { organizationId, currency, version: 1, ...data },
           });
+
+      // Razorpay still holds the old details: automatic Route payouts pause until re-sent.
+      await pauseRouteForBankChange(tx, organizationId, currency);
 
       // Details nobody got to decide on are superseded, not silently overwritten.
       await tx.organizerPayoutAccountVersion.updateMany({
@@ -461,7 +465,10 @@ export class PayoutAccountsService {
    * could not verify (the owner who is also staff) was shown a button that could only fail. It
    * is advice for the screen; the decision routes still check for themselves.
    */
-  async adminList(viewer?: Pick<RequestUser, 'id'>): Promise<
+  async adminList(
+    viewer?: Pick<RequestUser, 'id'>,
+    organizationId?: string,
+  ): Promise<
     (PayoutAccountView & {
       organization: { id: string; name: string };
       /** Who entered these details. Shown so a reviewer can see they are not that person. */
@@ -474,6 +481,7 @@ export class PayoutAccountsService {
   > {
     const [rows, memberships] = await Promise.all([
       this.prisma.organizerPayoutAccount.findMany({
+        where: organizationId ? { organizationId } : undefined,
         include: { organization: { select: { id: true, name: true } } },
         orderBy: [{ organizationId: 'asc' }, { currency: 'asc' }],
       }),
@@ -935,7 +943,7 @@ export class PayoutAccountsService {
     Any owner, signed in, may dispute the current details. It takes effect at once: every
     payout into the account is held (`payoutDestinationVerdict` -> DISPUTED) for every staff
     member, not only under sole-operator controls. It ends only when an owner saves the
-    details again, which starts verification, confirmation and the 48 hours from the start.
+    details again, which starts verification from the start.
   */
   async dispute(
     user: RequestUser,
@@ -989,6 +997,7 @@ export class PayoutAccountsService {
         HttpStatus.CONFLICT,
       );
     }
+    await pauseRouteForBankChange(this.prisma, row.organizationId, row.currency);
     const saved = await this.prisma.organizerPayoutAccount.findUniqueOrThrow({ where: { id } });
     await this.record(user.id, row.organizationId, id, 'PAYOUT_ACCOUNT_DISPUTED', 'SUCCESS', {
       currency: row.currency,

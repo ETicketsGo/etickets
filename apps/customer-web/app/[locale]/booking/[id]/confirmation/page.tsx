@@ -1,9 +1,10 @@
 'use client';
 
+import { isReservedEmail } from '@eticketsgo/shared-types';
 import { useQuery } from '@tanstack/react-query';
 import { ReferenceCode } from '@/components/reference-code';
 import { useParams, useSearchParams } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   CalendarPlus,
   Check,
@@ -25,7 +26,7 @@ import {
   type BrandStatus,
 } from '@eticketsgo/web-kit';
 import type { Locale } from '@eticketsgo/i18n';
-import { api, tokenStore } from '@/lib/api';
+import { ApiRequestError, api, tokenStore } from '@/lib/api';
 import { useFormat } from '@/lib/format';
 import { bookingAmounts } from '@/lib/booking-amounts';
 import { Link, getPathname } from '@/i18n/navigation';
@@ -46,12 +47,14 @@ import {
   GuestTickets,
 } from '@/components/guest-booking-view';
 import { GuestClaimCard } from '@/components/guest-self-service';
-import { guestTokenFor } from '@/lib/guest-session';
+import { forgetGuestChoices, guestChoicesFor, guestTokenFor } from '@/lib/guest-session';
 import { useMounted } from '@/lib/use-mounted';
 import { useLocale, useTranslations } from 'next-intl';
 import { siteUrl } from '@/lib/site-url';
 import { FollowButton } from '@/components/follow-button';
 import { LatePaymentNotice, confirmationPollMs } from '@/components/payment/late-payment-notice';
+import { ShowCancelledNotice } from '@/components/show-cancelled-notice';
+import { OnlineJoinPanel } from '@/components/online-join-panel';
 
 /**
  * When the buyer's payment app reported a payment (`?paid=1` from the payment page), so the page
@@ -181,7 +184,7 @@ function ConfirmHeadline({
       </span>
       <div className="min-w-0">
         {/* The mark beside it already says this went well; an emoji here was one more glyph to fail. */}
-        <h1 className="font-brand-display text-brand-d1 text-brand-ink">{title}</h1>
+        <h1 className="font-brand-display text-brand-d2 text-brand-ink">{title}</h1>
         <p className="mt-2 max-w-prose text-brand-body text-brand-ink-2">{body}</p>
       </div>
     </div>
@@ -308,6 +311,10 @@ function AccountConfirmation() {
     );
 
   const confirmed = booking.status === 'CONFIRMED';
+
+  // A phone-registered account with no email: nothing was emailed, the tickets are in My Tickets.
+
+  const noEmail = isReservedEmail(booking.buyerEmail);
   const pending = booking.status === AWAITING_PAYMENT;
   const closed = !confirmed && !pending;
   const closedCopy = CLOSED_COPY[booking.status as keyof typeof CLOSED_COPY] ?? CLOSED_FALLBACK;
@@ -399,12 +406,17 @@ function AccountConfirmation() {
         title={confirmed ? c('youreGoing') : closed ? c(closedCopy.title) : c('pending')}
         body={
           confirmed
-            ? c('sentTo', { count: booking.tickets.length, email: booking.buyerEmail })
+            ? noEmail
+              ? c('savedInTickets', { count: booking.tickets.length })
+              : c('sentTo', { count: booking.tickets.length, email: booking.buyerEmail })
             : closed
               ? c(closedCopy.body)
               : c('pendingBody')
         }
       />
+
+      {/* A show cancelled after the purchase: the booking is still CONFIRMED until the refund. */}
+      <ShowCancelledNotice cancellation={booking.showCancellation} />
 
       {closed && (
         <LatePaymentNotice
@@ -441,6 +453,8 @@ function AccountConfirmation() {
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_24rem] lg:gap-8">
         <div className="min-w-0 space-y-6">
+          {/* The join link of an online event; the API sends it only to a valid holder. */}
+          <OnlineJoinPanel access={booking.onlineAccess} />
           {confirmed && (
             <>
               {/*
@@ -500,7 +514,9 @@ function AccountConfirmation() {
                     ))}
                   </ul>
                   <p className="text-brand-meta text-brand-ink-3">
-                    {c('showAtDoor', { email: booking.buyerEmail })}
+                    {noEmail
+                      ? c('showAtDoorNoEmail')
+                      : c('showAtDoor', { email: booking.buyerEmail })}
                   </p>
                 </section>
               ) : ticketsQ.isLoading ? (
@@ -722,6 +738,40 @@ function AccountConfirmation() {
  * The booking payload, not the wallet. `api.wallet()` answers for an account and there is no
  * account here.
  */
+/**
+ * Send the optional email boxes ticked at guest checkout, once the booking is confirmed.
+ *
+ * The server takes them only for a confirmed booking and only from this browser's session, so
+ * this waits for CONFIRMED. Sent once: the stored copy is forgotten when the server answers,
+ * whether it recorded them or refused them for good. A network failure keeps them for the next
+ * visit. Tickets do not wait for it. Returns true when the organizer-news box was ticked but not
+ * saved (a booking with nothing paid, or an earlier stop for that organizer), so the page can
+ * say so instead of dropping the choice silently.
+ */
+function useSendGuestChoices(bookingId: string, anonSession: string, status?: string): boolean {
+  const sent = useRef(false);
+  const [newsNotSaved, setNewsNotSaved] = useState(false);
+  useEffect(() => {
+    if (sent.current || status !== 'CONFIRMED') return;
+    const choices = guestChoicesFor(bookingId);
+    if (!choices) return;
+    sent.current = true;
+    api
+      .guestCommunicationChoices(bookingId, anonSession, choices)
+      .then((result) => {
+        forgetGuestChoices(bookingId);
+        if (result?.notRecorded?.includes('ORGANIZER_UPDATES')) setNewsNotSaved(true);
+      })
+      .catch((e: unknown) => {
+        // A refusal (4xx) will not change on a retry; a network error might.
+        if (e instanceof ApiRequestError && (e.status ?? 0) >= 400 && (e.status ?? 0) < 500) {
+          forgetGuestChoices(bookingId);
+        }
+      });
+  }, [bookingId, anonSession, status]);
+  return newsNotSaved;
+}
+
 function GuestConfirmation({ id, anonSession }: { id: string; anonSession: string }) {
   const c = useTranslations('storefront.confirmation');
   const g = useTranslations('storefront.guest');
@@ -742,6 +792,8 @@ function GuestConfirmation({ id, anonSession }: { id: string; anonSession: strin
         paidAt,
       }),
   });
+
+  const newsNotSaved = useSendGuestChoices(id, anonSession, view?.status);
 
   if (isError)
     return (
@@ -819,8 +871,18 @@ function GuestConfirmation({ id, anonSession }: { id: string; anonSession: strin
       */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_24rem] lg:gap-8">
         <div className="min-w-0 space-y-6">
+          <OnlineJoinPanel access={view.onlineAccess} />
           {confirmed && (
             <>
+              {newsNotSaved && (
+                <p
+                  className="text-brand-ui text-brand-ink-2"
+                  role="status"
+                  data-testid="guest-news-not-saved"
+                >
+                  {g('newsNotSaved')}
+                </p>
+              )}
               <GuestTickets view={view} printHref={`/booking/${view.id}/tickets/print`} />
               {/*
                 The one thing a guest needs that an account holder does not: a way back to this

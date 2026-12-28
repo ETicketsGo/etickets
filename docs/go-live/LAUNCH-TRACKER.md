@@ -11,7 +11,7 @@ set-up organizer. Problems in one account's data (the founder test organizations
 DeepTrics Idaho, DeepTrics LLC, ETicketsGo Presents) are listed separately under
 **Account-specific data** and never make the platform NO-GO by themselves.
 
-Last updated: 2026-12-10 late (seating and venue improvements RELEASED to production: PR #760 merged as a9ccdde1; api, worker, organizer-web, customer-web at a9ccdde1, owner-authorized; 3 additive migrations (170); admin-web stays a638b66a; seating initiative CLOSED). Before that: 2026-12-10 (email modernization RELEASED to production: api, worker, admin-web at a638b66a, owner-authorized; customer-web and organizer-web stay 0dc5946c; production ops alerts go to alerts@eticketsgo.com plus the previous recipient until alerts@ delivery and access are confirmed; real-client rendering UNVERIFIED, risk accepted by the owner). Before that: 2026-12-09 late (email certification: #750-#755 merged to main a638b66a; QA api, worker, admin-web on a638b66a; 26-message set delivered by SES to email-test@eticketsgo.com; QA alerts go to qa-alerts@eticketsgo.com; #757 makes the set send all 26; EMAIL-7 real-client check NOT done, no mailbox access for the agent). Before that: 2026-12-09 (email: #747, #748, #749 MERGED to main (842324f8), not deployed; #751 fixes EMAIL-1/2/3, adds the notification catalog and the EMAIL-7 sample kit; EMAIL-4 payload PRs in review). Before that: 2026-12-08 (email audit: #747-#749 in review, EMAIL-1 to EMAIL-7 opened). Before that: 2026-12-08 (responsive design system #740-#745 live in production at 0dc5946c; UI-RESP-1 and RESP-DS-1 closed; backlog UI-RESP-2, DISC-1, QA-DATA-1, GOV-1, OPS-3). Before that: 2026-12-08 (event change review #734-#738 released and closed; follow-ups MOD-UI-1/2, MOD-LIM-1/2, OPS-VERIFY-1). Earlier: 2026-11-11 (founder-operated controls QA certified, #640). PROD: api, organizer-web, admin-web at b4d25638 (released 2026-11-11, migration 158
+Last updated: 2026-12-15 (product completeness matrix linked; open P0/P1 rows and the store release gate in the new section below). Before that: 2026-12-10 late (seating and venue improvements RELEASED to production: PR #760 merged as a9ccdde1; api, worker, organizer-web, customer-web at a9ccdde1, owner-authorized; 3 additive migrations (170); admin-web stays a638b66a; seating initiative CLOSED). Before that: 2026-12-10 (email modernization RELEASED to production: api, worker, admin-web at a638b66a, owner-authorized; customer-web and organizer-web stay 0dc5946c; production ops alerts go to alerts@eticketsgo.com plus the previous recipient until alerts@ delivery and access are confirmed; real-client rendering UNVERIFIED, risk accepted by the owner). Before that: 2026-12-09 late (email certification: #750-#755 merged to main a638b66a; QA api, worker, admin-web on a638b66a; 26-message set delivered by SES to email-test@eticketsgo.com; QA alerts go to qa-alerts@eticketsgo.com; #757 makes the set send all 26; EMAIL-7 real-client check NOT done, no mailbox access for the agent). Before that: 2026-12-09 (email: #747, #748, #749 MERGED to main (842324f8), not deployed; #751 fixes EMAIL-1/2/3, adds the notification catalog and the EMAIL-7 sample kit; EMAIL-4 payload PRs in review). Before that: 2026-12-08 (email audit: #747-#749 in review, EMAIL-1 to EMAIL-7 opened). Before that: 2026-12-08 (responsive design system #740-#745 live in production at 0dc5946c; UI-RESP-1 and RESP-DS-1 closed; backlog UI-RESP-2, DISC-1, QA-DATA-1, GOV-1, OPS-3). Before that: 2026-12-08 (event change review #734-#738 released and closed; follow-ups MOD-UI-1/2, MOD-LIM-1/2, OPS-VERIFY-1). Earlier: 2026-11-11 (founder-operated controls QA certified, #640). PROD: api, organizer-web, admin-web at b4d25638 (released 2026-11-11, migration 158
 unchanged); worker c6c84db4; customer-web a823a0f0. QA: api, organizer-web, admin-web at b4d25638.
 
 Type: **CODE** defect, **CONFIG**uration, **OWNER** decision, **HARDWARE** verification,
@@ -39,6 +39,42 @@ Type: **CODE** defect, **CONFIG**uration, **OWNER** decision, **HARDWARE** verif
 | Responsive design system (web: storefront, organizer, admin)                                             | **Live in production (2026-12-08)**                                                      | #740-#745, release commit 0dc5946c. PROD customer-web 0b38bb67, organizer-web 033bfd40, admin-web 207e241d (api and worker unchanged on 53af86a6). One type scale, em breakpoints, display fit floored at the reader's text size, print scale in points, tabular and right-aligned money, CI guardrails. PROD check: 108 public page loads (Chromium 320-1920px, WebKit 390/1024px, Firefox 200% text): 0 sideways scroll, 0 text under 12px, 0 squeezed, 0 JS errors; Inter + Bricolage load. Record: `docs/design/RESPONSIVE-FOUNDATION.md` sections 10-11                                                          | UI-RESP-2, DISC-1, QA-DATA-1, GOV-1 (backlog)                                                                                            |
 | Email design system and content (every outgoing email)                                                   | **Live in production 2026-12-10 (api, worker, admin-web at a638b66a)**                   | #747 layout, #748 content of all 44 notification types, #749 HTML ops and security alerts with staff named ("[ETicketsGo PRODUCTION] Staff Access Granted"). Record: `docs/design/EMAIL-DESIGN-SYSTEM.md` Follow-ups: #751 routing, catalog and sample sender; #750 and #752 EMAIL-4 payloads (in review).                                                                                                                                                                                                                                                                                                            | EMAIL-1, EMAIL-2, EMAIL-3, EMAIL-4, EMAIL-5, EMAIL-7                                                                                     |
 | Seating and venues (quick seating, seat availability per event, layouts phase 2, whole units, buyer map) | **Live in production 2026-12-10 (api, worker, organizer-web, customer-web at a9ccdde1)** | PR #760 merged a9ccdde1. Quick seating in the event wizard and on the space page; per-event open/close/hide by section, row, seat and restricted view (corners, backstage); landmarks, curved and staggered rows, tables, boxes, booths sold whole; a part-sold unit is off sale; pay at the venue allows exactly one whole unit up to 10 (cap 6 otherwise); buyer map fits and rotates. QA: 9 seating specs + pay-at-venue box spec pass; CI green on caa1b36e (merge tree identical). Record: `docs/architecture/SEATING-PHASE-2-PLAN.md`                                                                           | SEAT-1, QA-DISK-1                                                                                                                        |
+
+## Product completeness (matrix)
+
+Every feature a buyer, organizer or app store expects, with status, priority and evidence, is in
+[PRODUCT-COMPLETENESS-MATRIX.md](PRODUCT-COMPLETENESS-MATRIX.md) (audit of 2026-12-15 on main
+49253b87). Rows marked for a platform (iOS, US paid sales) block only that release.
+
+**Release gate: No app/store release while any P0/P1 row in the matrix is open unless the owner
+accepts it in writing.**
+
+Open P0 (2):
+
+| Row     | Item                                                                                | Type               |
+| ------- | ----------------------------------------------------------------------------------- | ------------------ |
+| I18N-05 | GST not charged on India sales while real sales happen                              | OWNER (accountant) |
+| OPS-05  | Railway usage limit removed every PROD deployment twice (~7 h each); no spend alert | OWNER (Railway)    |
+
+Open P1 (15):
+
+| Row     | Item                                                                     | Type                   |
+| ------- | ------------------------------------------------------------------------ | ---------------------- |
+| NOTI-05 | Android push built but not configured (Firebase, `PUSH_PROVIDER=log`)    | OWNER + in-flight PR   |
+| MOB-03  | No force update (minimum app version) in the app or API                  | CODE                   |
+| MOB-08  | App crash reporting has no DSN                                           | OWNER (Sentry)         |
+| OPS-01  | API and worker error reporting has no DSN (MON-1)                        | OWNER (Sentry)         |
+| OPS-02  | Web apps have no error reporting code (MON-1)                            | CODE                   |
+| OPS-04  | Uptime check runs on GitHub Actions only, irregularly, email alert only  | OWNER                  |
+| OPS-10  | Signed-in PROD acceptance walk not done (PROD-V1, GATE-4)                | OWNER (verify)         |
+| CHK-06  | Real scanners and phone cameras never tested (GATE-2)                    | HARDWARE               |
+| PAY-02  | No live USD card sale or refund in PROD (US paid sales only)             | OWNER (verify)         |
+| PAY-06  | Disputes never exercised; webhook subscription unconfirmed; no runbook   | OWNER + DOC            |
+| I18N-06 | US sales tax not decided (US paid sales only)                            | OWNER (accountant)     |
+| SEC-01  | Admin console reachable anonymously; access gate off (SEC-1)             | OWNER CONFIG           |
+| SEC-08  | No named grievance officer on the India site                             | OWNER then CODE (copy) |
+| MOB-12  | Google Play account, listing, data safety, review (ANDROID-PLAY-1/2/3/5) | OWNER                  |
+| MOB-11  | iOS app path undecided; native app never built (iOS release only)        | OWNER decision         |
 
 ## Open: platform
 

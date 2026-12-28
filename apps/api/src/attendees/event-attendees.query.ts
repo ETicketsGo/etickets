@@ -56,6 +56,8 @@ export interface AttendeeDbRow {
   paymentStatus: string | null;
   buyerName: string;
   buyerEmail: string;
+  /** The guest buyer's own mobile number (Booking.buyerPhone). Never an account's User.phone. */
+  buyerPhone: string | null;
   holderName: string | null;
   holderEmail: string | null;
   attendeePhone: string | null;
@@ -97,6 +99,7 @@ export function attendeeRowsSql(eventId: string): Prisma.Sql {
         p.status::text               AS "paymentStatus",
         b."buyerName"                AS "buyerName",
         b."buyerEmail"               AS "buyerEmail",
+        b."buyerPhone"               AS "buyerPhone",
         t."holderName"               AS "holderName",
         t."holderEmail"              AS "holderEmail",
         t."attendeePhone"            AS "attendeePhone",
@@ -124,7 +127,7 @@ export function attendeeRowsSql(eventId: string): Prisma.Sql {
         bi.id, NULL, NULL, NULL,
         b.id, b.reference, b."createdAt", b.status::text, b."paymentMethod"::text,
         (b."cashCollectedAt" IS NOT NULL), p.status::text,
-        b."buyerName", b."buyerEmail",
+        b."buyerName", b."buyerEmail", b."buyerPhone",
         NULL, NULL, NULL,
         bi."ticketTypeId", tt.name, bi.quantity,
         b."eventSessionId", s."startsAt",

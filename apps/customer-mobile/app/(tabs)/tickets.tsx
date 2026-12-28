@@ -5,6 +5,7 @@ import { OfflineBanner } from '@/components/states';
 import { useOnline } from '@/hooks/use-online';
 import { Text } from '@/ui';
 import { BookingList } from '@/features/bookings/booking-list';
+import { useT } from '@/i18n';
 
 /**
  * The wallet: everything the signed-in user has booked.
@@ -16,22 +17,20 @@ import { BookingList } from '@/features/bookings/booking-list';
  */
 export default function TicketsScreen() {
   const online = useOnline();
+  const t = useT();
 
   return (
     <Screen padded={false} edges={['top']}>
       {!online ? <OfflineBanner /> : null}
       <View className="gap-1 px-4 pb-4 pt-4">
         <Text variant="d1" accessibilityRole="header">
-          Your tickets
+          {t('mobile.tickets.title')}
         </Text>
         <Text variant="ui" tone="muted">
-          Saved on this phone, so they open without a signal.
+          {t('mobile.tickets.subtitle')}
         </Text>
       </View>
-      <AuthGate
-        title="Your tickets live here"
-        message="Sign in to see your bookings and show your ticket at the door."
-      >
+      <AuthGate title={t('mobile.gate.ticketsTitle')} message={t('mobile.gate.ticketsMessage')}>
         <BookingList />
       </AuthGate>
     </Screen>

@@ -99,7 +99,10 @@ export const MESSAGE_CLASS: Record<NotificationType, MessageClass> = {
   [NotificationType.ORGANIZATION_REGISTERED]: 'TRANSACTIONAL',
   [NotificationType.ORGANIZATION_APPROVED]: 'TRANSACTIONAL',
   [NotificationType.ORGANIZATION_REJECTED]: 'TRANSACTIONAL',
+  [NotificationType.ORGANIZATION_CHANGES_REQUESTED]: 'TRANSACTIONAL',
   [NotificationType.EVENT_SUBMITTED]: 'TRANSACTIONAL',
+  // A queue item for the platform team: an event they reviewed was cancelled, archived, paused or moved.
+  [NotificationType.EVENT_LIFECYCLE_CHANGED]: 'TRANSACTIONAL',
   [NotificationType.EVENT_APPROVED]: 'TRANSACTIONAL',
   // Their own listing is losing them sales. Not marketing, and not optional.
   [NotificationType.EVENT_NOT_SELLABLE]: 'TRANSACTIONAL',
@@ -107,6 +110,7 @@ export const MESSAGE_CLASS: Record<NotificationType, MessageClass> = {
   // The platform stopped (or restarted) their sales. About their own listing, never optional.
   [NotificationType.EVENT_PAUSED_BY_ADMIN]: 'TRANSACTIONAL',
   [NotificationType.EVENT_RESUMED_BY_ADMIN]: 'TRANSACTIONAL',
+  [NotificationType.EVENT_CANCELLED_BY_ADMIN]: 'TRANSACTIONAL',
   /*
     Their organization's plan payment failed. About a contract they entered into with the
     platform; the consequence of not reading it is losing the plan. Never optional.
@@ -133,6 +137,33 @@ export const MESSAGE_CLASS: Record<NotificationType, MessageClass> = {
   // A reply to a message the person just sent, and the staff copy of it. Neither sells anything.
   [NotificationType.SUPPORT_REQUEST_RECEIVED]: 'TRANSACTIONAL',
   [NotificationType.SUPPORT_REQUEST_ACKNOWLEDGED]: 'TRANSACTIONAL',
+
+  /*
+    "How was it?" after an event the person attended. A question about a ticket they bought,
+    with nothing to sell, so not a commercial message. It is still optional mail: the producer
+    (retention/feedback-request.service.ts) sends it only to people who have not said no to
+    feedback emails (FEEDBACK_REQUESTS) or unsubscribed from all ETicketsGo email, and every one
+    carries a link that stops them.
+  */
+  [NotificationType.FEEDBACK_REQUEST]: 'TRANSACTIONAL',
+
+  /*
+    A personal service message from an administrator to one person about their account, a
+    booking or their events (retention/admin-message.service.ts). Never bulk and never promotional,
+    so transactional: a marketing opt-out does not swallow it. A hard bounce or complaint on the
+    address (an ALL-scope suppression) still stops it, like every other email.
+  */
+  [NotificationType.ADMIN_MESSAGE]: 'TRANSACTIONAL',
+  // A report on the organizer's own sales, never promotion. Turned off per person in preferences.
+  [NotificationType.ORGANIZER_DAILY_SALES_SUMMARY]: 'TRANSACTIONAL',
+  /*
+    "New from {organizer}": promotion of an event, so MARKETING. It never goes through the
+    resolver's platform-marketing gate: the producer (marketing/follower-announcement.service.ts)
+    decides each recipient in SQL with the organizer's OWN consent rule (the one the email
+    FOLLOWERS audience uses), the per-type push opt-out and an active device, and writes push rows
+    directly. ETicketsGo's own offers switch is a different decision and is not read for it.
+  */
+  [NotificationType.ORGANIZER_ANNOUNCEMENT]: 'MARKETING',
 };
 
 export function messageClassOf(type: NotificationType): MessageClass {
@@ -222,16 +253,19 @@ export const MESSAGE_AUDIENCE: Record<NotificationType, MessageAudience> = {
   [NotificationType.TRANSFER_FAILED]: 'ORGANIZER',
   [NotificationType.ORGANIZATION_APPROVED]: 'ORGANIZER',
   [NotificationType.ORGANIZATION_REJECTED]: 'ORGANIZER',
+  [NotificationType.ORGANIZATION_CHANGES_REQUESTED]: 'ORGANIZER',
   [NotificationType.EVENT_APPROVED]: 'ORGANIZER',
   [NotificationType.EVENT_NOT_SELLABLE]: 'ORGANIZER',
   [NotificationType.EVENT_REJECTED]: 'ORGANIZER',
   [NotificationType.EVENT_PAUSED_BY_ADMIN]: 'ORGANIZER',
   [NotificationType.EVENT_RESUMED_BY_ADMIN]: 'ORGANIZER',
+  [NotificationType.EVENT_CANCELLED_BY_ADMIN]: 'ORGANIZER',
   [NotificationType.BILLING_PAYMENT_FAILED]: 'ORGANIZER',
 
   // ── The platform's own moderation queue ─────────────────────────────────────────
   [NotificationType.ORGANIZATION_REGISTERED]: 'ADMIN',
   [NotificationType.EVENT_SUBMITTED]: 'ADMIN',
+  [NotificationType.EVENT_LIFECYCLE_CHANGED]: 'ADMIN',
   [NotificationType.PAYOUT_ACCOUNT_AWAITING_VERIFICATION]: 'ADMIN',
   [NotificationType.FEE_SCHEDULE_AWAITING_APPROVAL]: 'ADMIN',
   [NotificationType.FEE_SCHEDULE_DECIDED]: 'ADMIN',
@@ -239,6 +273,12 @@ export const MESSAGE_AUDIENCE: Record<NotificationType, MessageAudience> = {
   [NotificationType.SUPPORT_REQUEST_RECEIVED]: 'ADMIN',
   // The acknowledgement goes back to whoever wrote, in whatever role they wrote.
   [NotificationType.SUPPORT_REQUEST_ACKNOWLEDGED]: 'CUSTOMER',
+  [NotificationType.FEEDBACK_REQUEST]: 'CUSTOMER',
+  // To the account holder themselves, whatever their role: the email is the only channel.
+  [NotificationType.ADMIN_MESSAGE]: 'CUSTOMER',
+  [NotificationType.ORGANIZER_DAILY_SALES_SUMMARY]: 'ORGANIZER',
+  // To a follower, about an event they may want to buy for.
+  [NotificationType.ORGANIZER_ANNOUNCEMENT]: 'CUSTOMER',
 };
 
 /**

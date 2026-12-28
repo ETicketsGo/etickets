@@ -68,6 +68,17 @@ function setup(
     booking: { count: jest.fn().mockResolvedValue(0) },
     eventSession: { count: jest.fn().mockResolvedValue(1) },
     ticketType: { count: jest.fn().mockResolvedValue(1) },
+    organizerPayoutAccount: {
+      findMany: jest.fn(async () => [
+        {
+          bankName: 'B',
+          accountLast4: '1',
+          verifiedAt: new Date(),
+          rejectedAt: null,
+          rejectionReason: null,
+        },
+      ]),
+    },
   };
   const service = new EventsService(
     prisma as never,

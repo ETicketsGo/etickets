@@ -143,6 +143,17 @@ function world(over: { status?: string; autoApprove?: boolean } = {}) {
     },
     eventSession: { count: jest.fn(async () => 1) },
     ticketType: { count: jest.fn(async () => 1) },
+    organizerPayoutAccount: {
+      findMany: jest.fn(async () => [
+        {
+          bankName: 'B',
+          accountLast4: '1',
+          verifiedAt: new Date(),
+          rejectedAt: null,
+          rejectionReason: null,
+        },
+      ]),
+    },
     booking: { count: jest.fn(async () => 0) },
     $queryRaw: jest.fn(async () => []),
   };

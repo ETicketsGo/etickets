@@ -321,6 +321,64 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
     status: 'live',
   },
 
+  [NotificationType.FEEDBACK_REQUEST]: {
+    audience: 'customer',
+    purpose: 'How was the event? Five rating links and a link to stop these emails.',
+    trigger: 'A few hours after the last show of an event the person attended.',
+    producer: 'retention/feedback-request.service.ts',
+    recipients:
+      'Account holders with a live booking who have not opted out or rated it; guests only if they ticked the box at checkout and did not withdraw.',
+    emailAddress: 'user.email, or booking.buyerEmail for a guest',
+    required: ['eventId', 'eventTitle', 'ratingUrls', 'unsubscribeUrl'],
+    importance: 'normal',
+    privacy: 'personal',
+    status: 'live',
+  },
+
+  [NotificationType.ORGANIZER_ANNOUNCEMENT]: {
+    audience: 'customer',
+    purpose:
+      'New from an organizer the person follows: a fixed push naming one event and its date.',
+    trigger:
+      'An owner or manager confirms "Tell your followers" for a published, selling event (once per event, at most 2 per 7 days, never 21:00-09:00 venue time).',
+    producer: 'marketing/follower-announcement.service.ts',
+    recipients:
+      "Followers with an app device who said yes to that organizer's news (newest choice wins, no unsubscribe or suppression) and did not turn this push off.",
+    emailAddress: null,
+    required: ['announcementId', 'eventId', 'eventSlug', 'eventTitle', 'organizerName'],
+    importance: 'low',
+    privacy: 'business',
+    status: 'live',
+  },
+
+  [NotificationType.ORGANIZER_DAILY_SALES_SUMMARY]: {
+    audience: 'organizer',
+    purpose: "Yesterday's sales for the organization: tickets sold, gross and refunds per event.",
+    trigger:
+      "Once a morning (the organization's time zone), only after a day with a sale or a refund.",
+    producer: 'reports/organizer-sales-summary.service.ts',
+    recipients:
+      "The organization's owners and managers, unless they turned it off in notification preferences.",
+    emailAddress: 'member user.email',
+    required: ['organizationId', 'day', 'lines'],
+    importance: 'low',
+    privacy: 'financial',
+    status: 'live',
+  },
+
+  [NotificationType.ADMIN_MESSAGE]: {
+    audience: 'customer',
+    purpose: 'A personal service message from the ETicketsGo team to one person.',
+    trigger: 'An administrator writes to one customer or organizer from the admin console.',
+    producer: 'retention/admin-message.service.ts',
+    recipients: 'The one account the administrator chose. Never a list.',
+    emailAddress: 'user.email',
+    required: ['messageId', 'subject', 'body'],
+    importance: 'normal',
+    privacy: 'personal',
+    status: 'live',
+  },
+
   // ── Organizers ─────────────────────────────────────────────────────────────────
   [NotificationType.TEAM_INVITATION]: {
     audience: 'organizer',
@@ -342,6 +400,18 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
     recipients: 'The organization owners.',
     emailAddress: 'owner user.email',
     required: ['organizationName'],
+    importance: 'high',
+    privacy: 'business',
+    status: 'live',
+  },
+  [NotificationType.ORGANIZATION_CHANGES_REQUESTED]: {
+    audience: 'organizer',
+    purpose: 'What to correct in your application before it can be approved.',
+    trigger: 'Admin asks for corrections on a submitted application.',
+    producer: 'organizations/organization-application.service.ts',
+    recipients: 'The organization owners.',
+    emailAddress: 'owner user.email',
+    required: ['organizationName', 'corrections'],
     importance: 'high',
     privacy: 'business',
     status: 'live',
@@ -418,6 +488,19 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
     privacy: 'business',
     status: 'live',
   },
+  [NotificationType.EVENT_CANCELLED_BY_ADMIN]: {
+    audience: 'organizer',
+    purpose:
+      'The platform cancelled your event or one of its dates: who pays the processing fee, and why.',
+    trigger: 'An admin cancels an event, or a date of an event it already cancelled.',
+    producer: 'events/events.service.ts',
+    recipients: 'The organization owners.',
+    emailAddress: 'owner user.email',
+    required: ['eventTitle', 'reason', 'costBearer'],
+    importance: 'critical',
+    privacy: 'business',
+    status: 'live',
+  },
   [NotificationType.BILLING_PAYMENT_FAILED]: {
     audience: 'organizer',
     purpose: 'Your plan payment failed; the deadline to fix it.',
@@ -482,9 +565,9 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
   // ── Staff (back office) ────────────────────────────────────────────────────────
   [NotificationType.ORGANIZATION_REGISTERED]: {
     audience: 'staff',
-    purpose: 'A new organizer is waiting for review.',
-    trigger: 'Organizer sign-up.',
-    producer: 'organizations/organizations.service.ts',
+    purpose: 'An organizer sent a complete application and is waiting for review.',
+    trigger: 'Organizer submits a complete application (never at sign-up).',
+    producer: 'organizations/organization-application.service.ts',
     recipients: 'Active admins (approval queue).',
     emailAddress: 'staff user.email',
     required: ['organizationName'],
@@ -501,6 +584,20 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
     emailAddress: 'staff user.email',
     required: ['eventTitle', 'organizationName'],
     importance: 'normal',
+    privacy: 'operational',
+    status: 'live',
+  },
+  [NotificationType.EVENT_LIFECYCLE_CHANGED]: {
+    audience: 'staff',
+    purpose:
+      'An organizer cancelled, archived (deleted), paused or rescheduled an event the platform team has seen, or cancelled one of its shows.',
+    trigger:
+      'Organizer cancels an event or a show, deletes a submitted event (archived), pauses sales, or moves a date. Never for a draft that was never submitted, and never for platform staff acting themselves.',
+    producer: 'notifications/producers/event-lifecycle-notices.service.ts',
+    recipients: 'Active admins, once per action (intent key per event, action and date).',
+    emailAddress: 'staff user.email',
+    required: ['action', 'eventTitle', 'organizationName', 'actorName', 'actorRole'],
+    importance: 'high',
     privacy: 'operational',
     status: 'live',
   },

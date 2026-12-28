@@ -1,4 +1,5 @@
 import { isActiveSuperAdmin, selfApprovalReason, type SelfApprovalRequest } from './self-approval';
+import { invalidateAdvertisedPrices } from '../pricing/advertised-price-cache';
 import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import type { FeeRule, FeeScheduleDraft, Prisma } from '@prisma/client';
@@ -582,6 +583,7 @@ export class FeeSchedulesService {
       committed.decisionId = decision.id;
       return { id, currency: current.currency, version, ...changes };
     });
+    invalidateAdvertisedPrices();
     for (const a of committed.audits) this.audit.afterCommit(a);
     await this.notifyDecision(
       first,
@@ -718,6 +720,7 @@ export class FeeSchedulesService {
       committed.decisionId = decision.id;
       return { id: row.id, currency, version, restoredVersion: targetVersion, ...applied };
     });
+    invalidateAdvertisedPrices();
     for (const a of committed.audits) this.audit.afterCommit(a);
     await this.notifyApprovers(
       {

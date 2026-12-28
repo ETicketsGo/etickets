@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import { env } from './env';
 
 /**
@@ -14,6 +15,9 @@ const LEGAL_PATHS = {
   terms: '/terms',
   privacy: '/privacy',
   refunds: '/refunds',
+  cancellation: '/cancellation',
+  cookies: '/cookies',
+  sms: '/sms',
   support: '/contact',
 } as const;
 
@@ -38,9 +42,16 @@ export function legalUrl(document: LegalDocument): string {
 /** Every legal link, for rendering a settings section. */
 export function legalLinks(): { key: LegalDocument; label: string; url: string }[] {
   return [
-    { key: 'terms', label: 'Terms of service', url: legalUrl('terms') },
-    { key: 'privacy', label: 'Privacy policy', url: legalUrl('privacy') },
-    { key: 'refunds', label: 'Refund & cancellation policy', url: legalUrl('refunds') },
+    { key: 'terms', label: t('mobileAccount.legal.terms'), url: legalUrl('terms') },
+    { key: 'privacy', label: t('mobileAccount.legal.privacy'), url: legalUrl('privacy') },
+    { key: 'refunds', label: t('mobileAccount.legal.refunds'), url: legalUrl('refunds') },
+    {
+      key: 'cancellation',
+      label: t('mobileAccount.legal.cancellation'),
+      url: legalUrl('cancellation'),
+    },
+    { key: 'cookies', label: t('mobileAccount.legal.cookies'), url: legalUrl('cookies') },
+    { key: 'sms', label: t('mobileAccount.legal.sms'), url: legalUrl('sms') },
   ];
 }
 

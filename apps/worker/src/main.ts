@@ -24,14 +24,21 @@ import {
   ShowCancellationFanoutService,
   CancellationRefundsService,
   ShowReminderService,
+  FeedbackRequestService,
+  OrganizerSalesSummaryService,
+  FollowerAnnouncementService,
   PrismaService,
   RazorpayWebhookProcessor,
   LateCaptureService,
+  ProcessingFeeRecorderService,
   StuckPaymentReconciliationService,
   CancelledCheckoutResolverService,
   SeatOverridesService,
   PayoutRunService,
   SettlementService,
+  AutomaticPayoutService,
+  PlatformEarningsSweepService,
+  ConnectedPayoutsService,
   ReversalReconciliationService,
   OrderAttemptReconciler,
   StripeWebhookProcessor,
@@ -154,6 +161,31 @@ const SELLABILITY_SWEEP_MS =
 const RAW_REMINDER_MS = Number(process.env.NOTIFICATION_REMINDER_INTERVAL_MS ?? 300_000);
 const REMINDER_SWEEP_MS =
   Number.isFinite(RAW_REMINDER_MS) && RAW_REMINDER_MS > 0 ? RAW_REMINDER_MS : 300_000;
+/*
+  "How was it?" emails. Fifteen minutes: the send window is hours wide (FEEDBACK_REQUEST_DELAY_HOURS
+  to FEEDBACK_REQUEST_MAX_AGE_HOURS after the last show), so nothing is late by a tick, and the
+  query only finds people with no request row yet. A no-op unless FEEDBACK_REQUESTS_ENABLED.
+*/
+const RAW_FEEDBACK_MS = Number(process.env.FEEDBACK_REQUEST_INTERVAL_MS ?? 15 * 60_000);
+const FEEDBACK_SWEEP_MS =
+  Number.isFinite(RAW_FEEDBACK_MS) && RAW_FEEDBACK_MS > 0 ? RAW_FEEDBACK_MS : 15 * 60_000;
+/*
+  Organizers' daily sales summary. Every half hour: each organization's morning is its own time
+  zone's, so the sweep asks who is past 08:00 locally. Once per person and day is decided in the
+  database (notification dedupe key), so the frequency costs nothing. A no-op unless
+  ORGANIZER_DAILY_SALES_SUMMARY_ENABLED=true.
+*/
+const RAW_SALES_SUMMARY_MS = Number(process.env.SALES_SUMMARY_INTERVAL_MS ?? 30 * 60_000);
+const SALES_SUMMARY_SWEEP_MS =
+  Number.isFinite(RAW_SALES_SUMMARY_MS) && RAW_SALES_SUMMARY_MS > 0
+    ? RAW_SALES_SUMMARY_MS
+    : 30 * 60_000;
+/*
+  "Tell your followers" pushes whose send time has come (now, or 09:00 at the venue after quiet
+  hours). Every minute; a no-op query unless FOLLOWER_PUSH_ANNOUNCEMENTS_ENABLED=true and an
+  organizer confirmed one. It only writes push rows - delivery is the notification sweep's.
+*/
+const FOLLOWER_PUSH_SWEEP_MS = 60_000;
 const RAW_METRICS_MS = Number(process.env.QUEUE_METRICS_INTERVAL_MS ?? 15_000);
 const QUEUE_METRICS_MS =
   Number.isFinite(RAW_METRICS_MS) && RAW_METRICS_MS > 0 ? RAW_METRICS_MS : 15_000;
@@ -255,6 +287,9 @@ async function main(): Promise<void> {
   const cancellationFanout = app.get(ShowCancellationFanoutService);
   const cancellationRefunds = app.get(CancellationRefundsService);
   const reminders = app.get(ShowReminderService);
+  const feedbackRequests = app.get(FeedbackRequestService);
+  const salesSummaries = app.get(OrganizerSalesSummaryService);
+  const followerPushes = app.get(FollowerAnnouncementService);
   const sellability = app.get(EventSellabilitySweepService);
   const finance = app.get(FinanceReconciliationService);
   const stuckPayments = app.get(StuckPaymentReconciliationService);
@@ -265,10 +300,14 @@ async function main(): Promise<void> {
   const stripeWebhooks = app.get(StripeWebhookProcessor);
   const razorpayWebhooks = app.get(RazorpayWebhookProcessor);
   const lateCaptures = app.get(LateCaptureService);
+  const feeRecorder = app.get(ProcessingFeeRecorderService);
   const settlements = app.get(SettlementService);
   const reversalReconcile = app.get(ReversalReconciliationService);
   const orderAttempts = app.get(OrderAttemptReconciler);
   const payoutRuns = app.get(PayoutRunService);
+  const automaticPayouts = app.get(AutomaticPayoutService);
+  const earningsSweep = app.get(PlatformEarningsSweepService);
+  const connectedPayouts = app.get(ConnectedPayoutsService);
   const billingSweep = app.get(BillingSweepService);
   const billingPriceCheck = app.get(BillingPriceReconcileService);
   const backupAlerts = app.get(BackupAlertService);
@@ -294,6 +333,22 @@ async function main(): Promise<void> {
   const RAW_PAYOUT_RUN_MS = Number(process.env.PAYOUT_RUN_EVERY_MS ?? '');
   const PAYOUT_RUN_EVERY_MS =
     Number.isFinite(RAW_PAYOUT_RUN_MS) && RAW_PAYOUT_RUN_MS > 0 ? RAW_PAYOUT_RUN_MS : 60 * 60_000;
+
+  /** How often the automatic payout job looks for settlements to pay, confirm or recover. */
+  const RAW_AUTO_PAYOUT_MS = Number(process.env.AUTOMATIC_PAYOUT_EVERY_MS ?? '');
+  const AUTOMATIC_PAYOUT_EVERY_MS =
+    Number.isFinite(RAW_AUTO_PAYOUT_MS) && RAW_AUTO_PAYOUT_MS > 0
+      ? RAW_AUTO_PAYOUT_MS
+      : 15 * 60_000;
+
+  /*
+    How often the platform earnings sweep checks. It pays out at most once per currency per UTC day
+    (the day's row is unique), so an hourly tick only means the day's payout happens early in the day
+    and a run that failed to reach Stripe is looked at again within the hour.
+  */
+  const RAW_SWEEP_MS = Number(process.env.PLATFORM_EARNINGS_SWEEP_EVERY_MS ?? '');
+  const PLATFORM_EARNINGS_SWEEP_EVERY_MS =
+    Number.isFinite(RAW_SWEEP_MS) && RAW_SWEEP_MS > 0 ? RAW_SWEEP_MS : 60 * 60_000;
 
   const TOKEN_PRUNE_EVERY_MS =
     Number.isFinite(RAW_TOKEN_PRUNE_MS) && RAW_TOKEN_PRUNE_MS > 0 ? RAW_TOKEN_PRUNE_MS : DAY_MS;
@@ -503,6 +558,48 @@ async function main(): Promise<void> {
     },
   );
 
+  // "How was it?" emails. Registered always, a no-op unless FEEDBACK_REQUESTS_ENABLED=true.
+  await queue.add(
+    'feedback-requests',
+    {},
+    {
+      repeat: { every: FEEDBACK_SWEEP_MS },
+      jobId: 'feedback-requests',
+      removeOnComplete: 50,
+      removeOnFail: 50,
+      attempts: 3,
+      backoff: { type: 'exponential', delay: 5_000 },
+    },
+  );
+
+  // Organizer daily sales summary. Registered always, a no-op unless the flag is "true".
+  await queue.add(
+    'organizer-sales-summary',
+    {},
+    {
+      repeat: { every: SALES_SUMMARY_SWEEP_MS },
+      jobId: 'organizer-sales-summary',
+      removeOnComplete: 50,
+      removeOnFail: 50,
+      attempts: 3,
+      backoff: { type: 'exponential', delay: 5_000 },
+    },
+  );
+
+  // Follower push announcements. Registered always; nothing is due unless one was confirmed.
+  await queue.add(
+    'follower-push-announcements',
+    {},
+    {
+      repeat: { every: FOLLOWER_PUSH_SWEEP_MS },
+      jobId: 'follower-push-announcements',
+      removeOnComplete: 50,
+      removeOnFail: 50,
+      attempts: 3,
+      backoff: { type: 'exponential', delay: 5_000 },
+    },
+  );
+
   // Show reminders. OFF unless NOTIFICATION_REMINDERS_ENABLED -- turning it on starts
   // messaging every ticket holder about every future show, which is a product launch.
   await queue.add(
@@ -662,6 +759,44 @@ async function main(): Promise<void> {
     },
   );
 
+  /*
+    ── AUTOMATIC ORGANIZER PAYOUTS ────────────────────────────────────────────────────
+    Every 15 minutes: pay AUTOMATIC settlements whose event finished and whose holding period
+    passed, confirm transfers the provider has not confirmed, and recover ones whose answer was
+    lost. Does nothing unless PAYOUT_EXECUTION_ENABLED and AUTOMATIC_PAYOUTS_ENABLED are on.
+    attempts: 1 - the job's own retries are per settlement, with backoff, inside the service.
+  */
+  await queue.add(
+    'automatic-payouts',
+    {},
+    {
+      repeat: { every: AUTOMATIC_PAYOUT_EVERY_MS },
+      jobId: 'automatic-payouts',
+      removeOnComplete: 20,
+      removeOnFail: 20,
+      attempts: 1,
+    },
+  );
+
+  /*
+    ── PLATFORM EARNINGS SWEEP + ORGANIZER BANK PAYOUTS (Stripe) ───────────────────────
+    Hourly. The sweep pays ETicketsGo's OWN Stripe funds to the company bank, at most once per
+    currency per UTC day, never organizer money; it does nothing unless
+    PLATFORM_EARNINGS_SWEEP_ENABLED is true and refuses unless the Stripe platform payout schedule
+    is manual. The same tick reads organizer bank payouts a missed Connect webhook did not report.
+  */
+  await queue.add(
+    'platform-earnings-sweep',
+    {},
+    {
+      repeat: { every: PLATFORM_EARNINGS_SWEEP_EVERY_MS },
+      jobId: 'platform-earnings-sweep',
+      removeOnComplete: 20,
+      removeOnFail: 20,
+      attempts: 1,
+    },
+  );
+
   // Daily retention sweep — prune dead (expired/old-revoked) refresh tokens so the
   // PII-bearing table stays bounded. Idempotent: deleting already-gone rows is a no-op.
   await queue.add(
@@ -775,6 +910,23 @@ async function main(): Promise<void> {
         }
         return { checked: report.checked, mismatches: report.mismatches.length };
       }
+      if (job.name === 'automatic-payouts') {
+        const run = await automaticPayouts.run();
+        if (run.enabled && (run.considered > 0 || run.confirmed > 0 || run.recovered > 0)) {
+          log('info', 'automatic payouts', { ...run });
+        }
+        return run;
+      }
+      if (job.name === 'platform-earnings-sweep') {
+        const sweep = await earningsSweep.run();
+        if (sweep.enabled) log('info', 'platform earnings sweep', { ...sweep });
+        // Bank step of organizer transfers: only where automatic payouts run.
+        const bank = settlements.automaticPayoutsEnabled
+          ? await connectedPayouts.reconcile()
+          : { accounts: 0, payouts: 0 };
+        if (bank.payouts > 0) log('info', 'organizer bank payouts read', bank);
+        return { sweep, bank };
+      }
       if (job.name === 'payout-runs') {
         const run = await payoutRuns.runDue();
         if (run.raised > 0 || run.considered > 0) {
@@ -886,6 +1038,28 @@ async function main(): Promise<void> {
         if (summary.notified > 0) log('info', 'show cancellation fanout', { ...summary });
         return summary;
       }
+      if (job.name === 'feedback-requests') {
+        // Once per person and event, decided in the database (see FeedbackRequestService).
+        const summary = await feedbackRequests.runDue(new Date());
+        if (summary.sent > 0 || summary.failed > 0) {
+          log('info', 'feedback requests', { ...summary });
+        }
+        return summary;
+      }
+      if (job.name === 'organizer-sales-summary') {
+        const summary = await salesSummaries.runDue(new Date());
+        if (summary.sent > 0 || summary.failed > 0) {
+          log('info', 'organizer sales summaries', { ...summary });
+        }
+        return summary;
+      }
+      if (job.name === 'follower-push-announcements') {
+        const summary = await followerPushes.dispatchDue(new Date());
+        if (Object.values(summary).some((n) => n > 0)) {
+          log('info', 'follower push announcements', { ...summary });
+        }
+        return summary;
+      }
       if (job.name === 'notification-reminders') {
         /*
           The tolerance must be at least as wide as the interval between ticks, or a show
@@ -965,7 +1139,22 @@ async function main(): Promise<void> {
             error: (err as Error).message,
           });
         }
-        return { processed, lateCaptured };
+        /*
+          The provider's actual processing fee on payments that succeeded, read after the
+          confirming transaction committed (never part of it). Bounded per tick, spaced retries,
+          never throws; isolated anyway so it can never undo the work above.
+        */
+        let feesRecorded = 0;
+        try {
+          const fees = await feeRecorder.recordDue();
+          feesRecorded = fees.recorded;
+          if (fees.asked > 0) log('info', 'processing fee sweep', { ...fees });
+        } catch (err) {
+          log('warn', 'processing fee sweep failed (retried next tick)', {
+            error: (err as Error).message,
+          });
+        }
+        return { processed, lateCaptured, feesRecorded };
       }
       if (job.name !== 'expire-holds') return;
       /*

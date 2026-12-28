@@ -1,3 +1,4 @@
+import { isReservedEmail } from '@eticketsgo/shared-types';
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { BookingStatus, Role, SessionStatus, TicketStatus } from '@eticketsgo/shared-types';
@@ -51,7 +52,7 @@ export interface CashReturnRow {
   bookingId: string;
   reference: string | null;
   buyerName: string;
-  buyerEmail: string;
+  buyerEmail: string | null;
   amountMinor: number;
   currency: string;
   eventId: string;
@@ -378,7 +379,7 @@ export class CashReturnsService {
       bookingId: b.id,
       reference: b.reference,
       buyerName: b.buyerName,
-      buyerEmail: b.buyerEmail,
+      buyerEmail: isReservedEmail(b.buyerEmail) ? null : b.buyerEmail,
       amountMinor: b.totalMinor,
       currency: b.currency,
       eventId: b.eventId,

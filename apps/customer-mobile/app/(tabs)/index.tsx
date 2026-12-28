@@ -6,6 +6,7 @@ import { useOnline } from '@/hooks/use-online';
 import { DiscoverySections } from '@/features/discovery/discovery-sections';
 import { useDiscovery } from '@/features/discovery/api';
 import { useCityPreference } from '@/features/location/api';
+import { ElsewhereAction } from '@/features/location/elsewhere';
 import { CitySuggestionBar } from '@/features/location/city-picker';
 
 /**
@@ -34,7 +35,11 @@ export default function HomeScreen() {
           <RefreshControl refreshing={isRefetching} onRefresh={() => void refetch()} />
         }
       >
-        <DiscoverySections scope={scope} ready={location.ready} />
+        <DiscoverySections
+          scope={scope}
+          ready={location.ready}
+          emptyAction={<ElsewhereAction preference={location} />}
+        />
       </ScrollView>
     </Screen>
   );

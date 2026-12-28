@@ -2,6 +2,8 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams } from 'next/navigation';
+import { OfflineCheckinOff } from '@/components/offline-checkin-off';
+import { isOfflineCheckinOff } from '@/lib/offline-checkin-availability';
 import { useState } from 'react';
 import { CheckCircle2, AlertTriangle, XCircle, Info, RefreshCw } from 'lucide-react';
 import {
@@ -174,6 +176,8 @@ export default function ReconciliationConsole() {
   const resolutionOptions = resolving
     ? allowedReconcileResolutions(resolving.outcome, resolving.reviewState)
     : [];
+
+  if (isOfflineCheckinOff(list.error)) return <OfflineCheckinOff eventId={id} />;
 
   return (
     <div className="space-y-4">

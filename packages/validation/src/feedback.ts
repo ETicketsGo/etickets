@@ -7,9 +7,20 @@ import { FeedbackKind } from '@eticketsgo/shared-types';
  * a CONTACT submission requires an email when the sender is anonymous (the
  * controller supplies the authenticated user's email, so signed-in users omit it).
  */
+/*
+  The kinds a person may submit through the support form. ACCOUNT_DELETION and EVENT_CHANGE are
+  written only by the server (account deletion, an organizer's event dialog), never posted here.
+*/
+const SERVER_ONLY_KINDS: readonly FeedbackKind[] = [
+  FeedbackKind.ACCOUNT_DELETION,
+  FeedbackKind.EVENT_CHANGE,
+];
+
 export const submitFeedbackSchema = z
   .object({
-    kind: z.nativeEnum(FeedbackKind),
+    kind: z
+      .nativeEnum(FeedbackKind)
+      .refine((kind) => !SERVER_ONLY_KINDS.includes(kind), 'This kind cannot be submitted.'),
     // 254 is the longest address SMTP can carry; this one becomes the Reply-To of a mail.
     email: z.string().trim().toLowerCase().max(254).email().optional(),
     /*

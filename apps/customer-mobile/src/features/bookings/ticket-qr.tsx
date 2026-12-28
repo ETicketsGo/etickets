@@ -3,7 +3,10 @@ import { AppState, Platform, View } from 'react-native';
 import { Image } from 'expo-image';
 import * as Brightness from 'expo-brightness';
 import { Text } from '@/ui';
+import { useT } from '@/i18n';
 import type { CachedTicket } from '@/services/ticket-cache';
+import { gaveAway } from './transfer';
+import { cancelledShow } from './schema';
 
 /**
  * The scannable code.
@@ -19,16 +22,36 @@ import type { CachedTicket } from '@/services/ticket-cache';
  * would put a valid ticket credential on screen in a form anyone nearby can photograph.
  */
 export function TicketQr({ ticket }: { ticket: CachedTicket }) {
+  const t = useT();
   useMaxBrightnessWhileVisible();
 
   const usable = ticket.qrDataUrl?.startsWith('data:image');
+  const cancelled = cancelledShow(ticket);
 
-  // The server withheld the credential: this viewer can see the ticket but not use it.
-  if (ticket.presentable === false) {
+  // A cancelled show: never a code, even one cached on this phone before the cancellation.
+  if (cancelled) {
+    return (
+      <View
+        testID="ticket-qr-cancelled"
+        className="h-56 w-56 items-center justify-center rounded-control bg-stage-surface px-4"
+      >
+        <Text variant="uiStrong" tone="onStage" className="text-center">
+          {cancelled.title}
+        </Text>
+        <Text variant="ui" tone="onStage2" className="mt-1 text-center">
+          {cancelled.noEntry}
+        </Text>
+      </View>
+    );
+  }
+
+  // The server withheld the credential: this viewer can see the ticket but not use it. And a
+  // ticket the wallet says this viewer gave away never draws a code (see mayShowCode).
+  if (ticket.presentable === false || gaveAway(ticket)) {
     return (
       <View className="h-56 w-56 items-center justify-center rounded-control bg-stage-surface px-4">
         <Text variant="ui" tone="onStage2" className="text-center">
-          This ticket has been transferred. Only its current holder can show it at the door.
+          {t('mobileBooking.pass.transferred')}
         </Text>
       </View>
     );
@@ -38,7 +61,7 @@ export function TicketQr({ ticket }: { ticket: CachedTicket }) {
     return (
       <View className="h-56 w-56 items-center justify-center rounded-control bg-stage-surface px-4">
         <Text variant="ui" tone="onStage2" className="text-center">
-          This ticket's code is not available. Show your booking reference at the door.
+          {t('mobileBooking.qr.unavailable')}
         </Text>
       </View>
     );
@@ -51,9 +74,11 @@ export function TicketQr({ ticket }: { ticket: CachedTicket }) {
       className="rounded-control bg-white p-3"
       accessible
       accessibilityRole="image"
-      accessibilityLabel={`Entry code for ${ticket.ticketType}${
-        ticket.seatLabel ? `, seat ${ticket.seatLabel}` : ''
-      }. Show this at the door.`}
+      accessibilityLabel={
+        ticket.seatLabel
+          ? t('mobileBooking.qr.labelSeat', { type: ticket.ticketType, seat: ticket.seatLabel })
+          : t('mobileBooking.qr.label', { type: ticket.ticketType })
+      }
     >
       <Image
         // Never null here: `usable` returned the fallback above for a missing image.

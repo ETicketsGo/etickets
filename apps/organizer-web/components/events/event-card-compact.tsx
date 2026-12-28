@@ -7,6 +7,7 @@ import { EventStatePill } from './event-state-badges';
 import { EventActions } from './event-actions';
 import { SaleStatePill, SoldMeter, cardImage } from './event-card';
 import { imageCategoryOf, scheduleSummary, type EventListRow } from './event-list-model';
+import { RatingBadge, type EventRating } from './rating-badge';
 
 /**
  * One event as a phone's compact row: a square thumbnail beside the title, when and where,
@@ -26,11 +27,14 @@ export function EventCardCompact({
   onDuplicate,
   onDelete,
   priority = false,
+  rating,
 }: {
   event: EventListRow;
   /** The server's unified sale state for this event; null while it is being asked. */
   selling: SellingState | null;
   saleUnavailable?: boolean;
+  /** Average rating and count, when the ratings view is on and someone has rated it. */
+  rating?: EventRating | null;
   duplicating: boolean;
   onDuplicate: () => void;
   onDelete: () => void;
@@ -99,6 +103,7 @@ export function EventCardCompact({
           <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-1">
             <EventStatePill event={event} />
             <SaleStatePill selling={selling} unavailable={saleUnavailable} />
+            <RatingBadge rating={rating} />
           </div>
         </div>
       </div>

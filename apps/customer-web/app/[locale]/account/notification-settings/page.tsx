@@ -52,6 +52,7 @@ const KNOWN_TYPES = new Set([
   'BOOKING_CANCELLED',
   'REFUND_COMPLETED',
   'EVENT_REMINDER',
+  'ORGANIZER_ANNOUNCEMENT',
 ]);
 
 /** Channels with a name in the catalogue; anything else is shown as the API spells it. */
@@ -114,6 +115,20 @@ export default function NotificationSettingsPage() {
     onSuccess: (data) => {
       qc.setQueryData(['communication-consent'], data);
       qc.invalidateQueries({ queryKey: ['following'] });
+      toast.push(t('saved'), 'success');
+    },
+    onError: () => toast.push(t('saveError'), 'error'),
+  });
+
+  /*
+    "How was it?" emails after events: an opt-out, so no decision reads as on. Shown only
+    while the API says the emails are switched on, so the switch always does something.
+  */
+  const feedbackRequests = organizerConsent.data?.feedbackRequests;
+  const setFeedbackRequests = useMutation({
+    mutationFn: (granted: boolean) => api.setFeedbackRequests(granted),
+    onSuccess: (data) => {
+      qc.setQueryData(['communication-consent'], data);
       toast.push(t('saved'), 'success');
     },
     onError: () => toast.push(t('saveError'), 'error'),
@@ -364,6 +379,26 @@ export default function NotificationSettingsPage() {
           ))}
         </div>
       </section>
+
+      {feedbackRequests?.offered && (
+        <section className={`${ACCOUNT_PANEL} p-5 sm:p-6`} data-testid="feedback-requests">
+          <h2 className={PANEL_TITLE}>{t('feedbackHeading')}</h2>
+          <p className="mt-1 text-brand-ui text-brand-ink-2">{t('feedbackLead')}</p>
+          <label className="mt-4 flex min-h-11 items-center justify-between gap-4 text-brand-ui text-brand-ink">
+            <span>{t('feedbackToggle')}</span>
+            <BrandToggle
+              checked={feedbackRequests.granted}
+              disabled={setFeedbackRequests.isPending}
+              aria-label={t('feedbackToggle')}
+              onChange={(granted) =>
+                once('consent:feedback-requests', () =>
+                  setFeedbackRequests.mutateAsync(granted).catch(() => undefined),
+                )
+              }
+            />
+          </label>
+        </section>
+      )}
 
       <section className={`${ACCOUNT_PANEL} p-5 sm:p-6`} data-testid="organizer-email">
         <h2 className={PANEL_TITLE}>{t('organizersHeading')}</h2>

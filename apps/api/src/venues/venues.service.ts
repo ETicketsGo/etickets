@@ -416,7 +416,12 @@ export class VenuesService {
     const [sessions, upcomingSessions, standing] = await Promise.all([
       this.prisma.eventSession.count({ where: inSpace }),
       this.prisma.eventSession.count({
-        where: { ...inSpace, startsAt: { gt: now }, status: { not: 'CANCELLED' } },
+        where: {
+          ...inSpace,
+          startsAt: { gt: now },
+          status: { not: 'CANCELLED' },
+          event: { status: { not: 'ARCHIVED' } },
+        },
       }),
       /*
         Every session still to come in this space when it is a standing floor, with what it has
@@ -424,7 +429,12 @@ export class VenuesService {
         changed: lowering it is the organizer's decision, on the event's Tickets page.
       */
       this.prisma.eventSession.findMany({
-        where: { standingSpaceId: spaceId, startsAt: { gt: now }, status: { not: 'CANCELLED' } },
+        where: {
+          standingSpaceId: spaceId,
+          startsAt: { gt: now },
+          status: { not: 'CANCELLED' },
+          event: { status: { not: 'ARCHIVED' } },
+        },
         orderBy: { startsAt: 'asc' },
         take: 50,
         select: {

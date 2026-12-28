@@ -115,7 +115,8 @@ export function adminCalendarWhere(q: AdminCalendarQuery): Record<string, unknow
   const inCountry = countryWhere('events', q.country);
   if (inCountry) and.push({ event: inCountry });
   if (q.organizationId) and.push({ event: { organizationId: q.organizationId } });
-  if (q.status) and.push({ event: { status: q.status } });
+  // An archived event is retired: shown only when the operator picks the Archived status.
+  and.push({ event: { status: q.status ?? { not: EventStatus.ARCHIVED } } });
   return { AND: and };
 }
 

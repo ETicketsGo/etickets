@@ -2,7 +2,10 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { ShowsService } from './shows.service';
 import { EventSeatAvailabilityService } from './event-seat-availability.service';
-import { availableSeatsByTicketType } from '../inventory/seated-availability';
+import {
+  availableSeatsByTicketType,
+  seatedStockByTicketType,
+} from '../inventory/seated-availability';
 import { SeatBasedInventoryStrategy } from '../inventory/seat-based.strategy';
 import { Prisma } from '@prisma/client';
 import { assertWholeRows, singleWholeUnitSize } from '../inventory/whole-rows';
@@ -229,6 +232,39 @@ describe('integration-real-postgres: event seat availability', () => {
   maybe('available counts the seats a buyer can take, not the counters', async () => {
     /* Lower: 8 seats, 1 restricted (closed). Corner: 3 seats, 1 house. */
     expect(await freeSeats()).toEqual({ Lower: 7, Corner: 2, Behind: 4 });
+  });
+
+  /*
+    The stock behind the "Filling fast" badge. Capacity is what could be sold at all: a closed
+    restricted-view seat and a house seat are out of it. A HELD seat is still capacity but is not
+    a sale; only a SOLD seat counts as sold, so an abandoned cart cannot push a show to "filling fast".
+  */
+  maybe('seated stock: closed and house seats are not capacity; held is not sold', async () => {
+    const stock = async () => {
+      const types = await db!.ticketType.findMany({
+        where: { eventSessionId: sessionId },
+        select: { id: true, name: true },
+      });
+      const map = await seatedStockByTicketType(
+        db as never,
+        types.map((t: { id: string }) => t.id),
+      );
+      return Object.fromEntries(
+        types.map((t: { id: string; name: string }) => [t.name, map.get(t.id)]),
+      );
+    };
+    /* Lower: 8 seats, 1 restricted-view (closed). Corner: 3, 1 house. Behind: 4. */
+    expect(await stock()).toEqual({
+      Lower: { capacity: 7, sold: 0 },
+      Corner: { capacity: 2, sold: 0 },
+      Behind: { capacity: 4, sold: 0 },
+    });
+    const seat = (await showSeat('North', 'B', '2'))!;
+    await db!.showSeat.update({ where: { id: seat.id }, data: { status: 'HELD' } });
+    expect((await stock()).Lower).toEqual({ capacity: 7, sold: 0 });
+    await db!.showSeat.update({ where: { id: seat.id }, data: { status: 'SOLD' } });
+    expect((await stock()).Lower).toEqual({ capacity: 7, sold: 1 });
+    await db!.showSeat.update({ where: { id: seat.id }, data: { status: 'AVAILABLE' } });
   });
 
   maybe(

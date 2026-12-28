@@ -1,4 +1,5 @@
 import { isActiveSuperAdmin, selfApprovalReason, type SelfApprovalRequest } from './self-approval';
+import { invalidateAdvertisedPrices } from '../pricing/advertised-price-cache';
 import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import { Prisma, type PlatformFeePolicy } from '@prisma/client';
 import { AdminPermission, FeeMode, NotificationType } from '@eticketsgo/shared-types';
@@ -351,12 +352,23 @@ export class PlatformFeePoliciesService {
     };
     const subtotalMinor = Math.max(0, Math.round(input.subtotalMinor));
     const ticketCount = input.ticketCount ?? 1;
-    const schedule = calculateFees({ subtotalMinor, feeMode, tiers, currency, ticketCount });
+    // The market's live processing fee rate, as checkout charges it (a policy never changes it).
+    const rate = await this.pricing.processingRate(currency);
+    const processing = { processingRate: rate };
+    const schedule = calculateFees({
+      subtotalMinor,
+      feeMode,
+      tiers,
+      currency,
+      ticketCount,
+      ...processing,
+    });
     const outcome = calculateFeesWithPolicy({
       subtotalMinor,
       feeMode,
       currency,
       ticketCount,
+      ...processing,
       baseTiers: tiers,
       policy: { ...draft, applied: appliedFeePolicy(draft) },
     });
@@ -484,11 +496,13 @@ export class PlatformFeePoliciesService {
         );
         feeScheduleVersion = version;
         const subtotalMinor = row._min.priceMinor ?? 0;
+        const rate = await this.pricing.processingRate(currency);
         const outcome = calculateFeesWithPolicy({
           subtotalMinor,
           feeMode,
           currency,
           ticketCount: 1,
+          processingRate: rate,
           baseTiers: tiers,
           policy: resolved ? { ...resolved, applied: appliedFeePolicy(resolved) } : null,
         });
@@ -635,6 +649,7 @@ export class PlatformFeePoliciesService {
       await this.audit.recordInTransaction(tx, audit);
       return row;
     });
+    invalidateAdvertisedPrices();
     this.audit.afterCommit(audit);
     await this.notifyApprovers('POLICY_SUBMITTED', created, actorUserId, reason);
     return (await this.views([created], now))[0]!;
@@ -742,6 +757,7 @@ export class PlatformFeePoliciesService {
       committed.eventId = event.id;
       return after;
     });
+    invalidateAdvertisedPrices();
     this.audit.afterCommit(audit);
     await this.notifyDecision('APPROVED', row, row.createdByUserId, actorUserId, note, committed);
     return (await this.views([row], now))[0]!;
@@ -1153,6 +1169,7 @@ export class PlatformFeePoliciesService {
       await this.audit.recordInTransaction(tx, audit);
       return { row: after, eventId: event.id };
     });
+    invalidateAdvertisedPrices();
     this.audit.afterCommit(audit);
     return out;
   }

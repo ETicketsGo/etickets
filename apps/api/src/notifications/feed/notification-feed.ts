@@ -55,8 +55,11 @@ const CATEGORY_OF: Record<string, FeedCategory> = {
   BILLING_PAYMENT_FAILED: 'ACTION_REQUIRED',
   // Sales are stopped and only a reply to the platform team starts them again.
   EVENT_PAUSED_BY_ADMIN: 'ACTION_REQUIRED',
+  // Their event is cancelled: refunds to approve and, perhaps, a fee on their payout.
+  EVENT_CANCELLED_BY_ADMIN: 'ACTION_REQUIRED',
 
   BOOKING_CONFIRMED: 'BOOKINGS_AND_SALES',
+  ORGANIZER_DAILY_SALES_SUMMARY: 'BOOKINGS_AND_SALES',
   BOOKING_CANCELLED: 'BOOKINGS_AND_SALES',
   SHOW_CANCELLED: 'BOOKINGS_AND_SALES',
   SHOW_CHANGED: 'BOOKINGS_AND_SALES',
@@ -67,8 +70,10 @@ const CATEGORY_OF: Record<string, FeedCategory> = {
   EVENT_REJECTED: 'EVENT_APPROVALS',
   EVENT_RESUMED_BY_ADMIN: 'EVENT_APPROVALS',
   EVENT_SUBMITTED: 'EVENT_APPROVALS',
+  EVENT_LIFECYCLE_CHANGED: 'EVENT_APPROVALS',
   ORGANIZATION_APPROVED: 'EVENT_APPROVALS',
   ORGANIZATION_REJECTED: 'EVENT_APPROVALS',
+  ORGANIZATION_CHANGES_REQUESTED: 'EVENT_APPROVALS',
   ORGANIZATION_REGISTERED: 'EVENT_APPROVALS',
 
   SETTLEMENT_RELEASED: 'PAYMENTS_AND_PAYOUTS',
@@ -105,9 +110,11 @@ const SEVERITY_OF: Record<string, FeedSeverity> = {
   BILLING_PAYMENT_FAILED: 'WARNING',
   EVENT_REJECTED: 'WARNING',
   EVENT_PAUSED_BY_ADMIN: 'CRITICAL',
+  EVENT_CANCELLED_BY_ADMIN: 'CRITICAL',
   EVENT_RESUMED_BY_ADMIN: 'SUCCESS',
   PAYOUT_ACCOUNT_UPDATED: 'WARNING',
   ORGANIZATION_REJECTED: 'WARNING',
+  ORGANIZATION_CHANGES_REQUESTED: 'WARNING',
   PAYMENT_FAILED: 'WARNING',
   EVENT_APPROVED: 'SUCCESS',
   ORGANIZATION_APPROVED: 'SUCCESS',
@@ -265,8 +272,12 @@ function actionFor(type: string, payload: Record<string, unknown>): FeedAction |
     case 'EVENT_SUBMITTED':
     case 'EVENT_PAUSED_BY_ADMIN':
     case 'EVENT_RESUMED_BY_ADMIN':
+    case 'EVENT_CANCELLED_BY_ADMIN':
       return eventId ? { label: 'Open event', href: `/organizer/events/${eventId}` } : null;
     case 'ORGANIZATION_APPROVED':
+    case 'ORGANIZATION_CHANGES_REQUESTED':
+      // The checklist: every item there links to where it is fixed.
+      return { label: 'Open your checklist', href: '/organizer/onboarding' };
     case 'ORGANIZATION_REJECTED':
       return { label: 'Open settings', href: '/organizer/settings' };
     case 'SETTLEMENT_RELEASED':
@@ -277,6 +288,8 @@ function actionFor(type: string, payload: Record<string, unknown>): FeedAction |
     case 'PAYMENT_DISPUTE_OPENED':
     case 'PAYMENT_DISPUTE_CLOSED':
       return { label: 'Open payouts', href: '/organizer/payouts' };
+    case 'ORGANIZER_DAILY_SALES_SUMMARY':
+      return { label: 'Open events', href: '/organizer/events' };
     case 'BILLING_PAYMENT_FAILED':
       return { label: 'Open billing', href: '/organizer/billing' };
     default:

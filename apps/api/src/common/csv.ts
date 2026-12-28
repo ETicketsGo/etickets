@@ -7,8 +7,16 @@
  */
 export type CsvValue = string | number | null | undefined;
 
-/** One CSV cell: quoted, quote-escaped, and guarded against formula injection. */
+/**
+ * One CSV cell: quoted, quote-escaped, and guarded against formula injection.
+ *
+ * The guard is for TEXT. A finite number is written as it is: `-24900` is a number, not a
+ * formula, and prefixing it (`'-24900`) turned every negative amount in a money export into text
+ * that a spreadsheet SUM silently skipped. Text that merely looks numeric ("-24900" as a string)
+ * is still guarded, because the serializer cannot know where a string came from.
+ */
 export function csvCell(value: CsvValue): string {
+  if (typeof value === 'number' && Number.isFinite(value)) return `"${value}"`;
   let s = value == null ? '' : String(value);
   if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
   return `"${s.replace(/"/g, '""')}"`;

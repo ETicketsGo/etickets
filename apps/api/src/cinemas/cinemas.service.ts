@@ -407,6 +407,8 @@ export class CinemasService {
         screenId: { in: screens.map((s) => s.id) },
         startsAt: { gt: new Date() },
         status: { not: SessionStatus.CANCELLED },
+        // An archived event's dates are not upcoming shows.
+        event: { status: { not: 'ARCHIVED' } },
       },
       _count: { _all: true },
     });
@@ -497,6 +499,7 @@ export class CinemasService {
           screenId: id,
           startsAt: { gt: new Date() },
           status: { not: SessionStatus.CANCELLED },
+          event: { status: { not: 'ARCHIVED' } },
         },
       });
       await this.audit?.record({

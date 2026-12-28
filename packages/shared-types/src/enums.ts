@@ -378,6 +378,7 @@ export const NotificationType = {
   ORGANIZATION_REGISTERED: 'ORGANIZATION_REGISTERED',
   ORGANIZATION_APPROVED: 'ORGANIZATION_APPROVED',
   ORGANIZATION_REJECTED: 'ORGANIZATION_REJECTED',
+  ORGANIZATION_CHANGES_REQUESTED: 'ORGANIZATION_CHANGES_REQUESTED',
   EVENT_SUBMITTED: 'EVENT_SUBMITTED',
   EVENT_APPROVED: 'EVENT_APPROVED',
   EVENT_REJECTED: 'EVENT_REJECTED',
@@ -390,6 +391,13 @@ export const NotificationType = {
    * up and the checkout refuses, and without this the first person to notice is a customer.
    */
   EVENT_NOT_SELLABLE: 'EVENT_NOT_SELLABLE',
+  /**
+   * For the platform team: an organizer cancelled, archived ("deleted"), paused or rescheduled
+   * an event a reviewer has seen, or cancelled one of its shows. One type with an `action` in
+   * the payload, so every lifecycle notice shares one template, one dedupe rule and one inbox
+   * section. Never sent for a draft that was never submitted.
+   */
+  EVENT_LIFECYCLE_CHANGED: 'EVENT_LIFECYCLE_CHANGED',
   /**
    * Somebody who bought without an account has asked for their booking back.
    *
@@ -432,6 +440,11 @@ export const NotificationType = {
   EVENT_PAUSED_BY_ADMIN: 'EVENT_PAUSED_BY_ADMIN',
   EVENT_RESUMED_BY_ADMIN: 'EVENT_RESUMED_BY_ADMIN',
   /**
+   * The platform team cancelled one of the organizer's events, or a date of it: every buyer is
+   * refunded in full, and this says who bears the payment processing fee and why.
+   */
+  EVENT_CANCELLED_BY_ADMIN: 'EVENT_CANCELLED_BY_ADMIN',
+  /**
    * Somebody wrote to support through a form, and the support MAILBOX is told.
    *
    * The Contact and Help forms used to store a row that only the admin console could show, and
@@ -462,6 +475,31 @@ export const NotificationType = {
    * BOOKING_CONFIRMED, from the confirmation itself.
    */
   LATE_PAYMENT_UPDATE: 'LATE_PAYMENT_UPDATE',
+  /**
+   * "How was it?" after an event the person attended: five rating links and an unsubscribe
+   * link. Email only, sent once per person and event by the feedback-request sweep, and only
+   * when FEEDBACK_REQUESTS_ENABLED is on. Nobody who opted out of feedback requests gets it.
+   */
+  FEEDBACK_REQUEST: 'FEEDBACK_REQUEST',
+  /**
+   * A personal service message from an administrator to ONE customer or organizer: plain text
+   * with their name merged, in the branded layout. Email only, behind ADMIN_DIRECT_EMAIL_ENABLED,
+   * rate limited and audited. Never bulk, never marketing.
+   */
+  ADMIN_MESSAGE: 'ADMIN_MESSAGE',
+  /**
+   * Yesterday's sales for one organization: tickets sold, gross and refunds per event. Email and
+   * the console inbox, never push or SMS, one per organization per day to each owner and manager
+   * who has not turned it off. Behind ORGANIZER_DAILY_SALES_SUMMARY_ENABLED.
+   */
+  ORGANIZER_DAILY_SALES_SUMMARY: 'ORGANIZER_DAILY_SALES_SUMMARY',
+  /**
+   * "New from {organizer}": one push to the followers of an organization about one of its
+   * published events. Push only, fixed words (no text from the organizer), sent only to followers
+   * who said yes to that organizer's news and did not turn this off. Behind
+   * FOLLOWER_PUSH_ANNOUNCEMENTS_ENABLED. Produced by marketing/follower-announcement.service.ts.
+   */
+  ORGANIZER_ANNOUNCEMENT: 'ORGANIZER_ANNOUNCEMENT',
 } as const;
 export type NotificationType = (typeof NotificationType)[keyof typeof NotificationType];
 
@@ -567,6 +605,10 @@ export const FeedbackKind = {
   COMPLAINT: 'COMPLAINT',
   CSAT: 'CSAT',
   ORGANIZER_CSAT: 'ORGANIZER_CSAT',
+  /** Why somebody deleted their account. Stored with no link to the deleted identity. */
+  ACCOUNT_DELETION: 'ACCOUNT_DELETION',
+  /** Why an organizer cancelled, deleted or paused an event. */
+  EVENT_CHANGE: 'EVENT_CHANGE',
 } as const;
 export type FeedbackKind = (typeof FeedbackKind)[keyof typeof FeedbackKind];
 

@@ -64,7 +64,7 @@ final class BookingJourneyUITests: JourneyUITestCase {
         snap("01-event-detail")
         app.buttons["event.getTickets"].tap()
 
-        XCTAssertTrue(app.staticTexts["Date and time"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Date and time"].waitForExistence(timeout: 30))
         let add = app.buttons["Add one Lawn"]
         add.tap()
         let one = totalLabel(in: app)

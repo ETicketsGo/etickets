@@ -290,8 +290,8 @@ struct HomeHero: View {
                         .frame(minHeight: 48)
                         .foregroundStyle(ETGStage.onAction)
                         .background(ETGStage.action, in: RoundedRectangle(cornerRadius: ETGRadius.control))
-                    if InAppPurchasePolicy.showsPrice(event), let minor = event.fromPriceMinor {
-                        FromPrice(minor: minor, currency: event.currency, onStage: true)
+                    if InAppPurchasePolicy.showsPrice(event) {
+                        FromPrice(event: event, onStage: true)
                     }
                 }
                 .padding(.top, ETGSpace.sm)

@@ -38,6 +38,14 @@ export interface BookingIdempotency {
 }
 
 /** JSON with object keys sorted, so the same cart always hashes the same however it was built. */
+function withoutSource(body: unknown): unknown {
+  if (body && typeof body === 'object' && !Array.isArray(body)) {
+    const { source: _source, ...rest } = body as Record<string, unknown>;
+    return rest;
+  }
+  return body;
+}
+
 function stable(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stable).join(',')}]`;
   if (value && typeof value === 'object') {
@@ -71,7 +79,11 @@ export function bookingIdempotency(input: {
   return {
     scope: BOOKING_IDEMPOTENCY_SCOPE,
     key: sha256(`${actor}\n${input.rawKey}`),
-    requestHash: sha256(stable({ body: input.body, counterSale: Boolean(input.counterSale) })),
+    // `source` (the share-link tag) is analytics, not part of the cart: a retry that carries a
+    // different tag is still the same booking.
+    requestHash: sha256(
+      stable({ body: withoutSource(input.body), counterSale: Boolean(input.counterSale) }),
+    ),
   };
 }
 

@@ -12,6 +12,7 @@ on:
     paths: &paths
       - 'apps/customer-mobile/**'
       - 'packages/shared-types/**'
+      - 'packages/i18n/**'
       - 'packages/validation/**'
       - 'packages/design-tokens/**'
       - 'package.json'
@@ -25,8 +26,14 @@ on:
   # and the expensive `verify` job runs only when one of those paths changed.
   pull_request:
 
-  # Run by hand (Actions > Mobile CI > Run workflow) to queue an Android build on demand.
+  # Run by hand (Actions > Mobile CI > Run workflow). The checks always run; an EAS cloud
+  # build is queued ONLY when `eas_build` is ticked. See docs/go-live/MOBILE-RELEASE-POLICY.md.
   workflow_dispatch:
+    inputs:
+      eas_build:
+        description: 'Queue an EAS cloud build (uses Expo credits; owner-approved releases only)'
+        type: boolean
+        default: false
 
 concurrency:
   group: mobile-ci-${{ github.ref }}
@@ -72,7 +79,7 @@ jobs:
           echo "app=false" >> "$GITHUB_OUTPUT"
           CHANGED=$(git diff --name-only "$BASE...$HEAD")
           echo "$CHANGED"
-          if echo "$CHANGED" | grep -qE '^(apps/customer-mobile/|packages/shared-types/|packages/validation/|packages/design-tokens/|package.json$|package-lock.json$|turbo.json$|.npmrc$|.github/workflows/mobile-ci.yml$)'; then
+          if echo "$CHANGED" | grep -qE '^(apps/customer-mobile/|packages/shared-types/|packages/i18n/|packages/validation/|packages/design-tokens/|package.json$|package-lock.json$|turbo.json$|.npmrc$|.github/workflows/mobile-ci.yml$)'; then
             echo "mobile=true" >> "$GITHUB_OUTPUT"
           else
             echo "mobile=false" >> "$GITHUB_OUTPUT"
@@ -91,7 +98,7 @@ jobs:
           cache: npm
       - run: npm ci
       # Shared packages publish compiled `dist`; the mobile typecheck reads their types.
-      - run: npm run build -w @eticketsgo/shared-types -w @eticketsgo/validation -w @eticketsgo/design-tokens
+      - run: npm run build -w @eticketsgo/shared-types -w @eticketsgo/validation -w @eticketsgo/design-tokens -w @eticketsgo/i18n
       # expo-doctor fails this project on "duplicate native module dependencies".
       #
       # The duplicates are real: nativewind pulls its own react, react-native, reanimated
@@ -173,10 +180,11 @@ jobs:
     name: EAS build (Android, QA profile)
     runs-on: ubuntu-latest
     needs: [changes, verify]
-    # Main only, and only when the app itself changed or someone asked for a build by hand.
-    # Every shared-package push used to queue one; October's 15 free builds were gone by the 9th
-    # and the next 43 pushes all went red for a reason no code change could fix.
-    if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.app == 'true') }}
+    # NEVER automatic (owner policy, 2026-12-16). Every app merge to main used to queue one:
+    # 26 QA cloud builds in the first half of December, nearly all unused. A cloud build now
+    # happens only when someone runs this workflow by hand on main with `eas_build` ticked,
+    # for an owner-approved release candidate. Day-to-day work uses local builds and devices.
+    if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.eas_build }}
     steps:
       - uses: actions/checkout@v4
       # Node 22 HERE ONLY, and not because this repo needs it.
@@ -204,7 +212,7 @@ jobs:
       # `eas-build-post-install` hook, which runs the same command over there — this is the
       # near side of the same requirement, and the verify job above does it for the same reason.
       - if: steps.guard.outputs.has_token == 'true'
-        run: npm run build -w @eticketsgo/shared-types -w @eticketsgo/validation -w @eticketsgo/design-tokens
+        run: npm run build -w @eticketsgo/shared-types -w @eticketsgo/validation -w @eticketsgo/design-tokens -w @eticketsgo/i18n
       - if: steps.guard.outputs.has_token == 'true'
         uses: expo/expo-github-action@v8
         with:

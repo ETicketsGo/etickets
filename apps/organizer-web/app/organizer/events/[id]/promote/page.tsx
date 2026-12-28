@@ -4,105 +4,41 @@ import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'next/navigation';
 import { useState } from 'react';
 import { Copy, Check, Download, QrCode, Share2, Mail, ExternalLink } from 'lucide-react';
-import { api, Card, Button, Skeleton, ErrorState, EmptyState, useToast } from '@eticketsgo/web-kit';
+import {
+  api,
+  apiAssetUrl,
+  Card,
+  Button,
+  Skeleton,
+  ErrorState,
+  EmptyState,
+  useToast,
+} from '@eticketsgo/web-kit';
+import {
+  SHARE_SOURCE_LABELS,
+  SHARE_SOURCES,
+  withShareSource,
+  type ShareSource,
+} from '@eticketsgo/shared-types';
 import { timeAtVenue } from '@/components/events/event-list-model';
-
-/**
- * Build the promotional poster (title, when and where, QR + link) as a PNG data URL, client-side.
- *
- * `facts` are the date and the venue. A poster on a wall with only a title and a QR code made
- * every reader scan it to learn whether they were free that evening.
- */
-async function buildPoster(
-  title: string,
-  url: string,
-  qrDataUrl: string,
-  facts: string[] = [],
-): Promise<string> {
-  const W = 1080;
-  const H = 1350;
-  const canvas = document.createElement('canvas');
-  canvas.width = W;
-  canvas.height = H;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Canvas unavailable');
-
-  const grad = ctx.createLinearGradient(0, 0, W, H);
-  grad.addColorStop(0, '#4f46e5');
-  grad.addColorStop(1, '#0f172a');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, W, H);
-
-  ctx.fillStyle = '#c7d2fe';
-  ctx.font = '600 34px system-ui, sans-serif';
-  ctx.fillText("YOU'RE INVITED", 90, 150);
-
-  // Wrapped title.
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '700 78px system-ui, sans-serif';
-  const words = title.split(' ');
-  let line = '';
-  let y = 300;
-  for (const word of words) {
-    const test = line ? `${line} ${word}` : word;
-    if (ctx.measureText(test).width > W - 180 && line) {
-      ctx.fillText(line, 90, y);
-      line = word;
-      y += 96;
-    } else {
-      line = test;
-    }
-  }
-  if (line) ctx.fillText(line, 90, y);
-
-  // When and where, under the title - only while it clears the QR panel below.
-  ctx.fillStyle = '#e0e7ff';
-  ctx.font = '500 38px system-ui, sans-serif';
-  let factY = y + 80;
-  for (const fact of facts) {
-    if (factY > 640) break;
-    ctx.fillText(fact, 90, factY, W - 180);
-    factY += 52;
-  }
-
-  // QR panel.
-  const qr = new Image();
-  await new Promise<void>((resolve, reject) => {
-    qr.onload = () => resolve();
-    qr.onerror = () => reject(new Error('QR image failed to load'));
-    qr.src = qrDataUrl;
-  });
-  const qrSize = 460;
-  const qrX = (W - qrSize) / 2;
-  const qrY = 720;
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(qrX - 30, qrY - 30, qrSize + 60, qrSize + 60);
-  ctx.drawImage(qr, qrX, qrY, qrSize, qrSize);
-
-  ctx.fillStyle = '#e0e7ff';
-  ctx.font = '500 30px system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('Scan to get your tickets', W / 2, qrY + qrSize + 90);
-  ctx.fillText(url, W / 2, qrY + qrSize + 140);
-  ctx.textAlign = 'left';
-
-  return canvas.toDataURL('image/png');
-}
-
-function downloadDataUrl(dataUrl: string, filename: string) {
-  const a = document.createElement('a');
-  a.href = dataUrl;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-}
+import { useOrg } from '@/components/org-context';
+import { ShareResultsCard } from '@/components/marketing/share-results-card';
+import { FeaturedRequestCard } from '@/components/marketing/featured-request-card';
+import { FollowerPushCard } from '@/components/marketing/follower-push-card';
+import {
+  ARTWORK_SIZES,
+  buildPoster,
+  buildSocialArt,
+  downloadDataUrl,
+  type ArtworkKind,
+} from '@/lib/promo-artwork';
 
 export default function PromoteTab() {
   const { id } = useParams<{ id: string }>();
   const toast = useToast();
   const [copied, setCopied] = useState<string | null>(null);
-  const [posterBusy, setPosterBusy] = useState(false);
+  const { activeOrg } = useOrg();
+  const [artBusy, setArtBusy] = useState<ArtworkKind | null>(null);
 
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['event-promotion', id],
@@ -110,6 +46,15 @@ export default function PromoteTab() {
   });
   // The same event the page header shows (cached), for the poster's date and venue.
   const eventQ = useQuery({ queryKey: ['event', id], queryFn: () => api.events.get(id) });
+
+  /*
+    The event's OWN organization, not whichever one the switcher is on: an event opened from
+    another organization's list belongs to that one, and every call about it is checked against
+    membership there. Using the active one made these cards fail with "could not load" for
+    exactly those events. Only if the event itself cannot be read do we fall back to the active
+    one (the server still decides who may see what).
+  */
+  const eventOrgId = eventQ.data?.organizationId ?? (eventQ.isError ? activeOrg.id : null);
 
   if (isError)
     return (
@@ -134,45 +79,58 @@ export default function PromoteTab() {
 
   const shareText = `Get your tickets for ${title}`;
   const enc = encodeURIComponent;
-  const socials = [
-    {
-      name: 'X',
-      href: `https://twitter.com/intent/tweet?text=${enc(shareText)}&url=${enc(publicUrl)}`,
-    },
-    { name: 'Facebook', href: `https://www.facebook.com/sharer/sharer.php?u=${enc(publicUrl)}` },
-    {
-      name: 'LinkedIn',
-      href: `https://www.linkedin.com/sharing/share-offsite/?url=${enc(publicUrl)}`,
-    },
-    { name: 'WhatsApp', href: `https://wa.me/?text=${enc(`${shareText} ${publicUrl}`)}` },
-  ];
+  /** The event link for one channel: the same page, tagged so its sales can be told apart. */
+  const linkFor = (src: ShareSource) => withShareSource(publicUrl, src);
+  /** Where a channel can be opened directly; Instagram and the QR have no share address. */
+  const openFor = (src: ShareSource): string | null => {
+    const url = linkFor(src);
+    switch (src) {
+      case 'whatsapp':
+        return `https://wa.me/?text=${enc(`${shareText} ${url}`)}`;
+      case 'facebook':
+        return `https://www.facebook.com/sharer/sharer.php?u=${enc(url)}`;
+      case 'x':
+        return `https://twitter.com/intent/tweet?text=${enc(shareText)}&url=${enc(url)}`;
+      case 'email':
+        return `mailto:?subject=${enc(`You're invited to ${title}`)}&body=${enc(`${shareText}\n${url}`)}`;
+      default:
+        return null;
+    }
+  };
 
   const emailTemplate = `Subject: You're invited to ${title}
 
 Hi there,
 
 I'd love for you to join me at ${title}. Grab your tickets here:
-${publicUrl}
+${linkFor('email')}
 
 Hope to see you there!`;
 
-  const downloadPoster = async () => {
-    setPosterBusy(true);
+  const makeArtwork = async (kind: ArtworkKind) => {
+    setArtBusy(kind);
     try {
       const ev = eventQ.data;
       const next = ev?.sessions
-        .filter((s) => s.status !== 'CANCELLED' && new Date(s.endsAt).getTime() > Date.now())
-        .sort((a, b) => a.startsAt.localeCompare(b.startsAt))[0];
+        .filter((x) => x.status !== 'CANCELLED' && new Date(x.endsAt).getTime() > Date.now())
+        .sort((x, y) => x.startsAt.localeCompare(y.startsAt))[0];
       const facts = [
         next && ev ? timeAtVenue(next.startsAt, ev.venue) : null,
         ev?.venue ? [ev.venue.name, ev.venue.city].filter(Boolean).join(', ') : null,
       ].filter((f): f is string => Boolean(f));
-      const poster = await buildPoster(title, publicUrl, qrDataUrl, facts);
-      downloadDataUrl(poster, `${data.slug}-poster.png`);
+      const input = {
+        title,
+        displayUrl: publicUrl,
+        qrDataUrl, // already encodes ?src=qr
+        facts,
+        imageUrl: apiAssetUrl(ev?.imageVariants?.banner ?? ev?.imagePath),
+      };
+      const png = kind === 'poster' ? await buildPoster(input) : await buildSocialArt(kind, input);
+      downloadDataUrl(png, `${data.slug}-${kind}.png`);
     } catch {
-      toast.push('Could not generate the poster. Please try again.', 'error');
+      toast.push('Could not generate the artwork. Please try again.', 'error');
     } finally {
-      setPosterBusy(false);
+      setArtBusy(null);
     }
   };
 
@@ -223,23 +181,54 @@ Hope to see you there!`;
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            <span className="inline-flex items-center gap-1.5 text-brand-meta text-text-muted">
-              <Share2 className="h-4 w-4" /> Share on
-            </span>
-            {socials.map((s) => (
-              <a key={s.name} href={s.href} target="_blank" rel="noopener noreferrer">
-                <Button variant="outline" size="sm">
-                  {s.name}
-                </Button>
-              </a>
-            ))}
+          <div className="pt-1">
+            <p className="mb-2 inline-flex items-center gap-1.5 text-brand-meta text-text-muted">
+              <Share2 className="h-4 w-4" /> One link for each place you share. Each adds a tag, so
+              the results below show which one sold tickets.
+            </p>
+            <ul className="divide-y divide-border rounded-lg border border-border">
+              {SHARE_SOURCES.map((src) => {
+                const open = openFor(src);
+                const label = SHARE_SOURCE_LABELS[src];
+                return (
+                  <li
+                    key={src}
+                    className="flex flex-col gap-2 px-3 py-2 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <span className="text-brand-ui text-text-primary">{label}</span>
+                    <span className="flex flex-wrap gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => copy(linkFor(src), src)}
+                        aria-label={`Copy ${label} link`}
+                      >
+                        {copied === src ? (
+                          <Check className="h-4 w-4" />
+                        ) : (
+                          <Copy className="h-4 w-4" />
+                        )}
+                        {copied === src ? 'Copied' : 'Copy link'}
+                      </Button>
+                      {open && (
+                        <a href={open} target="_blank" rel="noopener noreferrer">
+                          <Button variant="ghost" size="sm" aria-label={`Open ${label}`}>
+                            <ExternalLink className="h-4 w-4" />
+                            Open
+                          </Button>
+                        </a>
+                      )}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
           </div>
         </div>
       </Card>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 [&>*]:min-w-0">
-        <Card title="QR code & poster">
+        <Card title="QR code & artwork">
           <div className="flex flex-col items-center gap-4">
             {qrDataUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
@@ -260,11 +249,25 @@ Hope to see you there!`;
                 <Download className="h-4 w-4" />
                 Download QR
               </Button>
-              <Button variant="primary" size="sm" loading={posterBusy} onClick={downloadPoster}>
-                <Download className="h-4 w-4" />
-                Download poster
-              </Button>
             </div>
+            <div className="flex flex-wrap justify-center gap-2">
+              {(['poster', 'square', 'story'] as const).map((kind) => (
+                <Button
+                  key={kind}
+                  variant={kind === 'poster' ? 'primary' : 'outline'}
+                  size="sm"
+                  loading={artBusy === kind}
+                  disabled={artBusy !== null}
+                  onClick={() => makeArtwork(kind)}
+                >
+                  <Download className="h-4 w-4" />
+                  {kind === 'poster' ? 'Download poster' : ARTWORK_SIZES[kind].label}
+                </Button>
+              ))}
+            </div>
+            <p className="text-center text-brand-meta text-text-muted">
+              The QR code and artwork use your QR link, so scans show up in the results below.
+            </p>
           </div>
         </Card>
 
@@ -284,7 +287,7 @@ Hope to see you there!`;
               </Button>
               <a
                 href={`mailto:?subject=${enc(`You're invited to ${title}`)}&body=${enc(
-                  `${shareText}\n${publicUrl}`,
+                  `${shareText}\n${linkFor('email')}`,
                 )}`}
               >
                 <Button variant="ghost" size="sm">
@@ -296,6 +299,19 @@ Hope to see you there!`;
           </div>
         </Card>
       </div>
+
+      {eventOrgId ? (
+        <>
+          <div id="follower-push" className="scroll-mt-24">
+            <FollowerPushCard orgId={eventOrgId} eventId={id} />
+          </div>
+
+          <ShareResultsCard orgId={eventOrgId} eventId={id} />
+          <FeaturedRequestCard orgId={eventOrgId} eventId={id} published={published} />
+        </>
+      ) : (
+        <Skeleton className="h-40 w-full" />
+      )}
     </div>
   );
 }

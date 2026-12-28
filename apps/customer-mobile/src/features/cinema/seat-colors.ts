@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import type { SeatVisualState } from './schema';
 
 /**
@@ -40,11 +41,7 @@ export function seatStyle(state: SeatVisualState, _scheme?: 'light' | 'dark'): S
   return STAGE[state];
 }
 
-/** Plain-language state, used for screen readers and the legend. */
-export const SEAT_STATE_LABEL: Record<SeatVisualState, string> = {
-  available: 'available',
-  selected: 'selected',
-  held: 'on hold by another customer',
-  sold: 'sold',
-  unavailable: 'not available',
-};
+/** Plain-language state for screen readers, in the language in use. */
+export function seatStateLabel(state: SeatVisualState): string {
+  return t(`mobileEvents.seat.state.${state}`);
+}

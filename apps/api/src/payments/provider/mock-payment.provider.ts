@@ -10,6 +10,7 @@ import type {
   PaymentIntent,
   PaymentProvider,
   PaymentStatusResult,
+  ProcessingFeeLookup,
   ProviderRefundRecord,
   RefundInput,
   RefundResult,
@@ -173,6 +174,24 @@ export class MockPaymentProvider implements PaymentProvider {
       );
     }
     return [...(this.refunds.get(paymentRef) ?? [])];
+  }
+
+  /**
+   * The test provider charges nothing to process a payment, so its fee is a known zero.
+   * `#feeunknown` in the ref answers NOT_YET, `#feeerror` cannot be asked: both for tests.
+   */
+  async getProcessingFee(paymentRef: string): Promise<ProcessingFeeLookup> {
+    if (this.scenario(paymentRef) === 'feeerror') {
+      throw new AppException(
+        ErrorCodes.INTERNAL,
+        'mock fee lookup unavailable',
+        HttpStatus.GATEWAY_TIMEOUT,
+      );
+    }
+    if (this.scenario(paymentRef) === 'feeunknown') {
+      return { kind: 'NOT_YET', reason: 'The test provider has not stated a fee yet.' };
+    }
+    return { kind: 'KNOWN', feeMinor: 0, taxMinor: 0, currency: '', source: 'mock_no_fee' };
   }
 
   /** Refund status query (dev/test). `#reffail` → FAILED, otherwise COMPLETED (recovered). */

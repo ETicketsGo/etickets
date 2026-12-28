@@ -18,6 +18,14 @@ import { ReceiptsService } from '../receipts/receipts.service';
 import { refundTaxForTickets, ticketNetPrices } from '../refunds/refund-tax';
 import { INDIA_GST_RULES } from '../../prisma/india-gst-rules';
 
+/** A written line's ticket type, in either Prisma form (the service writes `ticketType: { connect }`). */
+function lineTicketTypeId(i: {
+  ticketTypeId?: string | null;
+  ticketType?: { connect?: { id?: string } };
+}): string | undefined {
+  return i.ticketTypeId ?? i.ticketType?.connect?.id;
+}
+
 /**
  * Quote = booking = payment = receipt, to the paisa, with India GST switched on.
  *
@@ -274,7 +282,7 @@ async function receiptFor(written: Written) {
         items: written.items.create.map((i, n) => ({
           id: `it-${n}`,
           ...i,
-          ticketType: { name: i.ticketTypeId ?? 'x' },
+          ticketType: { name: lineTicketTypeId(i) ?? 'x' },
           addOn: null,
         })),
         event: { title: 'Show', venue: { name: 'Hall', city: 'Vijayawada' } },
@@ -439,6 +447,28 @@ describe('GST quote and booking agree to the paisa', () => {
     }
   });
 
+  it('writes ticket and add-on lines in ONE Prisma form (a mixed list is refused: 500 on QA)', async () => {
+    const { service, cart, bookingCreate } = setup({
+      ticketTypes: [{ id: 'gen', priceMinor: 49_990 }],
+      items: [{ ticketTypeId: 'gen', quantity: 2 }],
+      addOns: [{ id: 'popcorn', priceMinor: 19_999, quantity: 1 }],
+    });
+    await service.create(BUYER, { ...cart, buyerName: 'G', buyerEmail: 'gst@t.test' } as never);
+    const lines = (
+      bookingCreate.mock.calls[0][0].data as unknown as {
+        items: { create: Record<string, unknown>[] };
+      }
+    ).items.create;
+    expect(lines.map((l) => l.kind)).toEqual(['TICKET', 'ADDON']);
+    // Prisma takes a nested create list in the relation form OR the scalar-id form, never both.
+    for (const line of lines) {
+      for (const scalar of ['ticketTypeId', 'addOnId', 'bundleId']) {
+        expect(line).not.toHaveProperty(scalar);
+      }
+    }
+    expect(lines[0].ticketType).toEqual({ connect: { id: 'gen' } });
+  });
+
   it('percentage and fixed coupons', async () => {
     for (const coupon of [
       { type: 'PERCENT' as const, value: 15 },
@@ -505,8 +535,8 @@ describe('partial refunds return exactly the tax the tickets carried', () => {
         buyerRegion: 'Telangana',
       });
       const items = written.items.create
-        .filter((i) => i.ticketTypeId)
-        .map((i, n) => ({ id: `it-${n}`, ...i, ticketTypeId: i.ticketTypeId as string }));
+        .filter((i) => lineTicketTypeId(i))
+        .map((i, n) => ({ id: `it-${n}`, ...i, ticketTypeId: lineTicketTypeId(i) as string }));
       const tickets = ['t1', 't2', 't3', 't4', 't5'].map((id, n) => ({
         id,
         ticketTypeId: n < 3 ? 'a' : 'b',
@@ -585,7 +615,9 @@ describe('a code entered at checkout re-prices exactly as if it had been in the 
           quantity: i.quantity,
           // What `create` snapshotted on the line.
           taxCategory: i.taxCategory,
-          ticketType: { taxCategory: byType.get(i.ticketTypeId as string)?.taxCategory ?? null },
+          ticketType: {
+            taxCategory: byType.get(lineTicketTypeId(i) as string)?.taxCategory ?? null,
+          },
         })),
     });
     // ... the code applied on the payment page ...

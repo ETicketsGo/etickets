@@ -249,7 +249,7 @@ export default function ExperienceWalletPage() {
     <BrandPage>
       <div className="mx-auto max-w-5xl space-y-6 px-4 pt-6 sm:px-6 sm:pt-10 lg:px-10">
         <div>
-          <h1 className="font-brand-display text-brand-d1 text-brand-ink">{w('heading')}</h1>
+          <h1 className="font-brand-display text-brand-d2 text-brand-ink">{w('heading')}</h1>
           <p className="mt-2 max-w-prose text-brand-lead text-brand-ink-2">{w('lead')}</p>
         </div>
 

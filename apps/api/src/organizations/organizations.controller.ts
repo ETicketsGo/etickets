@@ -34,7 +34,11 @@ import {
   type UpdateOrganizationLegalIdentityInput,
   type UpdateOrganizationProfileInput,
 } from '@eticketsgo/validation';
-import { ACTIVE_ORGANIZERS, OrganizationsService } from './organizations.service';
+import {
+  ACTIVE_ORGANIZERS,
+  OrganizationsService,
+  type ApplicationFilter,
+} from './organizations.service';
 import { OrganizationLifecycleService } from './organization-lifecycle.service';
 import { ORG_REGISTRATION_THROTTLE } from './organization-limits';
 import {
@@ -60,6 +64,10 @@ import {
 } from './organization-images.service';
 import type { UploadedImageFile } from '../events/event-image.service';
 import { OrganizerOnly } from '../tenancy/organizer-only.guard';
+import {
+  CORRECTABLE_KEYS,
+  OrganizationApplicationService,
+} from './organization-application.service';
 
 @ApiTags('organizations')
 @ApiBearerAuth()
@@ -69,6 +77,7 @@ export class OrganizationsController {
     private readonly orgs: OrganizationsService,
     private readonly logos: OrganizationImagesService,
     private readonly lifecycle: OrganizationLifecycleService,
+    private readonly application: OrganizationApplicationService,
   ) {}
 
   /*
@@ -130,6 +139,24 @@ export class OrganizationsController {
     // `get` asserts membership (or ORGANIZER_READ for platform staff), as readiness does.
     await this.orgs.get(user, id);
     return this.lifecycle.actions(id);
+  }
+
+  /**
+   * The application checklist: what approval needs, what paid sales need, where each stands,
+   * the stage (Setup incomplete / Ready to submit / Under review / Action required / Approved)
+   * and whether it can be submitted.
+   */
+  @Get(':id/application')
+  @ApiOperation({ summary: 'The organizer application checklist and its stage.' })
+  applicationChecklist(@CurrentUser() user: RequestUser, @Param('id') id: string) {
+    return this.application.forMember(user, id);
+  }
+
+  /** Send a complete application for approval. Refused (409) while anything required is missing. */
+  @Post(':id/application/submit')
+  @ApiOperation({ summary: 'Submit a complete application for approval.' })
+  submitApplication(@CurrentUser() user: RequestUser, @Param('id') id: string) {
+    return this.application.submit(user, id);
   }
 
   @Post(':id/logo')
@@ -380,6 +407,7 @@ export class AdminOrganizationsController {
   constructor(
     private readonly orgs: OrganizationsService,
     private readonly lifecycle: OrganizationLifecycleService,
+    private readonly application: OrganizationApplicationService,
   ) {}
 
   @Get()
@@ -398,6 +426,10 @@ export class AdminOrganizationsController {
           ...groupScopeFields,
           // Where the organization is registered, by ISO code. See `admin/country-filter.ts`.
           country: countryFilterField,
+          // Organizers whose changed legal details wait for a decision (payouts held meanwhile).
+          legalIdentity: z.literal('PENDING_REVIEW').optional(),
+          // Pending organizers by where their application stands. SUBMITTED is the review queue.
+          application: z.enum(['SUBMITTED', 'CORRECTIONS', 'NOT_SUBMITTED']).optional(),
         }),
       ),
     )
@@ -407,9 +439,20 @@ export class AdminOrganizationsController {
       status?: OrganizationStatus | typeof ACTIVE_ORGANIZERS;
       q?: string;
       country?: string;
+      legalIdentity?: 'PENDING_REVIEW';
+      application?: ApplicationFilter;
     } & GroupScope,
   ) {
-    return this.orgs.adminList(q.status, q.page, q.pageSize, q.q || undefined, q, q.country);
+    return this.orgs.adminList(
+      q.status,
+      q.page,
+      q.pageSize,
+      q.q || undefined,
+      q,
+      q.country,
+      q.legalIdentity,
+      q.application,
+    );
   }
 
   /**
@@ -427,6 +470,42 @@ export class AdminOrganizationsController {
   })
   reviewSignals(@Param('id') id: string) {
     return this.orgs.reviewSignals(id);
+  }
+
+  /** The organizer's application, as the organizer sees it: every item, its value and state. */
+  @Get(':id/application')
+  @ApiOperation({ summary: "An organizer's application checklist (admin)." })
+  adminApplication(@Param('id') id: string) {
+    return this.application.compute(id);
+  }
+
+  /**
+   * Ask for specific corrections. The application goes back to the organizer ("Action
+   * required") and the owners are emailed each item with what to change.
+   */
+  @Post(':id/application/corrections')
+  @ApiOperation({ summary: 'Ask an organizer to correct specific items (admin).' })
+  requestCorrections(
+    @CurrentUser() admin: RequestUser,
+    @Param('id') id: string,
+    @Body(
+      new ZodValidationPipe(
+        z.object({
+          corrections: z
+            .array(
+              z.object({
+                key: z.enum(CORRECTABLE_KEYS),
+                note: z.string().trim().min(1).max(500),
+              }),
+            )
+            .min(1)
+            .max(CORRECTABLE_KEYS.length),
+        }),
+      ),
+    )
+    body: { corrections: { key: (typeof CORRECTABLE_KEYS)[number]; note: string }[] },
+  ) {
+    return this.application.requestCorrections(admin, id, body.corrections);
   }
 
   @Post(':id/review')
@@ -486,8 +565,8 @@ export class AdminOrganizationsController {
 
   @Get(':id/legal-identity')
   @ApiOperation({ summary: "An organization's legal + tax identity, read by an admin." })
-  adminLegalIdentity(@Param('id') id: string) {
-    return this.orgs.adminLegalIdentityStatus(id);
+  adminLegalIdentity(@CurrentUser() admin: RequestUser, @Param('id') id: string) {
+    return this.orgs.adminLegalIdentityStatus(id, admin);
   }
 
   @Patch(':id/legal-identity')
@@ -520,10 +599,17 @@ export class AdminOrganizationsController {
         z.object({
           decision: z.enum(['APPROVE', 'REQUEST_CHANGES']),
           note: z.string().trim().max(500).optional(),
+          selfApproval: z.boolean().optional(),
+          reason: z.string().trim().max(500).optional(),
         }),
       ),
     )
-    body: { decision: 'APPROVE' | 'REQUEST_CHANGES'; note?: string },
+    body: {
+      decision: 'APPROVE' | 'REQUEST_CHANGES';
+      note?: string;
+      selfApproval?: boolean;
+      reason?: string;
+    },
   ) {
     return this.orgs.reviewLegalIdentity(admin, id, body);
   }

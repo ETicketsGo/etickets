@@ -348,10 +348,15 @@ describe('integration-real-postgres: platform staff on organizer routes', () => 
     },
   );
 
-  it.each(STAFF_KEYS)('%s cannot link a Razorpay payout account', async (actor) => {
+  it.each(STAFF_KEYS)('%s cannot create a Razorpay linked account', async (actor) => {
     if (skipIfUnavailable()) return;
-    const res = await call(actor, 'POST', `/organizers/${orgA}/payments/razorpay/account`, {
-      linkedAccountId: 'acc_ATTACKER0000001',
+    const res = await call(actor, 'POST', `/organizers/${orgA}/payments/razorpay/linked-account`, {
+      category: 'media_and_entertainment',
+      subcategory: 'ticketing',
+      stakeholderName: 'Attacker',
+      stakeholderEmail: 'attacker@example.com',
+      stakeholderPan: 'ABCPE1234F',
+      acceptTerms: true,
     });
     expect(res.status).toBe(403);
     expect(await prisma.organizerPaymentAccount.count({ where: { organizationId: orgA } })).toBe(0);
@@ -437,7 +442,12 @@ describe('integration-real-postgres: platform staff on organizer routes', () => 
       expect({ actor, status: res.status }).toEqual({ actor, status: 403 });
       expect(await prisma.event.count({ where: { id: doomed.id } })).toBe(1);
     }
-    const res = await call('moderator', 'DELETE', `/events/${doomed.id}`);
+    // Staff confirm with the exact name and a reason (EventsService.remove); without them, 400.
+    expect((await call('moderator', 'DELETE', `/events/${doomed.id}`)).status).toBe(400);
+    const res = await call('moderator', 'DELETE', `/events/${doomed.id}`, {
+      confirmTitle: `Event del ${suffix}`,
+      reason: 'Spam listing, never real',
+    });
     expect(res.status).toBe(200);
     expect(await prisma.event.count({ where: { id: doomed.id } })).toBe(0);
     const allowed = await auditRows('moderator', PLATFORM_ORGANIZER_ACCESS_ALLOWED);

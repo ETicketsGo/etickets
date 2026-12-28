@@ -9,7 +9,17 @@ import {
   type SettlementListInput,
   type SettlementReleaseInput,
 } from '@eticketsgo/validation';
+import { z } from 'zod';
 import { SettlementService } from './settlement.service';
+import { RazorpayConnectService } from '../razorpay/razorpay-connect.service';
+
+const automaticPayoutsSchema = z.object({
+  provider: z.enum(['stripe', 'razorpay']),
+  enabled: z.boolean(),
+});
+type AutomaticPayoutsInput = z.infer<typeof automaticPayoutsSchema>;
+const adminLinkSchema = z.object({ linkedAccountId: z.string().trim().min(5).max(64) });
+type AdminLinkInput = z.infer<typeof adminLinkSchema>;
 import {
   RequiresAdmin,
   RequiresRecentMfa,
@@ -28,7 +38,10 @@ import { dayField, refineDateOrder, type ListFilters } from '../../admin/list-fi
 @RequiresAdmin(AdminPermission.PAYOUT_MANAGE)
 @Controller('admin/settlements')
 export class SettlementController {
-  constructor(private readonly settlements: SettlementService) {}
+  constructor(
+    private readonly settlements: SettlementService,
+    private readonly razorpayAccounts: RazorpayConnectService,
+  ) {}
 
   /*
     Extended here rather than in `@eticketsgo/validation` because the grouping parameters and the
@@ -80,6 +93,73 @@ export class SettlementController {
     @Body(new ZodValidationPipe(settlementReleaseSchema)) body: SettlementReleaseInput,
   ) {
     return this.settlements.release(user, id, body.note);
+  }
+
+  @RequiresRecentMfa()
+  @Post(':id/release-hold')
+  @RequiresAdmin(AdminPermission.PAYOUT_MANAGE, AdminPermission.PAYOUT_EXECUTE)
+  @ApiOperation({
+    summary:
+      'Lift a hold (Super Admin): the settlement goes back to waiting (automatic ones are then paid by the job).',
+  })
+  releaseHold(
+    @CurrentUser() user: RequestUser,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(settlementReleaseSchema)) body: SettlementReleaseInput,
+  ) {
+    return this.settlements.releaseHold(user, id, body.note);
+  }
+
+  @RequiresRecentMfa()
+  @Post(':id/pay-now')
+  @RequiresAdmin(AdminPermission.PAYOUT_MANAGE, AdminPermission.PAYOUT_EXECUTE)
+  @ApiOperation({
+    summary: 'Pay an automatic settlement now (event must be finished; skips the holding period).',
+  })
+  payNow(
+    @CurrentUser() user: RequestUser,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(settlementReleaseSchema)) body: SettlementReleaseInput,
+  ) {
+    return this.settlements.payNow(user, id, body.note);
+  }
+
+  @Get('organizations/:organizationId/automatic-payouts')
+  @ApiOperation({ summary: "An organizer's automatic payout state per provider account." })
+  automaticFor(@Param('organizationId') organizationId: string) {
+    return this.settlements.automaticPayoutsFor(organizationId);
+  }
+
+  @RequiresRecentMfa()
+  @Post('organizations/:organizationId/automatic-payouts')
+  @RequiresAdmin(AdminPermission.PAYOUT_MANAGE, AdminPermission.PAYOUT_EXECUTE)
+  @ApiOperation({
+    summary:
+      "Switch automatic payouts on/off for an organizer's verified provider account (new events only).",
+  })
+  setAutomatic(
+    @CurrentUser() user: RequestUser,
+    @Param('organizationId') organizationId: string,
+    @Body(new ZodValidationPipe(automaticPayoutsSchema)) body: AutomaticPayoutsInput,
+  ) {
+    return this.settlements.setAutomaticPayouts(user, organizationId, body.provider, body.enabled);
+  }
+
+  /*
+    Super Admin override: connect a Razorpay linked account that already exists (made in the
+    Razorpay dashboard). Organizers never type an account id; their account is created for them
+    from the Payouts page form.
+  */
+  @RequiresRecentMfa()
+  @Post('organizations/:organizationId/razorpay-linked-account')
+  @RequiresAdmin(AdminPermission.PAYOUT_MANAGE, AdminPermission.PAYOUT_EXECUTE)
+  @ApiOperation({ summary: 'Super Admin: connect an existing Razorpay linked account id.' })
+  adminLinkRazorpay(
+    @CurrentUser() user: RequestUser,
+    @Param('organizationId') organizationId: string,
+    @Body(new ZodValidationPipe(adminLinkSchema)) body: AdminLinkInput,
+  ) {
+    return this.razorpayAccounts.linkAccount(user, organizationId, body.linkedAccountId);
   }
 
   @Post(':id/block')

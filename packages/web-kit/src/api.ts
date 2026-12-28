@@ -30,6 +30,9 @@ import type {
   PayoutProviderSummary,
   LayoutDocument,
   LayoutDocumentCounts,
+  OrganizerApplication,
+  OrganizerApplicationStage,
+  ApplicationCorrection,
 } from '@eticketsgo/shared-types';
 import type {
   AdminCampaignDetail,
@@ -761,11 +764,40 @@ function qs(params: Record<string, unknown>): string {
 }
 
 /** Fetch a CSV export (authed) and trigger a browser download. */
-async function downloadCsv(path: string, filename: string): Promise<void> {
+function downloadCsv(path: string, filename: string): Promise<void> {
+  return downloadFile(path, filename, 'CSV_EXPORT_FAILED', 'Could not export CSV.');
+}
+
+/**
+ * Fetch an authed file and trigger a browser download. A refusal the API explains (a 429 "try
+ * again later", say) is thrown with the API's own code and message; anything else with ours.
+ */
+async function downloadFile(
+  path: string,
+  filename: string,
+  failCode: string,
+  failMessage: string,
+  retried = false,
+): Promise<void> {
+  const sentAccess = tokenStore.access;
   const res = await fetch(`${apiUrl()}${path}`, {
-    headers: tokenStore.access ? { authorization: `Bearer ${tokenStore.access}` } : {},
+    headers: sentAccess ? { authorization: `Bearer ${sentAccess}` } : {},
+    cache: 'no-store',
   });
-  if (!res.ok) throw new ApiRequestError('CSV_EXPORT_FAILED', 'Could not export CSV.');
+  // A page left open past the access token's life: renew once, as `request` does.
+  if (res.status === 401 && !retried && tokenStore.refresh && (await tryRefresh(sentAccess))) {
+    return downloadFile(path, filename, failCode, failMessage, true);
+  }
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as Partial<ApiError> | null;
+    throw new ApiRequestError(
+      body?.code ?? failCode,
+      body?.message ?? failMessage,
+      undefined,
+      undefined,
+      res.status,
+    );
+  }
   const blob = await res.blob();
   if (typeof window === 'undefined') return;
   // The server's name when it gives one (it knows the event and the date); ours otherwise.
@@ -879,6 +911,15 @@ export interface PublicFeeSchedule {
   bands: PublicFeeBand[];
   hasRegionalBands: boolean;
   paymentProcessingBps: number;
+  /** The processing fee's fixed part, once per order (minor units). Absent on older APIs. */
+  paymentProcessingFixedMinor?: number;
+  /** COST_RECOVERY: the line is the provider's own cost on the total paid. Absent on older APIs. */
+  paymentProcessingMode?: 'FLAT' | 'COST_RECOVERY';
+  paymentProcessingProvider?: {
+    percentBps: number;
+    fixedMinor: number;
+    taxOnFeeBps: number;
+  } | null;
   scheduleVersion: string;
   operator: string;
 }
@@ -1135,6 +1176,17 @@ export const api = {
         method: 'PATCH',
         body: JSON.stringify({ countryOfResidence }),
       }),
+    /** Delete the signed-in account. The reason and comment are optional and stored without a name. */
+    deleteAccount: (body: { reason?: string; comment?: string } = {}) =>
+      request<{ status: string }>('/users/me', { method: 'DELETE', body: JSON.stringify(body) }),
+    /** "Download my data": the signed-in person's own records as a JSON file (3 an hour). */
+    downloadMyData: () =>
+      downloadFile(
+        '/users/me/data-export',
+        'eticketsgo-my-data.json',
+        'DATA_EXPORT_FAILED',
+        'Could not prepare your file.',
+      ),
     adminList: (params: PageParams & UserDirectoryFilters) =>
       request<Paged<AdminUser>>(`/users${qs(params)}`),
     directorySummary: () => request<UserDirectorySummary>('/users/directory-summary'),
@@ -1367,6 +1419,30 @@ export const api = {
         body: JSON.stringify(body),
         headers: anonSession ? { 'x-anon-session': anonSession } : undefined,
       }),
+    /**
+     * The optional email boxes a guest ticked at checkout. Sent once the booking is confirmed,
+     * by the browser that made it. Only ticked boxes are recorded; tickets and receipts are sent
+     * whatever is chosen.
+     */
+    communicationChoices: (
+      id: string,
+      anonSession: string,
+      body: {
+        feedbackRequests?: boolean;
+        organizerUpdates?: boolean;
+        wordingVersion: string;
+        locale?: string;
+      },
+    ) =>
+      request<{ recorded: string[]; notRecorded?: string[] }>(
+        `/bookings/guest/${id}/communication-choices`,
+        {
+          method: 'POST',
+          body: JSON.stringify(body),
+          headers: { 'x-anon-session': anonSession },
+          auth: false,
+        },
+      ),
   },
 
   payments: {
@@ -1418,14 +1494,27 @@ export const api = {
       request<WalletTicket[]>(`/tickets/booking/${bookingId}/print`),
   },
 
-  // Wallet-pass sandbox (Apple/Google) — projections of an existing valid ticket.
+  // Wallet passes (Apple .pkpass / Google save link): projections of an existing valid ticket.
   walletPasses: {
-    providers: () => request<{ providers: WalletProviderStatusRow[] }>('/wallet/providers'),
-    generate: (ticketId: string, provider: 'apple' | 'google') =>
-      request<WalletPassResponse>('/wallet/passes', {
-        method: 'POST',
-        body: JSON.stringify({ ticketId, provider }),
-      }),
+    /** Public and non-secret: a button is shown only for a `configured` provider. */
+    providers: () =>
+      request<{ providers: WalletProviderStatusRow[] }>('/wallet/providers', { auth: false }),
+    googleLink: (ticketId: string) =>
+      request<{ saveUrl: string }>(`/wallet/tickets/${ticketId}/google`),
+    /**
+     * The signed .pkpass as a Blob. Binary, so it cannot go through `request` (which parses
+     * JSON); it sends the same bearer token and surfaces the API's sentence on a refusal.
+     */
+    applePass: async (ticketId: string): Promise<Blob> => {
+      const res = await fetch(`${apiUrl()}/wallet/tickets/${ticketId}/apple`, {
+        headers: tokenStore.access ? { authorization: `Bearer ${tokenStore.access}` } : {},
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { message?: string } | null;
+        throw new Error(body?.message ?? 'Could not create the wallet pass.');
+      }
+      return new Blob([await res.arrayBuffer()], { type: 'application/vnd.apple.pkpass' });
+    },
   },
 
   // Attendee identity layer (ADR-031): assign / invite / transfer / claim.
@@ -1573,6 +1662,14 @@ export const api = {
      * setup surface reads this; none of them derives completion separately.
      */
     actions: (id: string) => request<OrganizerActionSummary>(`/organizations/${id}/actions`),
+    /** The application checklist: stage, items, progress, and whether it can be submitted. */
+    application: (id: string) =>
+      request<OrganizerApplicationView>(`/organizations/${id}/application`),
+    /** Submit a complete application for approval. 409 APPLICATION_INCOMPLETE otherwise. */
+    submitApplication: (id: string) =>
+      request<OrganizerApplicationView>(`/organizations/${id}/application/submit`, {
+        method: 'POST',
+      }),
     /**
      * The organization's profile picture. JPG, PNG or WebP, at most 1 MB.
      *
@@ -1835,11 +1932,30 @@ export const api = {
       ),
   },
 
+  /** Events the signed-in person saved (the heart). Ids only; details come from the catalogue. */
+  savedEvents: {
+    list: () => request<SavedEventsList>('/users/me/saved-events'),
+    save: (eventId: string) =>
+      request<SavedEventEntry>(`/users/me/saved-events/${encodeURIComponent(eventId)}`, {
+        method: 'PUT',
+      }),
+    remove: (eventId: string) =>
+      request<null>(`/users/me/saved-events/${encodeURIComponent(eventId)}`, {
+        method: 'DELETE',
+      }),
+  },
+
   /** Marketing email from ETicketsGo, email from each organizer, and the full history. */
   communicationConsent: {
     get: () => request<CommunicationConsentView>('/me/communication-consent'),
     setMarketingEmail: (granted: boolean) =>
       request<CommunicationConsentView>('/me/communication-consent/marketing-email', {
+        method: 'PUT',
+        body: JSON.stringify({ granted }),
+      }),
+    /** "How was it?" emails after events. On unless the person turns them off. */
+    setFeedbackRequests: (granted: boolean) =>
+      request<CommunicationConsentView>('/me/communication-consent/feedback-requests', {
         method: 'PUT',
         body: JSON.stringify({ granted }),
       }),
@@ -1863,6 +1979,48 @@ export const api = {
       request<UnsubscribePreview & { unsubscribed: true }>(
         `/public/unsubscribe/${encodeURIComponent(token)}`,
         { method: 'POST', auth: false },
+      ),
+  },
+
+  /** Marketing hub for an organizer (owners and managers): overview, share-link results, featured. */
+  marketing: {
+    overview: (orgId: string) =>
+      request<MarketingOverview>(`/organizations/${encodeURIComponent(orgId)}/marketing/overview`),
+    shareResults: (orgId: string, eventId?: string) =>
+      request<{ rows: ShareResultRow[] }>(
+        `/organizations/${encodeURIComponent(orgId)}/marketing/share-results${qs({ eventId })}`,
+      ),
+    featured: (orgId: string, eventId: string) =>
+      request<FeaturedForEvent>(
+        `/organizations/${encodeURIComponent(orgId)}/events/${encodeURIComponent(eventId)}/featured-requests`,
+      ),
+    requestFeatured: (
+      orgId: string,
+      eventId: string,
+      body: { preferredFrom?: string | null; preferredUntil?: string | null; note?: string | null },
+    ) =>
+      request<FeaturedRequestRow>(
+        `/organizations/${encodeURIComponent(orgId)}/events/${encodeURIComponent(eventId)}/featured-requests`,
+        { method: 'POST', body: JSON.stringify(body) },
+      ),
+    withdrawFeatured: (orgId: string, eventId: string, requestId: string) =>
+      request<{ ok: boolean }>(
+        `/organizations/${encodeURIComponent(orgId)}/events/${encodeURIComponent(eventId)}/featured-requests/${encodeURIComponent(requestId)}`,
+        { method: 'DELETE' },
+      ),
+    /** "Tell your followers": the recipient COUNT and whether it can be sent. Never names. */
+    followerPush: (orgId: string, eventId: string) =>
+      request<FollowerPushPreview>(
+        `/organizations/${encodeURIComponent(orgId)}/events/${encodeURIComponent(eventId)}/follower-push`,
+      ),
+    confirmFollowerPush: (orgId: string, eventId: string) =>
+      request<FollowerPushSummary>(
+        `/organizations/${encodeURIComponent(orgId)}/events/${encodeURIComponent(eventId)}/follower-push`,
+        { method: 'POST' },
+      ),
+    followerPushes: (orgId: string) =>
+      request<{ enabled: boolean; announcements: FollowerPushResult[] }>(
+        `/organizations/${encodeURIComponent(orgId)}/marketing/follower-pushes`,
       ),
   },
 
@@ -2006,6 +2164,71 @@ export const api = {
     summary: (organizationId: string) =>
       request<AudienceSummary>(
         `/organizations/${encodeURIComponent(organizationId)}/audience/summary`,
+      ),
+  },
+
+  /**
+   * Ratings and feedback. Each organizer call answers `enabled: false` (and nothing else) while
+   * its switch is off, so a console can hide the panel without a separate flag lookup.
+   */
+  retention: {
+    /** One event's average, 1-5 spread, count and comments without author. Owners and managers. */
+    eventFeedback: (eventId: string) =>
+      request<EventFeedbackView>(`/events/${encodeURIComponent(eventId)}/feedback`),
+    /** Average and count per event of the organization, for the events list. */
+    eventsSummary: (organizationId: string) =>
+      request<EventFeedbackSummary>(
+        `/organizations/${encodeURIComponent(organizationId)}/feedback/events`,
+      ),
+    /** Whether to show "How is ETicketsGo working for you?" now. */
+    platformPrompt: (organizationId: string) =>
+      request<{ enabled: boolean; show: boolean }>(
+        `/organizations/${encodeURIComponent(organizationId)}/platform-feedback/prompt`,
+      ),
+    /** Answer (score 0-10, optional comment) or dismiss the card. */
+    submitPlatform: (
+      organizationId: string,
+      body: { score?: number | null; comment?: string; dismissed?: boolean },
+    ) =>
+      request<{ recorded: boolean }>(
+        `/organizations/${encodeURIComponent(organizationId)}/platform-feedback`,
+        { method: 'POST', body: JSON.stringify(body) },
+      ),
+    /** Admin: repeat buyers, returning organizers, feedback requests and ratings. */
+    adminReport: (range: { from?: string; to?: string } = {}) =>
+      request<RetentionReport>(`/admin/retention/report${qs(range)}`),
+    /** Admin: organizers' answers about ETicketsGo, with the average and NPS. */
+    adminPlatformFeedback: (range: { from?: string; to?: string } = {}) =>
+      request<PlatformFeedbackList>(`/admin/retention/platform-feedback${qs(range)}`),
+    /** Admin: ratings, NPS, deletion and event-change reasons, support counts and weekly trend. */
+    adminFeedbackDashboard: (range: { from?: string; to?: string } = {}) =>
+      request<FeedbackDashboard>(`/admin/retention/feedback-dashboard${qs(range)}`),
+    /** Whether the optional "why?" questions are on, and the codes they offer. */
+    exitOptions: () => request<ExitOptions>('/feedback/exit-options'),
+    /** Why an event was cancelled, deleted or paused. Call after the action succeeded. */
+    recordEventChange: (
+      organizationId: string,
+      body: { eventId: string; action: EventChangeAction; reason?: string; comment?: string },
+    ) =>
+      request<{ recorded: boolean }>(
+        `/organizations/${encodeURIComponent(organizationId)}/event-change-feedback`,
+        { method: 'POST', body: JSON.stringify(body) },
+      ),
+  },
+
+  /**
+   * The signed rating link in a "How was it?" email. No session: the link is the authority.
+   * `preview` changes nothing (mail scanners open links); `submit` records the rating, once.
+   */
+  eventFeedbackLink: {
+    preview: (token: string) =>
+      request<EventFeedbackLinkPreview>(`/public/event-feedback/${encodeURIComponent(token)}`, {
+        auth: false,
+      }),
+    submit: (token: string, body: { rating: number; comment?: string }) =>
+      request<EventFeedbackLinkPreview & { rating: number }>(
+        `/public/event-feedback/${encodeURIComponent(token)}`,
+        { method: 'POST', auth: false, body: JSON.stringify(body) },
       ),
   },
 
@@ -2230,6 +2453,9 @@ export const api = {
         method: 'POST',
         body: JSON.stringify({ reason }),
       }),
+    /** What cancelling this show costs the organizer in payment processing, before they confirm. */
+    cancelPreview: (sessionId: string) =>
+      request<{ processingCost: ProcessingCostPreview }>(`/shows/${sessionId}/cancel-preview`),
     cancel: (sessionId: string, reason: string) =>
       request<CancelShowResult>(`/shows/${sessionId}/cancel`, {
         method: 'POST',
@@ -2442,8 +2668,20 @@ export const api = {
       }),
     update: (id: string, body: Partial<CreateEventBody>) =>
       request<OrgEventDetail>(`/events/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
-    /** Delete an event with no bookings. Refused (409) with the reason when it has any. */
-    remove: (id: string) => request<{ ok: boolean }>(`/events/${id}`, { method: 'DELETE' }),
+    /**
+     * "Delete" an event with no bookings: a draft nobody else has seen is deleted, anything a
+     * reviewer has seen is archived with `reason` (`outcome` says which). Refused (409) with the
+     * reason when it has bookings.
+     */
+    remove: (id: string, reason?: string, confirmTitle?: string) =>
+      request<EventRemoveResult>(`/events/${id}`, {
+        method: 'DELETE',
+        body: JSON.stringify({
+          ...(reason?.trim() ? { reason: reason.trim() } : {}),
+          // Platform staff only: the event's exact name, as the admin console asks for it.
+          ...(confirmTitle !== undefined ? { confirmTitle } : {}),
+        }),
+      }),
     /**
      * Add one image after the event's existing ones (the first image is the cover). JPG, PNG or
      * WebP, at most 2 MB — resize before sending. Up to ten per event. With `idempotencyKey`
@@ -2472,6 +2710,29 @@ export const api = {
         `/events/${id}/sales-window`,
         { method: 'PATCH', body: JSON.stringify(body) },
       ),
+    /** Choose the "Only N left" / "Filling fast" badges and thresholds. Allowed while on sale. */
+    setAvailabilityDisplay: (
+      id: string,
+      body: {
+        availabilityDisplay: 'NONE' | 'FILLING_FAST' | 'COUNT' | 'BOTH';
+        fewLeftThreshold: number;
+        fillingFastPercent: number;
+      },
+    ) =>
+      request<{
+        id: string;
+        availabilityDisplay: 'NONE' | 'FILLING_FAST' | 'COUNT' | 'BOTH';
+        fewLeftThreshold: number;
+        fillingFastPercent: number;
+      }>(`/events/${id}/availability-display`, { method: 'PATCH', body: JSON.stringify(body) }),
+    /** An online or hybrid event's join link (owners and managers). Never on a public read. */
+    onlineAccess: (id: string) => request<EventOnlineAccess>(`/events/${id}/online-access`),
+    /** Set the https join link, or remove it with `joinUrl: null`. Holders see the new one. */
+    setOnlineAccess: (id: string, body: { joinUrl: string | null; instructions?: string | null }) =>
+      request<EventOnlineAccess>(`/events/${id}/online-access`, {
+        method: 'PUT',
+        body: JSON.stringify(body),
+      }),
     /** Every image id on the event, exactly once, in the new order; the first is the cover. */
     reorderImages: (id: string, imageIds: string[]) =>
       request<EventGallery>(`/events/${id}/images/order`, {
@@ -2561,8 +2822,13 @@ export const api = {
         method: 'POST',
         body: JSON.stringify({ reason }),
       }),
-    orders: (id: string, params: PageParams & { status?: string; q?: string }) =>
-      request<Paged<OrderRow>>(`/events/${id}/orders${qs(params)}`),
+    orders: (
+      id: string,
+      params: PageParams & { status?: string; q?: string; hideExpired?: boolean },
+    ) =>
+      request<Paged<OrderRow> & { meta: { expiredHidden?: number } }>(
+        `/events/${id}/orders${qs(params)}`,
+      ),
     /** Who booked: filtered and paged on the server, with per-status totals for the filter. */
     attendees: (id: string, params: PageParams & AttendeeFilter) =>
       request<AttendeeList>(`/events/${id}/attendees${qs(params)}`),
@@ -2796,7 +3062,8 @@ export const api = {
         fees: BookingResult['fees'];
         /** Send back on the booking, so a schedule published in between is not charged. */
         feeScheduleVersion?: string | null;
-        coupon: { code: string | null; applied: boolean };
+        /** `message`: why a recognised code did not apply (another event, another currency). */
+        coupon: { code: string | null; applied: boolean; message?: string };
       }>('/bookings/quote', { method: 'POST', body: JSON.stringify(body), auth: false }),
     /** Codes the organizer chose to advertise. Private codes are never listed. */
     offers: (eventSessionId: string) =>
@@ -3032,11 +3299,42 @@ export const api = {
     // India (Razorpay Route) payout account.
     razorpayStatus: (organizerId: string) =>
       request<RazorpayAccountStatus>(`/organizers/${organizerId}/payments/razorpay/status`),
-    razorpayLink: (organizerId: string, linkedAccountId: string) =>
-      request<RazorpayAccountStatus>(`/organizers/${organizerId}/payments/razorpay/account`, {
+    /**
+     * Automatic payouts in India: the Razorpay account ETicketsGo creates from the organizer's
+     * saved details, its status and next step, and what the one form must ask. Organizers never
+     * type a Razorpay account id.
+     */
+    razorpayLinkedAccount: (organizerId: string) =>
+      request<RazorpayLinkedAccountView>(
+        `/organizers/${organizerId}/payments/razorpay/linked-account`,
+      ),
+    submitRazorpayLinkedAccount: (organizerId: string, body: RazorpayLinkedAccountForm) =>
+      request<RazorpayLinkedAccountView>(
+        `/organizers/${organizerId}/payments/razorpay/linked-account`,
+        { method: 'POST', body: JSON.stringify(body) },
+      ),
+    /** Payout setup per provider, for the onboarding checklist. */
+    payoutSetup: (organizerId: string) =>
+      request<PayoutSetupReadModel>(`/organizers/${organizerId}/payments/payout-setup`),
+    /** Automatic payout status of each event. */
+    automaticPayouts: (organizerId: string) =>
+      request<OrganizerAutomaticPayout[]>(`/organizers/${organizerId}/payments/automatic-payouts`),
+    /** "How you get paid": the current model, eligibility and requests. Moves no money. */
+    paymentModel: (organizerId: string) =>
+      request<OrganizerPaymentModelView>(`/organizers/${organizerId}/payment-model`),
+    requestPaymentModel: (
+      organizerId: string,
+      body: { kind: PaymentModelKindValue; reason: string },
+    ) =>
+      request<PaymentModelRequestView>(`/organizers/${organizerId}/payment-model/requests`, {
         method: 'POST',
-        body: JSON.stringify({ linkedAccountId }),
+        body: JSON.stringify(body),
       }),
+    withdrawPaymentModel: (organizerId: string, requestId: string) =>
+      request<PaymentModelRequestView>(
+        `/organizers/${organizerId}/payment-model/requests/${requestId}/withdraw`,
+        { method: 'POST' },
+      ),
   },
 
   admin: {
@@ -3429,6 +3727,21 @@ export const api = {
           { method: 'POST', body: JSON.stringify({ reason }) },
         ),
     },
+    /** What the platform has sent one person or organizer team, and one-to-one messages. */
+    communications: {
+      forUser: (userId: string) =>
+        request<UserCommunications>(`/admin/communications/users/${encodeURIComponent(userId)}`),
+      forOrganization: (organizationId: string) =>
+        request<OrganizationCommunications>(
+          `/admin/communications/organizations/${encodeURIComponent(organizationId)}`,
+        ),
+      /** Needs a recent authenticator code (the shared step-up handler asks for one). */
+      send: (userId: string, body: { subject: string; body: string; organizationId?: string }) =>
+        request<{ messageId: string; status: string }>(
+          `/admin/communications/users/${encodeURIComponent(userId)}/messages`,
+          { method: 'POST', body: JSON.stringify(body) },
+        ),
+    },
     platformAnalytics: () => request<PlatformAnalytics>('/admin/analytics/platform'),
     aiStatus: () => request<AiStatus>('/admin/ai/status'),
     aiUsage: () => request<AiUsageSummary>('/admin/ai/usage'),
@@ -3444,8 +3757,24 @@ export const api = {
       request<AuditSummary>(`/admin/audit/summary${qs(params ?? {})}`),
     /* Every one of these searches in the DATABASE. They used to filter the fetched page. */
     organizers: (
-      params: PageParams & { status?: string; q?: string; country?: string } & AdminGroupFilter,
+      params: PageParams & {
+        status?: string;
+        q?: string;
+        country?: string;
+        legalIdentity?: 'PENDING_REVIEW';
+        /** Pending organizers by application: SUBMITTED is the review queue. */
+        application?: 'SUBMITTED' | 'CORRECTIONS' | 'NOT_SUBMITTED';
+      } & AdminGroupFilter,
     ) => request<Paged<Organization>>(`/admin/organizers${qs(params)}`),
+    /** The organizer's application checklist, every item with what is on file. */
+    organizerApplication: (id: string) =>
+      request<OrganizerApplicationView>(`/admin/organizers/${id}/application`),
+    /** Ask for specific corrections; the organizer is emailed each item with a link. */
+    requestOrganizerCorrections: (id: string, corrections: ApplicationCorrection[]) =>
+      request<OrganizerApplicationView>(`/admin/organizers/${id}/application/corrections`, {
+        method: 'POST',
+        body: JSON.stringify({ corrections }),
+      }),
     /**
      * `overrideReason` approves despite a missing legal identity, on the record (the API needs
      * at least ten characters of it). Omitted, the identity gate holds.
@@ -3546,7 +3875,13 @@ export const api = {
      */
     reviewOrganizerLegalIdentity: (
       id: string,
-      body: { decision: 'APPROVE' | 'REQUEST_CHANGES'; note?: string },
+      body: {
+        decision: 'APPROVE' | 'REQUEST_CHANGES';
+        note?: string;
+        /** A Super Admin approving their own change: needs a reason of 20+ characters. */
+        selfApproval?: boolean;
+        reason?: string;
+      },
     ) =>
       request<{ status: 'APPROVED' | 'CHANGES_REQUESTED'; bankAccountsToReverify: string[] }>(
         `/admin/organizers/${id}/legal-identity/review`,
@@ -3595,9 +3930,88 @@ export const api = {
         method: 'POST',
         body: JSON.stringify({ decision, note, ...(revision ? { revision } : {}) }),
       }),
+    /**
+     * The event's whole life from the audit log, its dates included, oldest first. Needs
+     * EVENT_REVIEW and AUDIT_READ. Answers for archived and deleted events too.
+     */
+    eventHistory: (id: string) =>
+      request<EventHistory>(`/admin/events/${encodeURIComponent(id)}/history`),
+    /** Super admin: what still refers to an event, and whether it can be deleted or archived. */
+    testEventReport: (id: string) =>
+      request<TestEventReport>(`/admin/events/${encodeURIComponent(id)}/test-tools`),
+    /** Super admin, fresh second factor: flag or unflag an event as a test. Audited. */
+    markTestEvent: (id: string, marked: boolean, reason: string) =>
+      request<{ ok: boolean; testMarked: boolean; changed: boolean }>(
+        `/admin/events/${encodeURIComponent(id)}/test-mark`,
+        { method: 'POST', body: JSON.stringify({ marked, reason }) },
+      ),
+    /** Super admin, fresh second factor: archive a test event (typed name and reason). */
+    archiveTestEvent: (id: string, body: { confirmTitle: string; reason: string }) =>
+      request<TestEventActionResult>(`/admin/events/${encodeURIComponent(id)}/test-archive`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    /** Super admin, fresh second factor: delete a DELETABLE test event for good. */
+    deleteTestEvent: (id: string, body: { confirmTitle: string; reason: string }) =>
+      request<TestEventActionResult>(`/admin/events/${encodeURIComponent(id)}/test-delete`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
     /** What changed since the event was last approved, and the revision a decision must name. */
     eventChanges: (id: string) =>
       request<EventReviewState>(`/admin/events/${encodeURIComponent(id)}/changes`),
+    /**
+     * Cancel an event as the platform team: every date still to come is cancelled, every buyer
+     * gets a 100% refund request, and who bears the payment processing fee is recorded. Needs a
+     * fresh second factor (the shared client asks for it).
+     */
+    /** What cancelling would refund and cost, before the admin confirms. Changes nothing. */
+    cancelPreview: (id: string) =>
+      request<EventCancelPreview>(`/admin/events/${encodeURIComponent(id)}/cancel-preview`),
+    cancelEvent: (id: string, body: AdminCancelEventBody) =>
+      request<{ eventId: string; datesCancelled: number; refundsAwaiting?: unknown }>(
+        `/admin/events/${encodeURIComponent(id)}/cancel`,
+        { method: 'POST', body: JSON.stringify(body) },
+      ),
+    /**
+     * The dates of a CANCELLED event never cancelled themselves (the old admin cancel cancelled
+     * none), past ones too, with their paid bookings and refunds: each waits for an admin.
+     */
+    eventRemainingDates: (id: string) =>
+      request<{ dates: RemainingEventDate[] }>(
+        `/admin/events/${encodeURIComponent(id)}/remaining-dates`,
+      ),
+    /**
+     * Decide one remaining date: NOT_HELD cancels it and refunds every buyer 100% (with who bears
+     * the processing fee), TOOK_PLACE keeps it. Needs a fresh second factor.
+     */
+    resolveEventDate: (id: string, sessionId: string, body: ResolveEventDateBody) =>
+      request<{ sessionId: string; outcome: 'NOT_HELD' | 'TOOK_PLACE'; changed: boolean }>(
+        `/admin/events/${encodeURIComponent(id)}/dates/${encodeURIComponent(sessionId)}/resolve`,
+        { method: 'POST', body: JSON.stringify(body) },
+      ),
+    /** Cancellation processing costs: the admin Cancellation costs page. */
+    cancellationCosts: {
+      list: (params: CancellationCostQuery = {}) =>
+        request<CancellationCostPage>(
+          `/admin/payments/cancellation-costs${qs(params as Record<string, unknown>)}`,
+        ),
+      enterFee: (id: string, body: { amountMinor: number; evidenceRef: string; reason: string }) =>
+        request<CancellationCostRow>(
+          `/admin/payments/cancellation-costs/${encodeURIComponent(id)}/fee`,
+          { method: 'POST', body: JSON.stringify(body) },
+        ),
+      decide: (id: string, body: { costBearer: CancellationCostBearer; reason: string }) =>
+        request<CancellationCostRow>(
+          `/admin/payments/cancellation-costs/${encodeURIComponent(id)}/decide`,
+          { method: 'POST', body: JSON.stringify(body) },
+        ),
+      waive: (id: string, body: { reason: string }) =>
+        request<CancellationCostRow>(
+          `/admin/payments/cancellation-costs/${encodeURIComponent(id)}/waive`,
+          { method: 'POST', body: JSON.stringify(body) },
+        ),
+    },
     /** `reason` is recorded in the audit log beside the change. */
     setEventStatus: (id: string, status: string, reason?: string) =>
       request<OrgEventDetail>(`/admin/events/${id}/status`, {
@@ -3666,10 +4080,17 @@ export const api = {
      * Prepare the organizer's payout without the organizer: one consolidated payout per currency
      * (or for one event). Sends no money. Asks for a fresh second factor (shared step-up handler).
      */
-    preparePayout: (organizationId: string, eventId?: string) =>
+    preparePayout: (
+      organizationId: string,
+      eventId?: string,
+      opts: { companyFunds?: boolean } = {},
+    ) =>
       request<Payout[]>(`/admin/payouts/organizations/${organizationId}/prepare`, {
         method: 'POST',
-        body: JSON.stringify(eventId ? { eventId } : {}),
+        body: JSON.stringify({
+          ...(eventId ? { eventId } : {}),
+          ...(opts.companyFunds ? { companyFunds: true } : {}),
+        }),
       }),
     payout: (id: string) => request<PayoutDetail>(`/admin/payouts/${id}`),
     /** Which of a payout's payments the provider has settled to the platform. Read only. */
@@ -3677,8 +4098,7 @@ export const api = {
       request<ProviderFundsReport>(`/admin/payouts/${id}/provider-funds`),
     /**
      * `amountConfirmedMinor` (the amount typed again) is refused when it differs from the payout.
-     * `soleOperatorAttestation` is needed only when the payer also verified the bank account and
-     * founder-operated controls are on; the refusal (SEPARATION_OF_DUTIES) says what is missing.
+     * `companyFunds` (Super Admin only): pay before the provider has settled, from company funds.
      */
     markPayoutPaid: (
       id: string,
@@ -3686,7 +4106,7 @@ export const api = {
         reference?: string;
         note?: string;
         amountConfirmedMinor?: number;
-        soleOperatorAttestation?: boolean;
+        companyFunds?: boolean;
       } = {},
     ) =>
       request<Payout>(`/admin/payouts/${id}/pay`, { method: 'POST', body: JSON.stringify(body) }),
@@ -3749,7 +4169,13 @@ export const api = {
         body: JSON.stringify({ reason }),
       }),
     payoutSettings: () => request<PayoutSettings>('/admin/payout-settings'),
-    payoutAccounts: () => request<PayoutAccount[]>('/admin/payouts/accounts'),
+    /** Masked. With an organization id, only that organizer's accounts (one per currency). */
+    payoutAccounts: (organizationId?: string) =>
+      request<PayoutAccount[]>(
+        organizationId
+          ? `/admin/payouts/accounts?organizationId=${encodeURIComponent(organizationId)}`
+          : '/admin/payouts/accounts',
+      ),
     /** What an organizer still has to complete, as the organizer's own console shows it. */
     organizerReadiness: (id: string) =>
       request<OrganizationReadiness>(`/admin/organizers/${id}/readiness`),
@@ -3883,6 +4309,75 @@ export const api = {
      * change through `feeSchedules` (draft, submit, approve); the old single-band writes answer
      * 410 Gone.
      */
+    /**
+     * The payment processing fee per market. Changing one needs the fee-schedule duties and a
+     * fresh second factor (the shared step-up handler asks), a reason, and the rate last read.
+     */
+    processingFees: {
+      list: () => request<{ markets: ProcessingFeeMarket[] }>('/admin/processing-fees'),
+      update: (
+        currency: string,
+        body: {
+          percentBps: number;
+          fixedMinor: number;
+          mode?: ProcessingFeeMode;
+          provider?: ProviderRates;
+          reason: string;
+          expected: {
+            percentBps: number;
+            fixedMinor: number;
+            mode?: ProcessingFeeMode;
+            provider?: ProviderRates;
+          };
+        },
+      ) =>
+        request<ProcessingFeeMarket>(`/admin/processing-fees/${encodeURIComponent(currency)}`, {
+          method: 'PUT',
+          body: JSON.stringify(body),
+        }),
+    },
+    /** Featured-spot requests (Super Admin only). */
+    featured: {
+      list: (status?: FeaturedRequestStatusValue | 'ALL') =>
+        request<FeaturedAdminRow[]>(`/admin/featured-requests${qs({ status })}`),
+      approve: (id: string, body: { from: string; until: string; note?: string | null }) =>
+        request<{ id: string; status: 'APPROVED' }>(
+          `/admin/featured-requests/${encodeURIComponent(id)}/approve`,
+          { method: 'POST', body: JSON.stringify(body) },
+        ),
+      end: (id: string) =>
+        request<{ id: string; status: 'APPROVED'; endedAt: string }>(
+          `/admin/featured-requests/${encodeURIComponent(id)}/end`,
+          { method: 'POST' },
+        ),
+      reject: (id: string, reason: string) =>
+        request<{ id: string; status: 'REJECTED' }>(
+          `/admin/featured-requests/${encodeURIComponent(id)}/reject`,
+          { method: 'POST', body: JSON.stringify({ reason }) },
+        ),
+    },
+    /** The mobile app version settings (Super Admin to change; a fresh second factor is asked). */
+    appVersions: {
+      list: () => request<{ platforms: AppVersionSetting[] }>('/admin/app-versions'),
+      update: (
+        platform: 'android' | 'ios',
+        body: {
+          latestVersion: string;
+          minimumSupportedVersion: string;
+          storeUrl: string;
+          mandatoryEnabled: boolean;
+          message: string | null;
+          liveInStore: boolean;
+        },
+      ) =>
+        request<AppVersionSetting>(`/admin/app-versions/${platform}`, {
+          method: 'PUT',
+          body: JSON.stringify(body),
+        }),
+      /** Back to "not configured": no update prompt, nothing forced. */
+      reset: (platform: 'android' | 'ios') =>
+        request<AppVersionSetting>(`/admin/app-versions/${platform}`, { method: 'DELETE' }),
+    },
     feeRules: (opts: { includeDeleted?: boolean } = {}) =>
       request<FeeRule[]>(`/admin/fee-rules${opts.includeDeleted ? '?includeDeleted=true' : ''}`),
 
@@ -3941,6 +4436,46 @@ export const api = {
           method: 'POST',
           body: JSON.stringify({ reason }),
         }),
+      /** Lift a hold; an automatic settlement is then paid by the job when due. */
+      releaseHold: (id: string, note?: string) =>
+        request<SettlementRow>(`/admin/settlements/${id}/release-hold`, {
+          method: 'POST',
+          body: JSON.stringify({ note }),
+        }),
+      /** Pay an automatic settlement now (finished event; skips the holding period). */
+      payNow: (id: string, note?: string) =>
+        request<SettlementRow>(`/admin/settlements/${id}/pay-now`, {
+          method: 'POST',
+          body: JSON.stringify({ note }),
+        }),
+      /** An organizer's automatic payout state per provider account. */
+      /** Super Admin override: connect an existing Razorpay linked account id. */
+      linkRazorpayAccount: (organizationId: string, linkedAccountId: string) =>
+        request<RazorpayAccountStatus>(
+          `/admin/settlements/organizations/${organizationId}/razorpay-linked-account`,
+          { method: 'POST', body: JSON.stringify({ linkedAccountId }) },
+        ),
+      /** Organizer payment model requests (Super Admin queue). A decision moves no money. */
+      paymentModelRequests: (status?: PaymentModelRequestStatusValue) =>
+        request<AdminPaymentModelRequests>(`/admin/payment-model-requests${qs({ status })}`),
+      decidePaymentModelRequest: (id: string, decision: 'approve' | 'reject', reason: string) =>
+        request<PaymentModelRequestView>(`/admin/payment-model-requests/${id}/${decision}`, {
+          method: 'POST',
+          body: JSON.stringify({ reason }),
+        }),
+      automaticPayoutsFor: (organizationId: string) =>
+        request<AdminAutomaticPayouts>(
+          `/admin/settlements/organizations/${organizationId}/automatic-payouts`,
+        ),
+      /** Automatic payouts on/off for an organizer's verified provider account (new events only). */
+      setAutomaticPayouts: (
+        organizationId: string,
+        body: { provider: 'stripe' | 'razorpay'; enabled: boolean },
+      ) =>
+        request<{ organizationId: string; provider: string; automaticPayoutsAt: string | null }>(
+          `/admin/settlements/organizations/${organizationId}/automatic-payouts`,
+          { method: 'POST', body: JSON.stringify(body) },
+        ),
     },
 
     // ─── Runtime payment configuration (admin) ───
@@ -4104,6 +4639,21 @@ export const api = {
       resolvedWithoutEvidence: () =>
         request<DiscrepancyRow[]>('/admin/payments/finance/resolved-without-evidence'),
       csvUrl: () => `${apiUrl()}/admin/payments/finance/discrepancies.csv`,
+      /** Stripe money position: organizer liabilities, reserve, company funds, earnings payouts. */
+      position: () => request<MoneyPosition>('/admin/payments/finance/position'),
+      /** Clear a Stripe webhook event holding the sweep (Super Admin, step-up MFA, reason). */
+      webhooks: {
+        retry: (id: string, reason: string) =>
+          request<{ id: string; processingStatus: string | null; errorMessage: string | null }>(
+            `/admin/payments/finance/webhooks/${encodeURIComponent(id)}/retry`,
+            { method: 'POST', body: JSON.stringify({ reason }) },
+          ),
+        markReviewed: (id: string, reason: string) =>
+          request<{ id: string; processingStatus: string }>(
+            `/admin/payments/finance/webhooks/${encodeURIComponent(id)}/mark-reviewed`,
+            { method: 'POST', body: JSON.stringify({ reason }) },
+          ),
+      },
       /** Captured payments no booking applied, and the work of returning or applying them. */
       lateCaptures: {
         list: () => request<LateCaptureRow[]>('/admin/payments/late-captures'),
@@ -4169,11 +4719,11 @@ export const api = {
 
     // ─── Business-operations reports (admin-only, read-only) ───
     reports: {
-      dailyRevenue: (params?: ReportRange) =>
+      dailyRevenue: (params?: PerformanceReportRange) =>
         request<DailyRevenueReport>(`/admin/reports/daily-revenue${qs(params ?? {})}`),
-      byMarket: (params?: ReportRange) =>
+      byMarket: (params?: PerformanceReportRange) =>
         request<MarketRevenueReport>(`/admin/reports/by-market${qs(params ?? {})}`),
-      organizerRevenue: (params?: ReportRange & { limit?: number }) =>
+      organizerRevenue: (params?: PerformanceReportRange & { limit?: number }) =>
         request<OrganizerRevenueReport>(`/admin/reports/organizer-revenue${qs(params ?? {})}`),
       settlement: () => request<SettlementReport>('/admin/reports/settlement'),
       refunds: (params?: ReportRange) =>
@@ -4181,22 +4731,25 @@ export const api = {
       platformFees: (params?: ReportRange) =>
         request<PlatformFeesReport>(`/admin/reports/platform-fees${qs(params ?? {})}`),
       tax: (params?: ReportRange) => request<TaxReport>(`/admin/reports/tax${qs(params ?? {})}`),
-      topExperiences: (params?: ReportRange & { limit?: number }) =>
+      topExperiences: (params?: PerformanceReportRange & { limit?: number }) =>
         request<TopExperiencesReport>(`/admin/reports/top-experiences${qs(params ?? {})}`),
-      growth: (params?: ReportRange) =>
+      growth: (params?: PerformanceReportRange) =>
         request<GrowthReport>(`/admin/reports/growth${qs(params ?? {})}`),
-      paymentHealth: (params?: ReportRange) =>
+      paymentHealth: (params?: PerformanceReportRange) =>
         request<PaymentHealthReport>(`/admin/reports/payment-health${qs(params ?? {})}`),
 
       /** Absolute URL for a report's CSV export (bearer auth still required). */
-      csvUrl: (report: ReportCsvName, params?: ReportRange & { limit?: number }) =>
+      csvUrl: (report: ReportCsvName, params?: PerformanceReportRange & { limit?: number }) =>
         `${apiUrl()}/admin/reports/${report}${qs({ ...(params ?? {}), format: 'csv' })}`,
 
       /**
        * Fetch a report's CSV with the bearer token and trigger a browser download.
        * Used instead of a naked link so the admin-gated endpoint stays authorized.
        */
-      downloadCsv: async (report: ReportCsvName, params?: ReportRange & { limit?: number }) => {
+      downloadCsv: async (
+        report: ReportCsvName,
+        params?: PerformanceReportRange & { limit?: number },
+      ) => {
         const res = await fetch(
           `${apiUrl()}/admin/reports/${report}${qs({ ...(params ?? {}), format: 'csv' })}`,
           { headers: tokenStore.access ? { authorization: `Bearer ${tokenStore.access}` } : {} },
@@ -4207,7 +4760,7 @@ export const api = {
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `${report}.csv`;
+        a.download = params?.excludeTestEvents ? `${report}_no-test-events.csv` : `${report}.csv`;
         document.body.appendChild(a);
         a.click();
         a.remove();
@@ -4398,6 +4951,12 @@ export interface EventGallery {
 /** What kind of content a listing is, outside production. See the API's common/content-label.ts. */
 export type ContentLabel = 'DEMO' | 'TEST';
 
+/**
+ * How a market shows prices (#785). 'all_in': the total with every mandatory fee is THE price,
+ * the breakdown secondary (US, FTC 16 CFR 464). 'itemised': the ticket price, fees at checkout.
+ */
+export type PriceDisplayMode = 'all_in' | 'itemised';
+
 export interface PublicEventCard {
   id: string;
   /**
@@ -4428,6 +4987,22 @@ export interface PublicEventCard {
   nextSessionAt: string | null;
   fromPriceMinor: number | null;
   currency: string;
+  /**
+   * How `fromPriceMinor` was worked out for the event's market (#785): 'all_in' (the US: the
+   * price includes every mandatory fee) or 'itemised' (fees shown at checkout). Absent on an
+   * older API or a saved card, which reads as 'itemised'.
+   */
+  priceDisplayMode?: PriceDisplayMode;
+  /**
+   * True only when `fromPriceMinor` includes every mandatory fee (#785). In an all-in market a
+   * number without this is never shown (a saved card from before, say): "See prices" instead.
+   */
+  fromPriceIncludesFees?: boolean;
+  /**
+   * True in an all-in market when the event has a paid ticket but no honest all-in figure
+   * (#785 phase 2): `fromPriceMinor` is null and the card says "See prices". Absent: false.
+   */
+  fromPriceWithheld?: boolean;
   /** The organizer's image, as a path for `apiAssetUrl`. Absent on saved cards from before. */
   imagePath?: string | null;
   /** The cover's copies; see `eventImageSource`. Absent on saved cards from before. */
@@ -4471,6 +5046,8 @@ export interface PublicEvent extends EventDetails {
   description: string | null;
   refundPolicy: string | null;
   feeMode: string;
+  /** How this event's prices are shown (#785). Absent on an older API: 'itemised'. */
+  priceDisplayMode?: PriceDisplayMode;
   /** Nobody is charged: no checkout, no fees, tickets issued the moment they book. */
   isFree: boolean;
   /** The organizer takes cash at the venue, so the buyer may reserve and pay on arrival. */
@@ -4543,10 +5120,17 @@ export interface PublicEvent extends EventDetails {
     salesCloseAt?: string;
     /** The session is already running (it is listed only while its sales are open). */
     started?: boolean;
+    /** "Only N left" / "Filling fast" for this date, as the organizer set it; null shows nothing. */
+    availabilityBadge?: PublicAvailabilityBadge | null;
     ticketTypes: {
       id: string;
       name: string;
       priceMinor: number;
+      /**
+       * One ticket with every mandatory fee in it (booking + processing), as checkout charges
+       * it, where the market shows prices all-in (#785). Null or absent elsewhere.
+       */
+      allInPriceMinor?: number | null;
       currency: string;
       maxPerOrder: number;
       available: number;
@@ -4556,18 +5140,34 @@ export interface PublicEvent extends EventDetails {
       saleState?: 'ON_SALE' | 'NOT_YET' | 'CLOSED';
       /** When sales open, only for NOT_YET. */
       salesStartAt?: string | null;
+      /** The badge to show on this ticket (see `availabilityBadge` in shared-types). */
+      availabilityBadge?: PublicAvailabilityBadge | null;
+      /** The organizer lets the page say how many are left (`available`). Absent on an older API. */
+      showCount?: boolean;
     }[];
   }[];
   attendanceMode?: 'IN_PERSON' | 'ONLINE' | 'HYBRID';
 }
+
+/** The scarcity badge the API computed for a ticket or a date. */
+export type PublicAvailabilityBadge =
+  { kind: 'FEW_LEFT'; count: number } | { kind: 'FILLING_FAST' };
 
 export interface BookingRequest {
   eventSessionId: string;
   items: { ticketTypeId: string; quantity: number; seatIds?: string[] }[];
   addOns?: { addOnId: string; quantity: number }[];
   bundles?: { bundleId: string; quantity: number }[];
-  buyerName: string;
-  buyerEmail: string;
+  /**
+   * Required by POST /bookings/guest. The signed-in route takes both from the account when
+   * they are left out (a phone-registered customer is never asked for an email to buy).
+   */
+  buyerName?: string;
+  buyerEmail?: string;
+  /** Guest checkout only: the buyer's mobile number, E.164. Required by POST /bookings/guest. */
+  buyerPhone?: string;
+  /** The tracked share link the visit came from (`whatsapp`, `qr`, ...). The API keeps only listed values. */
+  source?: string;
   couponCode?: string;
   /** Ask to pay in cash at the venue. Refused unless the organizer has enabled it. */
   paymentMethod?: 'ONLINE' | 'CASH';
@@ -4627,6 +5227,14 @@ export interface BookingResult {
   /** Null for a free or cash booking: there is no Payment row, and no checkout to send to. */
   payment: { id: string; status: string } | null;
 }
+/** The organizer's view of an online event's join link. */
+export interface EventOnlineAccess {
+  attendanceMode: 'IN_PERSON' | 'ONLINE' | 'HYBRID';
+  joinUrl: string | null;
+  instructions: string | null;
+  updatedAt: string | null;
+}
+
 export interface BookingDetail {
   id: string;
   reference: string | null;
@@ -4634,6 +5242,13 @@ export interface BookingDetail {
   holdExpiresAt: string;
   /** A payment that reached us after this booking ended, and its refund. Absent on older APIs. */
   latePayment?: import('@eticketsgo/shared-types').LatePaymentView | null;
+  /** The join link of an online event, for a valid holder. Absent on older APIs. */
+  onlineAccess?: import('@eticketsgo/shared-types').OnlineJoinAccess | null;
+  /**
+   * Set when the show (or the whole event) was cancelled: which, and where the refund stands.
+   * The booking and its tickets keep their own statuses until the refund runs. Absent on older APIs.
+   */
+  showCancellation?: import('@eticketsgo/shared-types').ShowCancellation | null;
   totalMinor: number;
   subtotalMinor: number;
   bookingFeeMinor: number;
@@ -4677,7 +5292,7 @@ export interface BookingDetail {
     /** Who ran it. The confirmation offers to follow them. */
     organization?: { id: string; name: string };
   };
-  eventSession: { id: string; startsAt: string };
+  eventSession: { id: string; startsAt: string; status?: string };
   items: {
     kind?: string;
     quantity: number;
@@ -4765,7 +5380,9 @@ export interface BookingSummary {
   reference: string | null;
   status: string;
   event: { title: string; slug: string };
-  eventSession: { startsAt: string };
+  eventSession: { startsAt: string; status?: string };
+  /** Set when the show (or the whole event) was cancelled. Absent on older APIs. */
+  showCancellation?: import('@eticketsgo/shared-types').ShowCancellation | null;
   _count: { tickets: number };
   /**
    * The zone the show time is displayed in — the same value `BookingDetail.timeZone` carries,
@@ -4790,6 +5407,11 @@ export interface WalletTicket {
   qrDataUrl: string | null;
   /** Withheld (null) from a buyer who has transferred the ticket to someone else. */
   qrToken?: string | null;
+  /**
+   * Set when the show (or the whole event) was cancelled. The ticket cannot be used and the
+   * API sends no code for it. Absent on older APIs.
+   */
+  showCancellation?: { scope: import('@eticketsgo/shared-types').ShowCancellationScope } | null;
   // Booking-grouping + seat/screen context. Additive — older API responses (and
   // older cached payloads) omit these, so every consumer must treat them as
   // optional and fall back gracefully.
@@ -5137,7 +5759,15 @@ export interface LegalIdentityReview {
   changedAt: string | null;
   changedByUserId: string | null;
   note: string | null;
+  /**
+   * The admin reading this belongs to the organization. The API refuses any decision from a
+   * member (Super Admin or not), so the console says so instead of offering one.
+   */
+  viewerIsMember?: boolean;
 }
+
+/** The organizer application checklist, as GET /organizations/:id/application returns it. */
+export type OrganizerApplicationView = OrganizerApplication & { organizationId: string };
 
 export interface OrganizationLegalIdentity extends OrganizationLegalIdentityFields {
   /** Human-readable labels for the fields still blank. */
@@ -5176,6 +5806,8 @@ export interface Organization {
    * and it cannot be made from a name and a join date.
    */
   openComplaints?: number;
+  /** On the admin list: the stage the organizer sees (never "pending" before they applied). */
+  applicationStage?: OrganizerApplicationStage;
   contactEmail: string | null;
   createdAt: string;
   /**
@@ -5263,7 +5895,7 @@ export interface CashBooking {
   id: string;
   reference: string | null;
   buyerName: string;
-  buyerEmail: string;
+  buyerEmail: string | null;
   totalMinor: number;
   currency: string;
   status: string;
@@ -5536,6 +6168,62 @@ export interface Coupon {
   /** Whether buyers are shown this code at checkout. */
   isPublic?: boolean;
   publicLabel?: string | null;
+  /** The one event this code applies to; null = every event of the organization. */
+  eventId?: string | null;
+  event?: { id: string; title: string } | null;
+}
+export type PaymentModelKindValue = 'EARLIER_PAYOUTS' | 'DIRECT_COLLECTION';
+export type PaymentModelRequestStatusValue = 'PENDING' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN';
+export interface PaymentModelEligibilityCheck {
+  code:
+    'ORGANIZATION_APPROVED' | 'PROVIDER_ACCOUNT_VERIFIED' | 'NO_OPEN_DISPUTE' | 'COMPLETED_EVENTS';
+  ok: boolean;
+  label: string;
+}
+export interface PaymentModelEligibility {
+  eligible: boolean;
+  provider: 'razorpay' | 'stripe' | null;
+  completedEvents: number;
+  minCompletedEvents: number;
+  checks: PaymentModelEligibilityCheck[];
+}
+export interface PaymentModelRequestView {
+  id: string;
+  kind: PaymentModelKindValue;
+  kindLabel: string;
+  status: PaymentModelRequestStatusValue;
+  /** "Approved - not switched on yet. ..." for an approved request. */
+  statusText: string;
+  reason: string;
+  requestedAt: string;
+  decidedAt: string | null;
+  decisionReason: string | null;
+  withdrawnAt: string | null;
+}
+export interface PaymentModelCurrent {
+  code: 'STANDARD';
+  label: string;
+  description: string;
+}
+export type OrganizerPaymentModelView =
+  | { enabled: false; currentModel: PaymentModelCurrent }
+  | {
+      enabled: true;
+      currentModel: PaymentModelCurrent;
+      eligibility: PaymentModelEligibility;
+      openRequest: PaymentModelRequestView | null;
+      requests: PaymentModelRequestView[];
+    };
+export interface AdminPaymentModelRequests {
+  enabled: boolean;
+  data: Array<
+    PaymentModelRequestView & {
+      organizationId: string;
+      organizationName: string;
+      country: string | null;
+      eligibilityAtRequest: PaymentModelEligibility | null;
+    }
+  >;
 }
 export interface CreateCouponBody {
   organizationId: string;
@@ -5550,6 +6238,8 @@ export interface CreateCouponBody {
   publicLabel?: string;
   startsAt?: string;
   endsAt?: string;
+  /** One of the organization's events; omitted or null = all of them. */
+  eventId?: string | null;
 }
 export interface UpdateCouponBody {
   value?: number;
@@ -5561,6 +6251,8 @@ export interface UpdateCouponBody {
   startsAt?: string | null;
   endsAt?: string | null;
   status?: 'ACTIVE' | 'INACTIVE';
+  /** One event, or null for all of them. Omitted: unchanged. */
+  eventId?: string | null;
 }
 
 export type MovieStatusValue = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
@@ -5793,6 +6485,14 @@ interface SeatLayoutBase {
   seatMapId: string;
   /** The VENUE's country, for anything that must behave differently by market. */
   country: string | null;
+  /** How this show's prices are shown (#785). Absent on an older API: 'itemised'. */
+  priceDisplayMode?: PriceDisplayMode;
+  /**
+   * In an all-in market, each face price on this map (a category's, a block's from/to, a
+   * zone's) with its one-ticket all-in price, keyed by the face price in minor units. Null or
+   * absent where prices are itemised.
+   */
+  allInPriceMinorByPrice?: Record<string, number> | null;
   /** `id` is the seat category id; `ticketTypeId` is the session's price tier for it. */
   categories: {
     id: string;
@@ -6135,8 +6835,14 @@ export interface PublicShowRow {
   /** From the film: every screening of a film reports the same language today. */
   language: string;
   currency: string;
-  /** The cheapest ticket, as advertised (all-in where the fee mode requires it). */
+  /** The cheapest ticket, as advertised (all-in where the market requires it). */
   fromPriceMinor: number | null;
+  /** 'all_in' when `fromPriceMinor` includes every mandatory fee (#785). Absent: 'itemised'. */
+  priceDisplayMode?: PriceDisplayMode;
+  /** As on an event card: true only when `fromPriceMinor` includes every mandatory fee. */
+  fromPriceIncludesFees?: boolean;
+  /** As on an event card: a paid show with no honest all-in figure; the pill says "See prices". */
+  fromPriceWithheld?: boolean;
   seatingType: 'RESERVED' | 'GENERAL_ADMISSION';
   availability: ShowAvailability;
   /** Null for general admission, which has no seat rows. */
@@ -6187,6 +6893,8 @@ export interface PublicShowSummary {
     /** False means the organizer takes no cancellations for this event. */
     refundsEnabled: boolean;
   };
+  /** Who sells the show. Optional: an older API sends nothing. */
+  organizer?: { name: string };
   /** Set for a film screening whose film is published. */
   movie: {
     slug: string;
@@ -6224,6 +6932,52 @@ export interface OrgEventRow {
   createdAt: string;
   venue: { name: string; city: string };
   _count: { sessions: number; bookings: number };
+  /**
+   * What "Delete" does to it: removes a draft nobody else has seen (DELETE), or archives an
+   * event a reviewer has seen (ARCHIVE). Archived events are not in the list.
+   */
+  removal?: EventRemovalMode;
+}
+/** See `OrgEventRow.removal`. */
+export type EventRemovalMode = 'DELETE' | 'ARCHIVE';
+/** What "Delete" did. `ARCHIVED`: kept for the platform team, hidden from buyers and the list. */
+export interface EventRemoveResult {
+  ok: boolean;
+  outcome: 'DELETED' | 'ARCHIVED';
+  eventId: string;
+}
+/** One audit row in an event's history, as the admin console reads it. */
+export interface EventHistoryEntry {
+  id: string;
+  action: string;
+  createdAt: string;
+  /** `Event`, or `EventSession` for something done to one of its dates. */
+  entityType: string;
+  entityId: string | null;
+  /** `role`: the organizer role in this organization, or ADMIN / SUPER_ADMIN for staff. */
+  actor: { email: string; fullName: string; role: string | null } | null;
+  /** For a row about one date: when that date starts now. */
+  session?: { startsAt: string } | null;
+  metadata?: Record<string, unknown> | null;
+}
+/** An event's whole life, oldest first. `event` is null once the event is deleted. */
+export interface EventHistory {
+  event: {
+    id: string;
+    title: string;
+    status: string;
+    organizationId: string;
+    archivedAt: string | null;
+    archivedByUserId: string | null;
+    archiveReason: string | null;
+  } | null;
+  eventId: string;
+  /** The event's title, or for a deleted one the title its audit rows recorded. */
+  title: string | null;
+  /** The venue's zone, to show a moved date's times at the venue. */
+  timeZone: string | null;
+  entries: EventHistoryEntry[];
+  truncated: boolean;
 }
 /** One session on the organizer calendar, with its event and venue. */
 export interface OrganizerCalendarSession {
@@ -6286,6 +7040,89 @@ export interface OrganizerSessionSaleEligibility {
   openTicketTypeIds: string[];
   closedTicketTypeIds: string[];
   eventId: string;
+}
+export interface MarketingOverview {
+  activeCoupons: number;
+  followers: number;
+  campaignsLast30Days: number;
+}
+export interface ShareResultRow {
+  eventId: string;
+  eventTitle: string;
+  /** A tracked channel (whatsapp, instagram, facebook, x, email, qr) or null: no tracked link. */
+  source: string | null;
+  currency: string;
+  bookings: number;
+  tickets: number;
+  ticketRevenueMinor: number;
+}
+/** One follower push: counts only. `opened` is null because taps are not reported. */
+export interface FollowerPushSummary {
+  id: string;
+  eventId: string;
+  status: 'SCHEDULED' | 'QUEUED' | 'SKIPPED';
+  sendAt: string;
+  confirmedAt: string;
+  eligible: number;
+  queued: number | null;
+  sent: number;
+  failed: number;
+  pending: number;
+  opened: number | null;
+  skipReason: string | null;
+}
+export type FollowerPushPreview =
+  | { enabled: false }
+  | {
+      enabled: true;
+      recipients: number;
+      canSend: boolean;
+      block: string | null;
+      blockText: string | null;
+      usedInWindow: number;
+      limit: number;
+      windowDays: number;
+      sendAt: string | null;
+      timeZone: string | null;
+      preview: { title: string; eventTitle: string; startsAt: string | null };
+      announcement: FollowerPushSummary | null;
+    };
+export interface FollowerPushResult extends FollowerPushSummary {
+  eventTitle: string;
+  /** Confirmed bookings tagged `push`, per currency. Ticket value before refunds. */
+  sales: { currency: string; bookings: number; tickets: number; ticketRevenueMinor: number }[];
+}
+export type FeaturedRequestStatusValue = 'PENDING' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN';
+export interface FeaturedRequestRow {
+  id: string;
+  eventId: string;
+  status: FeaturedRequestStatusValue;
+  preferredFrom: string | null;
+  preferredUntil: string | null;
+  note: string | null;
+  decisionReason: string | null;
+  approvedFrom: string | null;
+  approvedUntil: string | null;
+  /** Set when a Super Admin ended the spot before its end date. */
+  endedAt?: string | null;
+  createdAt: string;
+  decidedAt: string | null;
+}
+export interface FeaturedForEvent {
+  eventStatus: string;
+  /** A film: it lives on the Movies pages, so it cannot be featured on the home page. */
+  isFilm?: boolean;
+  featuredFrom: string | null;
+  featuredUntil: string | null;
+  requests: FeaturedRequestRow[];
+}
+export interface FeaturedAdminRow extends FeaturedRequestRow {
+  eventTitle: string;
+  eventSlug: string;
+  eventStatus: string;
+  organizerName: string;
+  city: string;
+  country: string;
 }
 export interface EventPromotion {
   eventId: string;
@@ -6412,13 +7249,35 @@ export interface EventCancelPreview {
   alreadyInRefund: number;
   free: number;
   cash: { count: number; totals: CurrencyTotal[] };
+  /** What cancelling costs the organizer in payment processing. Absent from an older API. */
+  processingCost?: ProcessingCostPreview;
+}
+/**
+ * The payment processing fee the provider keeps on each paid online booking a cancellation
+ * refunds, which the organizer who cancels pays in every fee mode. Each fee is the provider's
+ * actual one (recorded, or read from the provider) or else an estimate at its published rate;
+ * `basis` counts which. `estimated`: some figure is an estimate, or a booking was already partly
+ * refunded; the provider's figure is what is finally charged.
+ */
+export interface ProcessingCostPreview {
+  count: number;
+  totals: CurrencyTotal[];
+  estimated: boolean;
+  /** The organizer's own platform fee on those bookings, handed back on their cancellation. */
+  organizerFeesBack?: CurrencyTotal[];
+  /** Of `count`, bookings already partly refunded (their figures are estimates). */
+  partlyRefunded?: number;
+  /** Of `count`: fees recorded, read from the provider, estimated, or nil. Absent: older API. */
+  basis?: { recorded: number; lookedUp: number; estimated: number; noFee: number };
+  /** The published rates behind the estimated fees, one short line each. */
+  estimateRates?: string[];
 }
 /** A cancelled cash booking: the money to hand back at the counter, or handed back. */
 export interface CashReturnRow {
   bookingId: string;
   reference: string | null;
   buyerName: string;
-  buyerEmail: string;
+  buyerEmail: string | null;
   amountMinor: number;
   currency: string;
   eventId: string;
@@ -6492,6 +7351,12 @@ export interface OrgEventDetail extends EventDetails {
   /** Keep selling after a session starts, until this many minutes before its end. */
   sellDuringEvent?: boolean;
   sellDuringEventStopMinutes?: number;
+  /** What the event page says about tickets left (NONE, FILLING_FAST, COUNT, BOTH). */
+  availabilityDisplay?: 'NONE' | 'FILLING_FAST' | 'COUNT' | 'BOTH';
+  /** "Only N left" shows at or below this many (1-100). */
+  fewLeftThreshold?: number;
+  /** "Filling fast" shows once this percent is sold (50-95). */
+  fillingFastPercent?: number;
   publishedAt: string | null;
   reviewNote: string | null;
   venue: Venue;
@@ -6511,6 +7376,12 @@ export interface OrgEventDetail extends EventDetails {
   pausedByAdmin?: boolean;
   /** The platform team's reason for that pause, in their words. Null when not paused by them. */
   pausedByAdminReason?: string | null;
+  /** What "Delete" does; null once archived. See `OrgEventRow.removal`. */
+  removal?: EventRemovalMode | null;
+  /** Set when the event is ARCHIVED: when, by whom (a user id) and why. */
+  archivedAt?: string | null;
+  archivedByUserId?: string | null;
+  archiveReason?: string | null;
 }
 /** What resuming did: `sentForReview` when edits made while paused sent it to the review queue. */
 export type EventResumeResult = OrgEventDetail & { sentForReview: boolean };
@@ -6616,6 +7487,9 @@ export interface AttendeeRow {
   bookedAt: string;
   buyerName: string;
   buyerEmail: string | null;
+  /** The mobile number a guest gave at checkout (E.164). Null for gate staff, account bookings
+   *  and older bookings; optional so an older API without the field reads as null. */
+  buyerPhone?: string | null;
   attendeeName: string | null;
   attendeeEmail: string | null;
   attendeePhone: string | null;
@@ -6787,30 +7661,11 @@ export interface ReconciliationQuery {
 }
 
 export type WalletPassProviderName = 'apple' | 'google';
-export type WalletPassStatus = 'unavailable' | 'sandbox' | 'configured';
+export type WalletPassStatus = 'unavailable' | 'configured';
 export interface WalletProviderStatusRow {
   provider: WalletPassProviderName;
   status: WalletPassStatus;
-  mode: 'sandbox' | 'production';
 }
-export type WalletPassResponse =
-  | { available: false; provider: WalletPassProviderName; status: 'unavailable'; reason: string }
-  | {
-      available: true;
-      eligible: false;
-      provider: WalletPassProviderName;
-      status: string;
-      reason: string;
-    }
-  | {
-      available: true;
-      eligible: true;
-      provider: WalletPassProviderName;
-      status: WalletPassStatus;
-      mode: 'sandbox' | 'production';
-      descriptor: Record<string, unknown>;
-      note: string;
-    };
 
 export type AlertSeverity = 'critical' | 'warning' | 'info';
 export interface CommandCenterAlertRow {
@@ -7345,7 +8200,7 @@ export interface Payout {
   } | null;
   /**
    * Recorded paid under founder-operated controls: the person who verified the bank account
-   * also recorded the payment, after the organizer's confirmation and the 48-hour wait.
+   * also recorded the payment.
    */
   soleOperator?: boolean;
   /**
@@ -7354,6 +8209,11 @@ export interface Payout {
    * failed or zero payout.
    */
   funds?: PayoutFunds | null;
+  /**
+   * Super Admin only: the provider has not settled all of this payout yet. A warning, not a
+   * hold: they may still pay it from company funds (owner policy 2026-12-15).
+   */
+  fundsWarning?: string | null;
   /** LEDGER (prepared, then paid) or EXTERNAL (a payment already made, recorded afterwards). */
   origin?: 'LEDGER' | 'EXTERNAL';
   /**
@@ -7771,6 +8631,14 @@ export interface PayoutSummary {
   }[];
   /** Money these figures deliberately do not account for. See the server contract. */
   excluded: { providerSettledEvents: number };
+  /**
+   * Payment processing on cancelled bookings, per currency: the provider's fee on payments whose
+   * cancellation this organizer bears (they cancelled, or an admin cancelled because of them).
+   * `chargedMinor` is already inside `refund` and the payouts; `pending` bookings wait for the
+   * provider's figure or an admin's decision and are held out of payouts meanwhile.
+   * Absent from an older API.
+   */
+  cancellationCosts?: { currency: string; chargedMinor: number; pending: number }[];
 }
 
 /** The terms settlements run under, for the platform or for one organization. */
@@ -8008,7 +8876,7 @@ export interface RazorpayCheckout {
   description: string;
   /* `contact` is the account's verified phone when there is one; a guest has none and
      Razorpay asks them for it, which is Razorpay's own requirement and not ours. */
-  prefill: { name: string; email: string; contact?: string };
+  prefill: { name: string; email?: string; contact?: string };
   callbackUrl: string;
   /**
    * The Razorpay account currently offers UPI, so Checkout may lead with "Pay by any UPI
@@ -8041,6 +8909,46 @@ export interface PayResult {
 }
 
 /** India (Razorpay Route) payout account status (client-safe). */
+export interface RazorpayLinkedAccountForm {
+  category: string;
+  subcategory: string;
+  businessPan?: string | null;
+  stakeholderName: string;
+  stakeholderEmail: string;
+  stakeholderPan?: string | null;
+  acceptTerms: boolean;
+}
+
+/** GET/POST /organizers/:id/payments/razorpay/linked-account. */
+export interface RazorpayLinkedAccountView {
+  organizationId: string;
+  available: boolean;
+  setup: {
+    state: 'NOT_STARTED' | 'IN_PROGRESS' | 'ACTION_REQUIRED' | 'VERIFIED';
+    summary: string;
+    nextAction: string | null;
+  };
+  source: 'API' | 'LINKED' | 'ADMIN' | null;
+  hasAccount: boolean;
+  automaticPayouts: boolean;
+  missing: Array<{ key: string; message: string; fixPath: string }>;
+  prefill: {
+    legalName: string | null;
+    legalForm: string | null;
+    address: string | null;
+    email: string | null;
+    phoneLast4: string | null;
+    bank: string | null;
+    category: string;
+    subcategory: string;
+    stakeholderName: string;
+    stakeholderEmail: string;
+  };
+  needs: { businessPan: boolean; stakeholderPanRequired: boolean; stakeholderPanOptional: boolean };
+  categories: Array<{ category: string; subcategory: string; label: string }>;
+  canSubmit: boolean;
+}
+
 export interface RazorpayAccountStatus {
   organizationId: string;
   provider: 'razorpay';
@@ -8094,6 +9002,16 @@ export interface SettlementRow {
   provider?: string;
   /** Why staff blocked it, when they did. */
   blockedReason?: string | null;
+  /** MANUAL = paid from the Payout ledger by bank transfer; AUTOMATIC = paid by the provider. */
+  payoutMode?: 'MANUAL' | 'AUTOMATIC';
+  /** When the provider confirmed the money arrived. Null = not paid yet (or not confirmed). */
+  transferConfirmedAt?: string | null;
+  /** Razorpay Route: owed below the provider's minimum transfer, carried and paid by hand. */
+  owedBelowMinimumMinor?: number;
+  /** Automatic release: failed tries, next try, and when the operator was alerted. */
+  autoAttempts?: number;
+  nextAutoAttemptAt?: string | null;
+  autoAlertedAt?: string | null;
   /** The provider's refusal, on a FAILED transfer. */
   failureMessage?: string | null;
   event?: { title: string; status?: string };
@@ -8128,6 +9046,140 @@ export interface SettlementPayment {
     organizerFeeMinor: number;
     taxMinor: number;
   } | null;
+}
+
+/** Admin view of one organizer's automatic payout switches. */
+export interface AdminAutomaticPayouts {
+  organizationId: string;
+  platformEnabled: boolean;
+  routeEnabled: boolean;
+  settlements: Partial<Record<'MANUAL' | 'AUTOMATIC', number>>;
+  providers: Array<{
+    provider: string;
+    verified: boolean;
+    onboardingStatus: string;
+    automaticPayoutsAt: string | null;
+    /** A Super Admin switched it off; the default-on opt-in leaves it off. */
+    switchedOffAt?: string | null;
+    accountId?: string | null;
+    /** API (created by ETicketsGo), LINKED (typed in before 2026-12) or ADMIN (override). */
+    accountSource?: string | null;
+  }>;
+}
+
+/** One provider's payout setup (see GET /organizers/:id/payments/payout-setup). */
+export interface PayoutSetupProvider {
+  provider: 'stripe' | 'razorpay';
+  status: 'NOT_STARTED' | 'IN_PROGRESS' | 'ACTION_REQUIRED' | 'VERIFIED';
+  requirementsDue: string[];
+  automaticPayouts: boolean;
+  start: { method: 'POST'; path: string };
+}
+export interface PayoutSetupReadModel {
+  organizationId: string;
+  automaticPayoutsAvailable: boolean;
+  providers: PayoutSetupProvider[];
+}
+/** One event's automatic payout, as the organizer sees it. */
+export interface OrganizerAutomaticPayout {
+  settlementId: string;
+  eventId: string;
+  eventTitle: string;
+  currency: string;
+  mode: 'MANUAL' | 'AUTOMATIC';
+  state:
+    | 'MANUAL'
+    | 'HELD'
+    | 'ON_HOLD_BY_ADMIN'
+    | 'DISPUTED'
+    | 'PAYING'
+    | 'PAID'
+    | 'RETRYING'
+    | 'NEEDS_ATTENTION'
+    | 'CANCELLED_EVENT';
+  owedMinor: number;
+  paidMinor: number;
+  /** Paid out, then taken back for refunds or lost disputes. */
+  takenBackMinor?: number;
+  /** Below the provider's minimum transfer: carried, and added to a later transfer. */
+  carriedMinor?: number;
+  /** A carried amount since paid inside a later transfer. */
+  carriedPaidMinor?: number;
+  paidAt: string | null;
+  nextTryAt: string | null;
+  /**
+   * The bank step, separate from the transfer (Stripe only; null for Razorpay, absent on older
+   * APIs). PAID means the money is in the organizer's Stripe account; this says whether Stripe
+   * has paid it on to their bank.
+   */
+  bank?: BankPayoutState | null;
+}
+
+export type BankPayoutState =
+  | { state: 'NOT_TRANSFERRED' }
+  | { state: 'IN_STRIPE_ACCOUNT' }
+  | { state: 'ON_THE_WAY'; expectedOn: string | null; payoutId: string }
+  | { state: 'PAID_TO_BANK'; paidOn: string | null; payoutId: string }
+  | { state: 'BANK_PAYOUT_FAILED'; reason: string | null; payoutId: string };
+
+/** One currency of the Stripe money position (admin finance). Minor units, lower-case currency. */
+export interface MoneyPositionCurrency {
+  currency: string;
+  automaticHeldMinor: number;
+  automaticDueMinor: number;
+  manualUnpaidMinor: number;
+  unlinkedPaymentsMinor: number;
+  /** Stripe payments started but not yet recorded as succeeded (counted in full). */
+  inFlightPaymentsMinor: number;
+  /** Organizer money still in the platform's Stripe balance. */
+  totalMinor: number;
+  refundLiabilityMinor: number;
+  recentCapturedMinor: number;
+  inConnectedAccountsMinor: number;
+  paidToBankMinor: number;
+  /** Null when Stripe's balance could not be read. */
+  availableMinor: number | null;
+  pendingMinor: number | null;
+  reserveMinor: number;
+  companyAvailableMinor: number | null;
+}
+
+export interface PlatformPayoutRow {
+  id: string;
+  currency: string;
+  sweepDate: string;
+  amountMinor: number;
+  availableMinor: number;
+  organizerLiabilityMinor: number;
+  refundLiabilityMinor: number;
+  reserveMinor: number;
+  status: 'REQUESTED' | 'PENDING' | 'IN_TRANSIT' | 'PAID' | 'FAILED' | 'CANCELED' | 'UNKNOWN';
+  providerPayoutId: string | null;
+  arrivalDate: string | null;
+  paidAt: string | null;
+  failureMessage: string | null;
+  createdAt: string;
+}
+
+export interface MoneyPosition {
+  asOf: string;
+  sweepEnabled: boolean;
+  terms: { reserveBps: number; reserveFixedMinor: number; minPayoutMinor: number };
+  balanceRead: boolean;
+  positions: MoneyPositionCurrency[];
+  recentPayouts: PlatformPayoutRow[];
+  /** Stripe webhook events holding the earnings sweep (oldest first). Empty when none. */
+  blockingWebhooks?: BlockingWebhookRow[];
+}
+
+export interface BlockingWebhookRow {
+  id: string;
+  providerEventId: string;
+  eventType: string;
+  processingStatus: string;
+  attempts: number;
+  errorMessage: string | null;
+  createdAt: string;
 }
 
 export interface SettlementDetail extends SettlementRow {
@@ -8172,6 +9224,10 @@ export interface FinanceOverview {
     discountMinor: number;
     buyerFeesMinor: number;
     organizerFeesMinor: number;
+    /** ETicketsGo's booking fees, whoever paid them. Absent on older APIs. */
+    bookingFeesMinor?: number;
+    /** Payment processing, passed through to Razorpay / Stripe. Absent on older APIs. */
+    paymentFeesMinor?: number;
     taxMinor: number;
     collectedMinor: number;
     capturedPayments: number;
@@ -8179,12 +9235,31 @@ export interface FinanceOverview {
     providerCostUnknown: number;
     refundedToBuyersMinor: number;
     organizerRefundShareMinor: number;
+    /**
+     * Payment processing on cancelled bookings, charged to the organizers who bear it (they
+     * cancelled, or an admin cancelled because of them). Already inside
+     * `organizerRefundShareMinor`; given on its own so it is named on screen.
+     */
+    cancellationProcessingMinor?: number;
+    /**
+     * Cancelled bookings held out of payouts over their processing cost: the organizer bears it
+     * and the provider's fee is not known yet, or nobody has decided who bears it.
+     */
+    cancellationProcessingPending?: number;
+    /** Of those, waiting for an admin to decide who bears the cost. */
+    cancellationProcessingUndecided?: number;
+    /** Cancellation processing cost absorbed by ETicketsGo (never charged to an organizer). */
+    cancellationProcessingAbsorbedMinor?: number;
+    /** Absorbed costs whose figure is not known (waived before the provider stated it). */
+    cancellationProcessingAbsorbedUnknown?: number;
     organizerEarningsMinor: number;
     paidMinor: number;
     inPayoutMinor: number;
     notYetInPayoutMinor: number;
     failedPayouts: number;
     openDisputes: number;
+    /** Processing collected vs recorded provider cost. Absent on older APIs. */
+    processingSplit?: ProcessingFeeSplit | null;
   }>;
   topUnpaid: Array<{
     organizationId: string;
@@ -8531,7 +9606,8 @@ export interface AnalyticsCurrencyRevenue extends AnalyticsRevenue {
   currency: string;
   /*
     What `netMinor` takes off gross besides the fee (organizer analytics only):
-    netMinor = grossMinor - organizerFeesMinor - refundedSalesMinor - cashGivenBackMinor.
+    netMinor = grossMinor - organizerFeesMinor - refundedSalesMinor - cashGivenBackMinor
+      - cancellationProcessingMinor.
     Optional only because an API older than these fields does not send them.
   */
   /** The organizer's share of completed refunds: the ticket money that came off their sales. */
@@ -8540,6 +9616,11 @@ export interface AnalyticsCurrencyRevenue extends AnalyticsRevenue {
   refundedOutsideSalesMinor?: number;
   /** Cash handed back at the counter for cancelled cash bookings. */
   cashGivenBackMinor?: number;
+  /**
+   * Payment processing on cancelled bookings: the provider's fee on payments whose show the
+   * organizer cancelled, which the organizer pays. Also taken off `netMinor`.
+   */
+  cancellationProcessingMinor?: number;
 }
 /** One market an organization trades in, and what it took there. */
 export interface AnalyticsCountryRevenue {
@@ -8706,6 +9787,40 @@ export interface AdminEventRow {
   firstSessionAt: string | null;
   lastSessionAt: string | null;
   sessionCount: number;
+  /** Set when a super admin flagged it as a test event. Absent from an older API. */
+  testMarkedAt?: string | null;
+}
+/**
+ * `GET /admin/events/:id/test-tools` (super admin): every record that still refers to the
+ * event, the verdict, and what archiving or deleting it would need. The counts and words come
+ * from `test-event-dependencies.ts` in shared-types.
+ */
+export interface TestEventReport {
+  event: {
+    id: string;
+    title: string;
+    status: string;
+    testMarkedAt: string | null;
+    testMarkedByUserId: string | null;
+    testReason: string | null;
+    archivedAt: string | null;
+    archivedByUserId: string | null;
+    archiveReason: string | null;
+  };
+  counts: Record<string, number>;
+  verdict: 'DELETABLE' | 'ARCHIVE_ONLY';
+  reasons: string[];
+  archiveBlockers: string[];
+  canArchive: boolean;
+  canDelete: boolean;
+  reasonMin: number;
+}
+/** What archiving or deleting a test event did. `alreadyDone`: a retry; nothing new happened. */
+export interface TestEventActionResult {
+  ok: boolean;
+  outcome: 'ARCHIVED' | 'DELETED';
+  eventId: string;
+  alreadyDone: boolean;
 }
 /**
  * The admin event list's filters, as the API reads them. A type alias, not an interface, for the
@@ -8723,6 +9838,8 @@ export type AdminEventListFilters = {
   city?: string;
   from?: string;
   to?: string;
+  /** `'true'`: only events a super admin flagged as a test. */
+  test?: 'true';
 };
 
 /** The orders the API can sort the event list by. Each has a natural direction if none is sent. */
@@ -9795,6 +10912,19 @@ export interface OrganizerProfile {
   events: PublicEventCard[];
 }
 
+// ─── Saved events ───
+
+export interface SavedEventEntry {
+  eventId: string;
+  savedAt: string;
+}
+
+export interface SavedEventsList {
+  data: SavedEventEntry[];
+  /** The most events one person may keep saved. */
+  max: number;
+}
+
 // ─── Following organizers and communication consent ───
 
 export type FollowSource =
@@ -9849,6 +10979,8 @@ export interface FollowingList {
 
 export interface CommunicationConsentView {
   marketingEmail: { granted: boolean; decidedAt: string | null };
+  /** "How was it?" emails. Absent from an older API; treat absent as on. */
+  feedbackRequests?: { granted: boolean; decidedAt: string | null; offered?: boolean };
   organizers: {
     organizationId: string;
     name: string;
@@ -10023,28 +11155,60 @@ export type ReportRange = {
   from?: string;
   to?: string;
 };
+/**
+ * The business performance reports (sales, top experiences, growth, payments) can leave out the
+ * events an admin flagged as platform tests. The money-owed reports never take this.
+ */
+export type PerformanceReportRange = ReportRange & { excludeTestEvents?: boolean };
 /** Reports that support a `?format=csv` export. */
 export type ReportCsvName =
   'daily-revenue' | 'by-market' | 'organizer-revenue' | 'refunds' | 'settlement';
 
-export interface DailyRevenuePoint {
-  day: string;
+/**
+ * The sales figures every sales report leads with, for one currency.
+ *
+ * Online sales only, as a payout settles them; cash taken at the counter or venue is beside them
+ * (`cashCollectedMinor`) and never paid out. Gross is ticket face value before coupons; the fee
+ * columns hold the whole fee whatever the fee mode (`organizerFeeMinor` is the part organizers
+ * paid). A completed refund is split by whose money it returned: `ticketRefundsMinor` came out of
+ * ticket sales (the organizer's share, as a payout settles it), `feesGivenBackMinor` and
+ * `taxGivenBackMinor` were never in gross. `netMinor = grossMinor - discountMinor -
+ * ticketRefundsMinor` (the By organizer row also takes off the organizer fee, as a payout does).
+ */
+export interface ReportSalesFigures {
   grossMinor: number;
-  platformFeesMinor: number;
-  refundsMinor: number;
+  discountMinor: number;
+  /** ETicketsGo's booking fee, whoever paid it. */
+  bookingFeesMinor: number;
+  /** Payment processing (Razorpay / Stripe), passed through. Never platform income. */
+  paymentFeesMinor: number;
+  /** The part of the two fees above that organizers paid (absorb or shared fee mode). */
+  organizerFeeMinor: number;
+  ticketRefundsMinor: number;
+  /** Of `ticketRefundsMinor`, the processing cost organizers bear on their own cancellations. */
+  cancellationProcessingMinor?: number;
+  /** The organizer fee handed back on organizer cancellations (already off `ticketRefundsMinor`). */
+  organizerFeeReturnedMinor?: number;
+  feesGivenBackMinor: number;
+  taxGivenBackMinor: number;
+  /** Everything returned to buyers. */
+  refundedToBuyersMinor: number;
+  /** Lost chargebacks on the sales in the range, as the payout ledger deducts them. */
+  lostChargebacksMinor: number;
   netMinor: number;
+  /** Online bookings. */
   bookings: number;
+  /** Cash collected at the counter or venue. Never paid out by the platform. */
+  cashCollectedMinor: number;
+  cashBookings: number;
+}
+export interface DailyRevenuePoint extends ReportSalesFigures {
+  day: string;
 }
 /** A whole revenue report, for one currency. */
 export interface CurrencyRevenueReport {
   currency: string;
-  totals: {
-    grossMinor: number;
-    platformFeesMinor: number;
-    refundsMinor: number;
-    netMinor: number;
-    bookings: number;
-  };
+  totals: ReportSalesFigures;
   series: DailyRevenuePoint[];
 }
 /**
@@ -10057,28 +11221,27 @@ export interface CurrencyRevenueReport {
  * Configured markets with no sales are in the list with their zeros. Leaving them out is what
  * made "the reports only show INR" a question rather than a statement.
  */
-export interface MarketRevenueRow {
+export interface MarketRevenueRow extends ReportSalesFigures {
   code: string | null;
   country: string;
   currency: string;
   /** False where a venue holds a country the platform has no market configuration for. */
   configured: boolean;
-  grossMinor: number;
-  platformFeesMinor: number;
-  refundsMinor: number;
-  netMinor: number;
-  bookings: number;
   organizers: number;
   events: number;
 }
 
 export interface MarketRevenueReport {
+  /** True when events flagged as platform tests were left out (`excludeTestEvents`). */
+  testEventsLeftOut?: boolean;
   from: string;
   to: string;
   markets: MarketRevenueRow[];
 }
 
 export interface DailyRevenueReport {
+  /** True when events flagged as platform tests were left out (`excludeTestEvents`). */
+  testEventsLeftOut?: boolean;
   from: string;
   to: string;
   /**
@@ -10090,18 +11253,23 @@ export interface DailyRevenueReport {
    */
   byCurrency: CurrencyRevenueReport[];
 }
-export interface OrganizerRevenueRow {
+/**
+ * One organization's sales in one currency. The money is the payout ledger's own settlement
+ * arithmetic over the range: `netMinor` = gross - discounts - organizer fee - ticket refunds.
+ * Which bookings a payout takes (hold period, provider transfers, unfinished events) is not
+ * modelled.
+ */
+export interface OrganizerRevenueRow extends ReportSalesFigures {
   organizationId: string;
   organizationName: string;
+  /** Public contact email, to tell apart two organizations with the same name. */
+  organizationContactEmail: string | null;
   /** An organization selling in two currencies appears once per currency. */
   currency: string;
-  grossMinor: number;
-  platformFeesMinor: number;
-  refundsMinor: number;
-  netMinor: number;
-  bookings: number;
 }
 export interface OrganizerRevenueReport {
+  /** True when events flagged as platform tests were left out (`excludeTestEvents`). */
+  testEventsLeftOut?: boolean;
   from: string;
   to: string;
   organizers: OrganizerRevenueRow[];
@@ -10130,7 +11298,8 @@ export interface RefundReport {
   /** One block per currency, the currency of the bookings the refunds returned money from. */
   byCurrency: {
     currency: string;
-    totals: { count: number; amountMinor: number };
+    /** `cancellationProcessingMinor`: processing cost organizers bear on their own cancellations (not returned to buyers). */
+    totals: { count: number; amountMinor: number; cancellationProcessingMinor?: number };
     byStatus: { status: string; count: number; amountMinor: number }[];
     byDay: { day: string; count: number; amountMinor: number }[];
   }[];
@@ -10140,9 +11309,106 @@ export interface PlatformFeesReport {
   to: string;
   byCurrency: {
     currency: string;
-    totals: { platformFeesMinor: number };
-    series: { day: string; feesMinor: number }[];
+    /** The booking fee is the platform's; payment processing is passed through, shown beside it. */
+    totals: {
+      bookingFeesMinor: number;
+      paymentFeesMinor: number;
+      /** The part of the two fees organizers paid. */
+      organizerFeeMinor: number;
+      feesGivenBackMinor: number;
+    };
+    series: { day: string; bookingFeesMinor: number; paymentFeesMinor: number }[];
+    /** Processing collected vs the provider's recorded cost. Absent on older APIs. */
+    processing?: ProcessingFeeSplit | null;
   }[];
+}
+
+/**
+ * Payment processing split four ways, per currency: processing fees collected
+ * (`Booking.paymentFeeMinor`), the provider's RECORDED cost (`Payment.processingFeeMinor`, never
+ * estimated), payments with no recorded cost, and the difference over the known ones only.
+ */
+export interface ProcessingFeeSplit {
+  currency: string;
+  payments: number;
+  processingFeesMinor: number;
+  /** Given back to buyers by completed cancellation refunds; the provider keeps its cost. */
+  processingFeesReturnedMinor: number;
+  knownCostPayments: number;
+  unknownCostPayments: number;
+  providerCostMinor: number;
+  /** Fees KEPT (charged minus given back) on the payments with a recorded cost. */
+  processingFeesOnKnownMinor: number;
+  differenceMinor: number;
+  /** The provider's tax (GST on its fee) inside its cost, where recorded. Absent on older APIs. */
+  providerTaxMinor?: number;
+  providerTaxKnownPayments?: number;
+  /** Known-cost payments the provider treated as international, and their extra cost (absorbed). */
+  internationalPayments?: number;
+  internationalExtraMinor?: number;
+  /** Per payment method as the provider stated it ('unknown' where it did not). */
+  byMethod?: {
+    method: string;
+    payments: number;
+    processingFeesMinor: number;
+    knownCostPayments: number;
+    providerCostMinor: number;
+  }[];
+}
+
+/** One change to a market's processing fee (append-only history). */
+export interface ProcessingFeeChange {
+  id: string;
+  currency: string;
+  oldPercentBps: number | null;
+  oldFixedMinor: number | null;
+  newPercentBps: number;
+  newFixedMinor: number;
+  /** Absent or null on rows written before cost recovery. */
+  oldMode?: string | null;
+  newMode?: string | null;
+  oldProvider?: ProviderRates | null;
+  newProvider?: ProviderRates | null;
+  reason: string;
+  actorUserId: string | null;
+  actorName: string | null;
+  createdAt: string;
+}
+
+/** FLAT: percent + fixed part. COST_RECOVERY: the provider's own cost on the total charged. */
+export type ProcessingFeeMode = 'FLAT' | 'COST_RECOVERY';
+
+/** A payment provider's rates in one market: percent, fixed part, tax on its fee. */
+export interface ProviderRates {
+  percentBps: number;
+  fixedMinor: number;
+  taxOnFeeBps: number;
+}
+
+/** A market's processing fee as the admin fee management shows it. */
+export interface ProcessingFeeMarket {
+  currency: string;
+  market: string;
+  percentBps: number;
+  fixedMinor: number;
+  configured: boolean;
+  /** Absent on older APIs: FLAT. */
+  mode?: ProcessingFeeMode;
+  /** The provider's rates stored for this market (what COST_RECOVERY recovers). */
+  providerRates?: ProviderRates;
+  updatedAt: string | null;
+  updatedByUserId: string | null;
+  updatedByName: string | null;
+  provider: {
+    name: string;
+    percentBps: number;
+    fixedMinor: number;
+    taxOnFeeBps: number;
+    label: string;
+  };
+  /** An active tax rule taxes the platform's fees in this market (shown as a warning). */
+  taxOnFeesActive: boolean;
+  history: ProcessingFeeChange[];
 }
 /** Tax on documents: charged on sale documents, given back on credit notes, and the net. */
 export interface TaxReportAmounts {
@@ -10181,7 +11447,10 @@ export interface TaxReport {
     /** Bookings confirmed in the range, before refunds. */
     taxableBaseMinor: number;
     grossMinor: number;
-    platformFeesMinor: number;
+    /** The part of `grossMinor` taken in cash at the counter or venue. */
+    cashSalesMinor: number;
+    bookingFeesMinor: number;
+    paymentFeesMinor: number;
   }[];
 }
 export interface TopExperienceRow {
@@ -10191,15 +11460,31 @@ export interface TopExperienceRow {
   title: string;
   experienceType: string;
   movieTitle: string | null;
+  /** Every booking confirmed in the range, before refunds, however it was paid. */
   bookings: number;
-  grossMinor: number;
+  onlineBookings: number;
+  venueBookings: number;
+  /** Ticket value of online sales: settled in payouts. */
+  onlineSalesMinor: number;
+  /**
+   * Ticket value (before coupons, like onlineSalesMinor) of sales paid at the venue: stays with
+   * the organizer, never paid out. Not By market's cashCollectedMinor, which is the full amount
+   * collected incl. fees and tax.
+   */
+  venueSalesMinor: number;
 }
 export interface TopExperiencesReport {
+  /** True when events flagged as platform tests were left out (`excludeTestEvents`). */
+  testEventsLeftOut?: boolean;
   from: string;
   to: string;
+  /** What the ranking counts and what it is not (a money report). Shown above the table. */
+  note: string;
   experiences: TopExperienceRow[];
 }
 export interface GrowthReport {
+  /** True when events flagged as platform tests were left out (`excludeTestEvents`). */
+  testEventsLeftOut?: boolean;
   from: string;
   to: string;
   retention: { totalCustomers: number; repeatCustomers: number; rate: number };
@@ -10209,6 +11494,8 @@ export interface GrowthReport {
 }
 
 export interface PaymentHealthReport {
+  /** True when events flagged as platform tests were left out (`excludeTestEvents`). */
+  testEventsLeftOut?: boolean;
   from: string;
   to: string;
   overallSuccessRate: number | null;
@@ -10575,4 +11862,243 @@ export interface PilotReadinessReport {
   warnings: number;
   sections: { section: string; level: PilotReadinessLevel; checks: PilotReadinessCheck[] }[];
   evaluatedAt: string;
+}
+
+/** Who bears the payment processing fee the provider keeps on a cancellation refund. */
+export type CancellationCostBearer = 'ORGANIZER' | 'PLATFORM';
+/** Who answered for a show or event cancellation (owner rules 2026-12-13). */
+export type CancellationResponsibility =
+  'ORGANIZER_CANCELLED' | 'ADMIN_ORGANIZER_FAULT' | 'ADMIN_PLATFORM_FAULT' | 'ADMIN_OTHER';
+export type CancellationCostStatus = 'PENDING' | 'UNDECIDED' | 'CHARGED' | 'ABSORBED';
+
+/** What an admin sends to cancel an event: (b), (c) or (d), a reason, a bearer only for (d). */
+export interface AdminCancelEventBody {
+  responsibility: Exclude<CancellationResponsibility, 'ORGANIZER_CANCELLED'>;
+  costBearer?: CancellationCostBearer;
+  reason: string;
+}
+
+/** One date of a cancelled event still waiting for an admin (see `eventRemainingDates`). */
+export interface RemainingEventDate {
+  sessionId: string;
+  startsAt: string;
+  endsAt: string;
+  status: 'SCHEDULED' | 'PAUSED' | 'COMPLETED';
+  past: boolean;
+  paidBookings: number;
+  cashBookings: number;
+  paidTotals: { currency: string; amountMinor: number }[];
+  refunds: number;
+  refundsOpen: number;
+}
+
+/** An admin's answer for one remaining date of a cancelled event. */
+export type ResolveEventDateBody =
+  ({ outcome: 'NOT_HELD' } & AdminCancelEventBody) | { outcome: 'TOOK_PLACE'; reason: string };
+
+export interface CancellationCostQuery {
+  status?: CancellationCostStatus;
+  currency?: string;
+  organizationId?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+/** One cancellation processing cost, as the admin Cancellation costs page lists it. */
+export interface CancellationCostRow {
+  id: string;
+  status: CancellationCostStatus;
+  costBearer: CancellationCostBearer | null;
+  responsibility: CancellationResponsibility | null;
+  currency: string;
+  amountMinor: number | null;
+  providerTaxMinor?: number | null;
+  source: string | null;
+  note: string | null;
+  attempts: number;
+  lastAttemptAt?: string | null;
+  nextAttemptAt?: string | null;
+  resolvedAt?: string | null;
+  resolutionReason?: string | null;
+  evidenceRef?: string | null;
+  decidedAt?: string | null;
+  decisionReason?: string | null;
+  createdAt: string;
+  refundId: string;
+  organizationId: string;
+  organization?: { name: string } | null;
+  booking?: {
+    id: string;
+    reference: string | null;
+    event?: { id: string; title: string } | null;
+    eventSession?: {
+      startsAt: string;
+      cancellationReason: string | null;
+      cancelledAt: string | null;
+    } | null;
+  } | null;
+  payment?: { provider: string; providerRef: string | null; amountMinor: number } | null;
+  /** True while the organizer's payout is held over this cost (PENDING on them, or UNDECIDED). */
+  holdsBooking?: boolean;
+}
+
+export interface CancellationCostPage {
+  data: CancellationCostRow[];
+  counts: Record<CancellationCostStatus, number>;
+  meta: { page: number; pageSize: number; total: number; totalPages: number };
+}
+
+/** One event's ratings for its organizer. Comments carry no author here (the public event page shows it). */
+export type EventFeedbackView =
+  | { enabled: false }
+  | {
+      enabled: true;
+      eventId: string;
+      average: number | null;
+      count: number;
+      distribution: Record<1 | 2 | 3 | 4 | 5, number>;
+      requestsSent: number;
+      comments: { rating: number; comment: string; createdAt: string }[];
+    };
+
+export interface EventFeedbackSummary {
+  enabled: boolean;
+  events: { eventId: string; average: number; count: number }[];
+}
+
+export interface EventFeedbackLinkPreview {
+  event: { id: string; title: string; slug: string };
+  organization: { id: string; name: string; slug: string | null };
+  answered: boolean;
+  /** True: the answer becomes a public review under the person's name. False (a guest): unpublished. Older APIs omit it. */
+  publicReview?: boolean;
+}
+
+export interface RetentionReport {
+  from: string;
+  to: string;
+  customers: { buyers: number; repeatBuyers: number; repeatRate: number | null };
+  organizers: { active: number; returning: number; returningRate: number | null };
+  feedbackRequests: { sent: number; answered: number; answerRate: number | null };
+  ratings: { average: number | null; count: number };
+}
+
+export type EventChangeAction = 'CANCEL' | 'DELETE' | 'PAUSE';
+
+export interface ExitOptions {
+  enabled: boolean;
+  accountDeletionReasons: string[];
+  eventChangeReasons: string[];
+  eventChangeActions: string[];
+}
+
+export interface CommunicationItem {
+  id: string;
+  type: string;
+  channel: string;
+  subject: string | null;
+  status: string;
+  deliveryStatus: string | null;
+  failureReason: string | null;
+  createdAt: string;
+  sentAt: string | null;
+  recipientName?: string | null;
+}
+
+export interface UserCommunications {
+  directEmailEnabled: boolean;
+  recipient: { id: string; name: string | null; email: string | null; status: string };
+  items: CommunicationItem[];
+}
+
+export interface OrganizationCommunications {
+  directEmailEnabled: boolean;
+  organization: { id: string; name: string };
+  contacts: { id: string; name: string | null; email: string | null; role: string }[];
+  items: CommunicationItem[];
+}
+
+export interface ReasonCount {
+  reason: string;
+  count: number;
+}
+
+export interface FeedbackDashboard {
+  from: string;
+  to: string;
+  ratings: {
+    average: number | null;
+    count: number;
+    lowestRated: {
+      eventId: string;
+      title: string;
+      organizationName: string;
+      average: number;
+      count: number;
+    }[];
+    lowestRatedMinCount: number;
+  };
+  platform: { answered: number; dismissed: number; average: number | null; nps: number | null };
+  accountDeletions: {
+    total: number;
+    byAudience: { CUSTOMER: number; ORGANIZER: number };
+    reasons: ReasonCount[];
+    comments: { reason: string; comment: string; day: string; audience: string }[];
+  };
+  eventChanges: {
+    total: number;
+    byAction: { CANCEL: number; DELETE: number; PAUSE: number };
+    reasons: ReasonCount[];
+    comments: {
+      id: string;
+      action: string;
+      reason: string;
+      comment: string;
+      eventTitle: string | null;
+      organizationName: string | null;
+      createdAt: string;
+    }[];
+  };
+  support: {
+    total: number;
+    open: number;
+    byKind: { kind: string; total: number; open: number }[];
+  };
+  trend: {
+    week: string;
+    ratings: number;
+    average: number | null;
+    deletions: number;
+    eventChanges: number;
+    support: number;
+  }[];
+}
+
+export interface PlatformFeedbackList {
+  intervalDays: number;
+  answered: number;
+  dismissed: number;
+  average: number | null;
+  nps: number | null;
+  items: {
+    id: string;
+    score: number;
+    comment: string | null;
+    createdAt: string;
+    organization: { id: string; name: string };
+  }[];
+}
+
+/** One platform's mobile app version settings, as the admin page shows them. */
+export interface AppVersionSetting {
+  platform: 'android' | 'ios';
+  configured: boolean;
+  latestVersion: string;
+  minimumSupportedVersion: string;
+  /** The newest version an administrator confirmed is live in the store. */
+  confirmedLatestVersion: string | null;
+  storeUrl: string;
+  mandatoryEnabled: boolean;
+  message: string | null;
+  updatedAt: string | null;
 }

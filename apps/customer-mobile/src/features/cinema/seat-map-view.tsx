@@ -7,17 +7,19 @@ import Animated, {
   withTiming,
   runOnJS,
 } from 'react-native-reanimated';
+import { useT } from '@/i18n';
 import { useTheme } from '@/theme';
 import { Text, haptics } from '@/ui';
-import { seatStyle, SEAT_STATE_LABEL } from './seat-colors';
+import { seatStyle, seatStateLabel } from './seat-colors';
 import {
   focalLabel,
-  isSelectable,
-  seatName,
   seatVisualState,
   type SeatMap,
   type Seat,
+  type SeatRow,
+  type SeatSection,
 } from './schema';
+import { isGap, seatDisplayName, seatPickable } from './selection';
 
 /**
  * The graphical seat map: pinch to zoom, drag to pan, tap to select.
@@ -41,8 +43,9 @@ const MAX_SCALE = 3;
 const MIN_SEAT_PX = 11;
 const COMFORTABLE_SEAT_PX = 18;
 const SEAT_GAP = 3;
-/** The row-letter column. One or two characters, so 28 is enough. */
+/** The row-letter column. One or two characters fit 28; a box or table label ("Box 12") 64. */
 const ROW_GUTTER = 28;
+const WIDE_ROW_GUTTER = 64;
 
 export function SeatMapView({
   map,
@@ -52,11 +55,12 @@ export function SeatMapView({
 }: {
   map: SeatMap;
   selectedSeatIds: string[];
-  onToggleSeat: (seat: Seat, rowLabel: string) => void;
+  onToggleSeat: (seat: Seat, row: SeatRow, section: SeatSection) => void;
   /** Called when the user taps a seat they cannot have, so the screen can explain why. */
-  onSeatBlocked: (seat: Seat, rowLabel: string) => void;
+  onSeatBlocked: (seat: Seat, row: SeatRow, section: SeatSection) => void;
 }) {
   const { scheme } = useTheme();
+  const t = useT();
   const { width: windowWidth } = useWindowDimensions();
   const selected = useMemo(() => new Set(selectedSeatIds), [selectedSeatIds]);
   const categoryById = useMemo(
@@ -70,18 +74,32 @@ export function SeatMapView({
    * laid out by colIndex rather than array position, so a hole in the sequence (an
    * aisle) renders as a gap instead of closing up.
    */
-  const maxCol = useMemo(() => {
-    let max = 1;
+  const { minCol, columns, gutter } = useMemo(() => {
+    // A cinema numbers columns from 1, a venue block from 0: lay out from the lowest seen.
+    let min = Number.POSITIVE_INFINITY;
+    let max = Number.NEGATIVE_INFINITY;
+    let longLabel = false;
     for (const section of map.sections)
-      for (const row of section.rows)
-        for (const seat of row.seats) if (seat.colIndex > max) max = seat.colIndex;
-    return max;
+      for (const row of section.rows) {
+        if (row.label.length > 2) longLabel = true;
+        for (const seat of row.seats) {
+          if (seat.colIndex < min) min = seat.colIndex;
+          if (seat.colIndex > max) max = seat.colIndex;
+        }
+      }
+    if (!Number.isFinite(min)) return { minCol: 1, columns: 1, gutter: ROW_GUTTER };
+    return {
+      minCol: min,
+      columns: Math.max(1, max - min + 1),
+      gutter: longLabel ? WIDE_ROW_GUTTER : ROW_GUTTER,
+    };
   }, [map.sections]);
+  const maxCol = columns;
 
   // The page padding (2 x 16) plus the stage card's own (2 x 4) and its edge. With a 44px
   // gutter and 4px gaps a 16-seat row did not fit a 411dp phone at the 18px minimum, and
   // the last column was cut off at rest.
-  const available = windowWidth - ROW_GUTTER - 42;
+  const available = windowWidth - gutter - 42;
   const seatSize = Math.max(MIN_SEAT_PX, Math.min(30, available / maxCol - SEAT_GAP));
   const rowWidth = maxCol * (seatSize + SEAT_GAP);
 
@@ -147,13 +165,10 @@ export function SeatMapView({
 
   return (
     <GestureDetector gesture={composed}>
-      <View
-        className="overflow-hidden py-4"
-        accessibilityLabel="Seat map. Pinch to zoom, drag with two fingers to move."
-      >
+      <View className="overflow-hidden py-4" accessibilityLabel={t('mobileEvents.seat.map.label')}>
         {seatSize < COMFORTABLE_SEAT_PX ? (
           <Text variant="meta" tone="onStage3" className="pb-3 text-center">
-            Double-tap to zoom in, or use the list view.
+            {t('mobileEvents.seat.map.zoomHint')}
           </Text>
         ) : null}
         <Animated.View style={mapStyle} className="items-center gap-5">
@@ -167,27 +182,32 @@ export function SeatMapView({
           </View>
 
           {map.sections.map((section) => (
-            <View key={section.name} className="gap-1.5">
+            <View key={section.id ?? section.name} className="gap-1.5">
               {map.sections.length > 1 ? (
-                <Text variant="eyebrow" tone="onStage3" style={{ paddingLeft: ROW_GUTTER }}>
+                <Text variant="eyebrow" tone="onStage3" style={{ paddingLeft: gutter }}>
                   {section.name}
                 </Text>
               ) : null}
 
               {section.rows.map((row) => (
                 <View key={`${section.name}-${row.label}`} className="flex-row items-center">
-                  <View style={{ width: ROW_GUTTER }}>
-                    <Text variant="meta" tone="onStage3" className="text-center">
+                  <View style={{ width: gutter }}>
+                    <Text variant="meta" tone="onStage3" className="text-center" numberOfLines={1}>
                       {row.label}
                     </Text>
                   </View>
                   <View style={{ width: rowWidth, height: seatSize }}>
                     {row.seats.map((seat) => {
+                      // A gap keeps its place in the row and is drawn as nothing.
+                      if (isGap(seat)) return null;
                       const category = categoryById.get(seat.categoryId);
-                      const state = seatVisualState(seat, category, selected.has(seat.id));
+                      const selectable = seatPickable(seat, row, section.soldWhole, category);
+                      const state =
+                        selected.has(seat.id) || selectable || seat.status !== 'AVAILABLE'
+                          ? seatVisualState(seat, category, selected.has(seat.id))
+                          : 'unavailable';
                       const style = seatStyle(state, scheme);
-                      const selectable = isSelectable(seat, category);
-                      const name = seatName(row.label, seat);
+                      const name = seatDisplayName(section, row, seat);
 
                       return (
                         <Pressable
@@ -197,18 +217,19 @@ export function SeatMapView({
                             selected: state === 'selected',
                             disabled: !selectable,
                           }}
-                          accessibilityLabel={`Seat ${name}, ${category?.name ?? 'seat'}, ${
-                            SEAT_STATE_LABEL[state]
-                          }`}
+                          accessibilityLabel={t('mobileEvents.seat.map.seat', {
+                            name,
+                            category: category?.name ?? t('mobileEvents.seat.map.seatFallback'),
+                            state: seatStateLabel(state),
+                          })}
                           onPress={() =>
-                            selectable
-                              ? onToggleSeat(seat, row.label)
-                              : onSeatBlocked(seat, row.label)
+                            selectable || selected.has(seat.id)
+                              ? onToggleSeat(seat, row, section)
+                              : onSeatBlocked(seat, row, section)
                           }
                           style={{
                             position: 'absolute',
-                            // colIndex is 1-based.
-                            left: (seat.colIndex - 1) * (seatSize + SEAT_GAP),
+                            left: (seat.colIndex - minCol) * (seatSize + SEAT_GAP),
                             width: seatSize,
                             height: seatSize,
                             backgroundColor: style.fill,

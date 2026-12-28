@@ -6,11 +6,24 @@ import { eventImageFields } from './event-image';
  * Verified against the QA API on 2026-08-04.
  */
 
+/** "Only N left" / "Filling fast", as the organizer set it. Absent from an older API. */
+const availabilityBadgeSchema = z
+  .union([
+    z.object({ kind: z.literal('FEW_LEFT'), count: z.number().int() }),
+    z.object({ kind: z.literal('FILLING_FAST') }),
+  ])
+  .nullish();
+
 export const ticketTypeSchema = z.object({
   id: z.string(),
   name: z.string(),
   /** Integer minor units. */
   priceMinor: z.number().int(),
+  /**
+   * The one-ticket total with every fee in it (#785). Sent in an all-in market (the US); the
+   * app shows it instead of the face price. Optional: an older API did not send it.
+   */
+  allInPriceMinor: z.number().int().nullish(),
   currency: z.string(),
   /** Hard per-order cap the API enforces; the stepper must not exceed it. */
   maxPerOrder: z.number().int(),
@@ -22,6 +35,14 @@ export const ticketTypeSchema = z.object({
    */
   saleState: z.string().nullish(),
   salesStartAt: z.string().nullish(),
+  /**
+   * SEAT: sold by named seat on a seated session's map. ZONE: a standing zone of a seated
+   * session, sold by quantity like general admission. Optional: an older API did not send it.
+   */
+  inventoryKind: z.string().nullish(),
+  availabilityBadge: availabilityBadgeSchema,
+  /** The organizer lets the app say how many are left. Absent (older API): show it. */
+  showCount: z.boolean().nullish(),
 });
 
 export const sessionSchema = z.object({
@@ -44,6 +65,8 @@ export const sessionSchema = z.object({
   salesCloseAt: z.string().optional(),
   /** The session is already running; the API lists it only while its sales are open. */
   started: z.boolean().optional(),
+  /** The most urgent badge among this date's tickets. */
+  availabilityBadge: availabilityBadgeSchema,
   ticketTypes: z.array(ticketTypeSchema),
 });
 
@@ -62,6 +85,8 @@ export const eventDetailSchema = z.object({
    * always comes from the API's own quote.
    */
   feeMode: z.string(),
+  /** 'all_in' (the US) or 'itemised'. An open string; absent means itemised (#785). */
+  priceDisplayMode: z.string().nullish(),
   /**
    * DEMO or TEST on catalogue the platform seeded for QA. The website labels it "Sample
    * event" / "Test event"; the app does the same, so nobody books a showcase by mistake.
@@ -111,4 +136,13 @@ export type EventDetail = z.infer<typeof eventDetailSchema>;
 /** Whether a ticket type can be picked now. An older API without saleState means yes. */
 export function isOnSale(t: Pick<TicketType, 'saleState'>): boolean {
   return !t.saleState || t.saleState.toUpperCase() === 'ON_SALE';
+}
+
+/**
+ * Whether the buyer can start choosing tickets: any ticket type is on sale. Not "is there a
+ * price to show": a US event whose cheapest ticket has no all-in figure shows no "From" price
+ * (#785) but must stay bookable.
+ */
+export function hasTicketOnSale(types: Pick<TicketType, 'saleState'>[] | undefined): boolean {
+  return (types ?? []).some(isOnSale);
 }

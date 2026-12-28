@@ -3,6 +3,7 @@ import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from 'rea
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { registerSchema } from '@eticketsgo/validation';
 import { PASSWORD_MIN_LENGTH } from '@eticketsgo/shared-types';
+import { tk, useT } from '@/i18n';
 import { Screen } from '@/components/screen';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Card, Field, IconButton, Text, haptics } from '@/ui';
@@ -26,6 +27,7 @@ import { PhoneSignIn } from '@/features/auth/phone-sign-in';
  * instead of behaving as if one had just been made.
  */
 export default function RegisterScreen() {
+  const t = useT();
   const router = useRouter();
   const { register } = useAuth();
   // Carried in when the user was sent here from somewhere that already knows the email.
@@ -77,7 +79,7 @@ export default function RegisterScreen() {
       // The API distinguishes a duplicate email; putting that on the field rather than
       // in a generic banner is the difference between "try again" and knowing to sign in.
       if (/already|exists|registered/i.test(message)) {
-        setErrors({ email: 'An account already exists with this email. Try signing in instead.' });
+        setErrors({ email: t('mobileAccount.auth.accountExists') });
       } else {
         setErrors({ form: message });
       }
@@ -92,7 +94,7 @@ export default function RegisterScreen() {
       <View className="flex-row items-center justify-between px-3 py-1.5">
         <IconButton
           icon="close"
-          accessibilityLabel="Close"
+          accessibilityLabel={t('common.action.close')}
           tone="outlined"
           onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)'))}
         />
@@ -114,10 +116,10 @@ export default function RegisterScreen() {
           <Card className="gap-5 p-6">
             <View className="gap-1">
               <Text variant="d1" accessibilityRole="header">
-                Create an account
+                {t('mobileAccount.auth.registerTitle')}
               </Text>
               <Text variant="ui" tone="secondary">
-                Keep every ticket in one place, on any device.
+                {t('mobileAccount.auth.registerLead')}
               </Text>
             </View>
 
@@ -127,8 +129,8 @@ export default function RegisterScreen() {
             >
               {(
                 [
-                  ['phone', 'Mobile'],
-                  ['email', 'Email'],
+                  ['phone', tk('storefront.auth.phoneTab')],
+                  ['email', tk('storefront.auth.emailTab')],
                 ] as const
               ).map(([key, label]) => (
                 <Pressable
@@ -150,7 +152,7 @@ export default function RegisterScreen() {
                     tone={tab === key ? 'onAccent' : 'primary'}
                     className="font-semibold"
                   >
-                    {label}
+                    {t(label)}
                   </Text>
                 </Pressable>
               ))}
@@ -161,7 +163,7 @@ export default function RegisterScreen() {
             ) : (
               <>
                 <Field
-                  label="Full name"
+                  label={t('storefront.auth.fullName')}
                   value={fullName}
                   onChangeText={setFullName}
                   error={errors.fullName}
@@ -170,7 +172,7 @@ export default function RegisterScreen() {
                   editable={!submitting}
                 />
                 <Field
-                  label="Email"
+                  label={t('storefront.auth.email')}
                   value={email}
                   onChangeText={setEmail}
                   error={errors.email}
@@ -182,11 +184,11 @@ export default function RegisterScreen() {
                   editable={!submitting}
                 />
                 <Field
-                  label="Password"
+                  label={t('storefront.auth.password')}
                   value={password}
                   onChangeText={setPassword}
                   error={errors.password}
-                  hint={`At least ${PASSWORD_MIN_LENGTH} characters. Do not use your name or email.`}
+                  hint={t('mobileAccount.auth.passwordHint', { min: PASSWORD_MIN_LENGTH })}
                   secure
                   autoCapitalize="none"
                   // `newPassword` prompts the OS to offer a strong password and save it.
@@ -209,7 +211,7 @@ export default function RegisterScreen() {
                 ) : null}
 
                 <Button
-                  label="Create account"
+                  label={t('common.action.register')}
                   size="lg"
                   loading={submitting}
                   onPress={() => void onSubmit()}
@@ -218,15 +220,14 @@ export default function RegisterScreen() {
             )}
 
             <Text variant="meta" tone="muted">
-              By creating an account you agree to the terms of service and the privacy policy,
-              linked from Account.
+              {t('mobileAccount.auth.registerAgree')}
             </Text>
 
             <View className="h-px bg-border" />
 
             <View className="flex-row flex-wrap items-center gap-1">
               <Text variant="ui" tone="muted">
-                Already have an account?
+                {t('storefront.auth.haveAccount')}
               </Text>
               <Pressable
                 accessibilityRole="link"
@@ -235,7 +236,7 @@ export default function RegisterScreen() {
                 className="border-b border-gold pb-0.5 active:opacity-60"
               >
                 <Text variant="ui" className="font-semibold">
-                  Sign in
+                  {t('common.action.signIn')}
                 </Text>
               </Pressable>
             </View>

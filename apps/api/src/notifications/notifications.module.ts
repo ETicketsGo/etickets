@@ -1,3 +1,4 @@
+import { EventOnlineAccessModule } from '../events/online-access/event-online-access.module';
 import { Global, Module, type MiddlewareConsumer, type NestModule } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NotificationsController } from './notifications.controller';
@@ -5,6 +6,7 @@ import { MarketingConsentController } from './marketing-consent.controller';
 import { MarketingConsentService } from './marketing-consent.service';
 import { NotificationService } from './notification.service';
 import { AdminAudienceService } from './admin-audience.service';
+import { EventLifecycleNoticeService } from './producers/event-lifecycle-notices.service';
 import { WebPushController } from './web-push/web-push.controller';
 import { WebPushService } from './web-push/web-push.service';
 import { WEB_PUSH_DISPATCHER, selectWebPushDispatcher } from './web-push/web-push.dispatcher';
@@ -51,6 +53,7 @@ import {
   WHATSAPP_TRANSPORT,
   selectWhatsAppTransport,
 } from './channels/transports/whatsapp.transport';
+import { PrismaService } from '../prisma/prisma.service';
 import { PUSH_TRANSPORT, selectPushTransport } from './channels/transports/push.transport';
 
 @Global()
@@ -75,11 +78,14 @@ import { PUSH_TRANSPORT, selectPushTransport } from './channels/transports/push.
     NotificationPreferencesController,
     DeliveryWebhookController,
   ],
+  // The email channel reads an online event's join link at send time (never from a payload).
+  imports: [EventOnlineAccessModule],
   providers: [
     WebPushService,
     { provide: WEB_PUSH_DISPATCHER, inject: [ConfigService], useFactory: selectWebPushDispatcher },
     NotificationService,
     AdminAudienceService,
+    EventLifecycleNoticeService,
     MarketingConsentService,
     NotificationTemplateService,
     NotificationPreferencesService,
@@ -141,7 +147,11 @@ import { PUSH_TRANSPORT, selectPushTransport } from './channels/transports/push.
     { provide: EMAIL_TRANSPORT, inject: [ConfigService], useFactory: selectEmailTransport },
     { provide: SMS_TRANSPORT, inject: [ConfigService], useFactory: selectSmsTransport },
     { provide: WHATSAPP_TRANSPORT, inject: [ConfigService], useFactory: selectWhatsAppTransport },
-    { provide: PUSH_TRANSPORT, inject: [ConfigService], useFactory: selectPushTransport },
+    {
+      provide: PUSH_TRANSPORT,
+      inject: [ConfigService, PrismaService],
+      useFactory: selectPushTransport,
+    },
   ],
   exports: [
     NotificationService,
@@ -158,6 +168,7 @@ import { PUSH_TRANSPORT, selectPushTransport } from './channels/transports/push.
     EmailChannel,
     NotificationPreferencesService,
     AdminAudienceService,
+    EventLifecycleNoticeService,
     MarketingConsentService,
     SuppressionService,
     ReceiptRetentionService,

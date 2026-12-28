@@ -12,7 +12,6 @@
 
   Plain .mjs so next.config.mjs can import it without a TypeScript step.
 */
-
 /** The origin of a URL, or null for anything that is not an absolute http(s) URL. */
 function originOf(url) {
   try {
@@ -21,6 +20,12 @@ function originOf(url) {
   } catch {
     return null;
   }
+}
+
+/** Sentry's ingest host, allowed in connect-src ONLY when the build has a DSN (error reporting is off otherwise). */
+function sentrySources(dsn) {
+  const origin = typeof dsn === 'string' && dsn.startsWith('https://') ? originOf(dsn) : null;
+  return origin ? [origin] : [];
 }
 
 /** Third parties, by what they are for. Inventory: see the rollout doc. */
@@ -43,7 +48,7 @@ const TURNSTILE = {
  * The policy text for one app.
  * @param {{ app: 'customer-web' | 'organizer-web' | 'admin-web', apiUrls?: (string | undefined)[], imageOrigins?: string[] }} options
  */
-export function buildCsp({ app, apiUrls = [], imageOrigins = [] }) {
+export function buildCsp({ app, apiUrls = [], imageOrigins = [], sentryDsn }) {
   const api = [...new Set(apiUrls.map((u) => (u ? originOf(u) : null)).filter(Boolean))];
   // No API origin known at build time: the domains our APIs are served from (QA uses Railway's).
   const apiSources = api.length ? api : ['https://*.eticketsgo.com', 'https://*.up.railway.app'];
@@ -71,7 +76,7 @@ export function buildCsp({ app, apiUrls = [], imageOrigins = [] }) {
     'img-src': ["'self'", 'data:', 'blob:', ...apiSources, ...imageSources, ...pick('img')],
     'font-src': ["'self'", 'data:'],
     // Where data can be SENT. The control that matters most for a stolen token.
-    'connect-src': ["'self'", ...apiSources, ...pick('connect')],
+    'connect-src': ["'self'", ...apiSources, ...pick('connect'), ...sentrySources(sentryDsn)],
     'frame-src': pick('frame').length ? pick('frame') : ["'none'"],
     'worker-src': ["'self'", 'blob:'],
     'manifest-src': ["'self'"],
@@ -94,6 +99,7 @@ export function cspReportOnlyHeader({ app, env = process.env }) {
     value: buildCsp({
       app,
       apiUrls: [env.NEXT_PUBLIC_API_URL, env.API_URL],
+      sentryDsn: env.NEXT_PUBLIC_SENTRY_DSN || env.SENTRY_DSN,
       imageOrigins: (env.CSP_IMG_ORIGINS ?? '')
         .split(',')
         .map((s) => s.trim())

@@ -1,7 +1,14 @@
 import { View } from 'react-native';
 import { useTheme } from '@/theme';
-import { Text } from '@/ui';
 import { formatMoney } from '@/services/locale';
+import { Text } from '@/ui';
+import {
+  isAllIn,
+  priceAtCheckoutText,
+  seatPriceMinor,
+  type SeatLayoutPriceInput,
+} from '@/features/pricing/price-display';
+import { t, useT } from '@/i18n';
 import { seatStyle } from './seat-colors';
 import type { SeatCategory, SeatVisualState } from './schema';
 
@@ -15,22 +22,29 @@ import type { SeatCategory, SeatVisualState } from './schema';
 export function SeatLegend({
   categories,
   currency,
+  layout,
 }: {
   categories: SeatCategory[];
   currency: string;
+  /** The seat map's all-in price table (#785); absent shows face prices as before. */
+  layout?: SeatLayoutPriceInput | null;
 }) {
   const { scheme } = useTheme();
+  const t = useT();
 
   const states: { state: SeatVisualState; label: string }[] = [
-    { state: 'available', label: 'Available' },
-    { state: 'selected', label: 'Selected' },
-    { state: 'held', label: 'On hold' },
-    { state: 'sold', label: 'Sold' },
+    { state: 'available', label: t('showtimes.legend.available') },
+    { state: 'selected', label: t('mobileEvents.seat.legend.selected') },
+    { state: 'held', label: t('mobileEvents.seat.legend.held') },
+    { state: 'sold', label: t('mobileEvents.seat.legend.sold') },
   ];
 
   return (
     <View className="gap-3">
-      <View className="flex-row flex-wrap gap-x-4 gap-y-2" accessibilityLabel="Seat state legend">
+      <View
+        className="flex-row flex-wrap gap-x-4 gap-y-2"
+        accessibilityLabel={t('mobileEvents.seat.legend.stateLabel')}
+      >
         {states.map(({ state, label }) => {
           const style = seatStyle(state, scheme);
           return (
@@ -55,7 +69,10 @@ export function SeatLegend({
       </View>
 
       {categories.length > 0 ? (
-        <View className="flex-row flex-wrap gap-x-4 gap-y-2" accessibilityLabel="Price zones">
+        <View
+          className="flex-row flex-wrap gap-x-4 gap-y-2"
+          accessibilityLabel={t('mobileEvents.seat.legend.priceZones')}
+        >
           {categories.map((c) => (
             <View key={c.id} className="flex-row items-center gap-1.5">
               <View
@@ -69,8 +86,12 @@ export function SeatLegend({
                 }}
               />
               <Text variant="meta" tone="onStage2">
-                {c.name} - {formatMoney(c.priceMinor, currency)}
-                {c.ticketTypeId ? '' : ' (not on sale)'}
+                {t(
+                  c.ticketTypeId
+                    ? 'mobileEvents.seat.legend.zone'
+                    : 'mobileEvents.seat.legend.zoneNotOnSale',
+                  { name: c.name, price: categoryPriceLabel(c.priceMinor, currency, layout) },
+                )}
               </Text>
             </View>
           ))}
@@ -78,4 +99,17 @@ export function SeatLegend({
       ) : null}
     </View>
   );
+}
+
+/** A category's price: all-in where the market shows it, and never a number we do not have. */
+export function categoryPriceLabel(
+  faceMinor: number,
+  currency: string,
+  layout: SeatLayoutPriceInput | null | undefined,
+): string {
+  const minor = seatPriceMinor(faceMinor, layout);
+  if (minor == null) return priceAtCheckoutText();
+  const inclFees = isAllIn(layout?.priceDisplayMode) && faceMinor > 0;
+  const price = formatMoney(minor, currency);
+  return inclFees ? t('mobileEvents.price.inclFees', { price }) : price;
 }

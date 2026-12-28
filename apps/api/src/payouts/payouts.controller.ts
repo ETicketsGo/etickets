@@ -376,10 +376,20 @@ export class AdminPayoutsController {
   deskPrepare(
     @CurrentUser() admin: RequestUser,
     @Param('organizationId') organizationId: string,
-    @Body(new ZodValidationPipe(z.object({ eventId: z.string().min(1).optional() })))
-    body: { eventId?: string },
+    @Body(
+      new ZodValidationPipe(
+        z.object({
+          eventId: z.string().min(1).optional(),
+          // Super Admin only: prepare before the provider has settled, paid from company funds.
+          companyFunds: z.boolean().optional(),
+        }),
+      ),
+    )
+    body: { eventId?: string; companyFunds?: boolean },
   ) {
-    return this.payouts.adminGenerate(admin, organizationId, body.eventId);
+    return this.payouts.adminGenerate(admin, organizationId, body.eventId, {
+      companyFunds: body.companyFunds,
+    });
   }
 
   /*
@@ -465,8 +475,10 @@ export class AdminPayoutsController {
           note: z.string().trim().max(500).optional(),
           // The amount typed again, in minor units. Refused when it differs from the payout.
           amountConfirmedMinor: z.number().int().min(0).optional(),
-          // Founder-operated payouts: the operator's attestation (see FOUNDER-OPERATED-CONTROLS).
+          // Accepted from older consoles; no longer required (owner policy 2026-12-15).
           soleOperatorAttestation: z.boolean().optional(),
+          // Super Admin only: pay before the provider has settled, from company funds.
+          companyFunds: z.boolean().optional(),
         }),
       ),
     )
@@ -475,15 +487,24 @@ export class AdminPayoutsController {
       note?: string;
       amountConfirmedMinor?: number;
       soleOperatorAttestation?: boolean;
+      companyFunds?: boolean;
     } = {},
   ) {
     return this.payouts.markPaid(admin, id, body);
   }
 
+  /**
+   * Every payout bank account, masked; or one organizer's, for their page in the admin console.
+   * Masked either way: the full number only ever leaves through the audited reveal below.
+   */
   @Get('accounts')
-  @ApiOperation({ summary: 'Every payout bank account, masked (admin).' })
-  accounts(@CurrentUser() admin: RequestUser) {
-    return this.accounts_.adminList(admin);
+  @ApiOperation({ summary: 'Payout bank accounts, masked, optionally for one organizer (admin).' })
+  accounts(
+    @CurrentUser() admin: RequestUser,
+    @Query(new ZodValidationPipe(z.object({ organizationId: z.string().cuid().optional() })))
+    q: { organizationId?: string },
+  ) {
+    return this.accounts_.adminList(admin, q.organizationId);
   }
 
   /**

@@ -35,6 +35,7 @@ describe('bookingAvailability', () => {
     ['PAUSED', 'Not on sale. Sales are paused.'],
     ['UNDER_REVIEW', 'Not on sale. Waiting for review.'],
     ['COMPLETED', 'Not on sale. The event is over.'],
+    ['ARCHIVED', 'Not on sale. The event is archived.'],
     ['DRAFT', 'Not on sale. Still a draft.'],
     ['SOLD_OUT', 'Not on sale. Sold out.'],
   ])('a %s event is not on sale even with setup complete', (status, headline) => {

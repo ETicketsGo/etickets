@@ -41,7 +41,7 @@ const LINKS: QuickLink[] = [
   },
   {
     label: 'Verify organizers',
-    href: '/admin/organizers?status=PENDING',
+    href: '/admin/organizers?status=PENDING&application=SUBMITTED',
     icon: Building2,
     tone: 'blue',
     needs: 'ORGANIZER_REVIEW',

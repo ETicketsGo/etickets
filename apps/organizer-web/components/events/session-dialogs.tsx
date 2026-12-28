@@ -14,6 +14,7 @@ import {
   type EventSession,
 } from '@eticketsgo/web-kit';
 import { instantToWallClock, wallClockToInstant } from '@/lib/zoned-time';
+import { CancelCostNote } from './cancel-cost-note';
 
 /**
  * Changing a date's time, and cancelling a date, for an event that is not a film.
@@ -198,6 +199,7 @@ export function CancelSessionDialog({
         </>
       }
     >
+      {refunding && session ? <CancelCostNote sessionId={session.id} className="mb-3" /> : null}
       <Textarea
         id="cancel-reason"
         label="Why (for your team's records)"

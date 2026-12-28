@@ -105,9 +105,8 @@ struct EventCard: View {
                 .font(ETGFont.caption)
                 .foregroundStyle(ETGColor.inkSecondary)
                 .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
-            if InAppPurchasePolicy.showsPrice(event),
-               let minor = event.fromPriceMinor {
-                FromPrice(minor: minor, currency: event.currency)
+            if InAppPurchasePolicy.showsPrice(event) {
+                FromPrice(event: event)
             }
         }
         .frame(width: width, alignment: .leading)
@@ -124,21 +123,54 @@ struct EventCard: View {
     }
 }
 
-/// "From $15.00": the word quiet, the amount semibold and tabular.
+/// "From $15.00": the word quiet, the amount semibold and tabular. In an all-in market (#785) the
+/// amount carries "incl. fees", or the card says "See prices" when there is no honest all-in figure
+/// (PriceDisplay). Nothing at all when the API sent no price.
 struct FromPrice: View {
-    let minor: Int
+    let listing: PriceDisplay.Listing
     let currency: String
     var onStage = false
 
+    init(listing: PriceDisplay.Listing, currency: String, onStage: Bool = false) {
+        self.listing = listing
+        self.currency = currency
+        self.onStage = onStage
+    }
+
+    /// A known amount (the event screen's cheapest ticket); `includesFees` adds "incl. fees".
+    init(minor: Int, currency: String, includesFees: Bool = false, onStage: Bool = false) {
+        self.init(listing: minor == 0 ? .free : .from(minor: minor, includesFees: includesFees),
+                  currency: currency, onStage: onStage)
+    }
+
+    /// A listing card's "From" figure, as the API decided it.
+    init(event: EventSummary, onStage: Bool = false) {
+        self.init(listing: PriceDisplay.listing(minor: event.fromPriceMinor, mode: event.priceDisplayMode,
+                                                includesFees: event.fromPriceIncludesFees,
+                                                withheld: event.fromPriceWithheld),
+                  currency: event.currency, onStage: onStage)
+    }
+
+    private var ink: Color { onStage ? ETGStage.ink : ETGColor.ink }
+    private var muted: Color { onStage ? ETGStage.muted : ETGColor.muted }
+
     var body: some View {
-        if minor == 0 {
-            Text("Free").font(ETGFont.price).foregroundStyle(onStage ? ETGStage.ink : ETGColor.ink)
-        } else {
+        switch listing {
+        case .none:
+            EmptyView()
+        case .free:
+            Text("Free").font(ETGFont.price).foregroundStyle(ink)
+        case .seePrices:
+            Text("See prices").font(ETGFont.caption.weight(.semibold)).foregroundStyle(muted)
+        case let .from(minor, includesFees):
             HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text("From").font(ETGFont.caption).foregroundStyle(onStage ? ETGStage.muted : ETGColor.muted)
+                Text("From").font(ETGFont.caption).foregroundStyle(muted)
                 Text(Formatters.money(minor: minor, currency: currency))
                     .font(ETGFont.price)
-                    .foregroundStyle(onStage ? ETGStage.ink : ETGColor.ink)
+                    .foregroundStyle(ink)
+                if includesFees {
+                    Text("incl. fees").font(ETGFont.caption).foregroundStyle(muted)
+                }
             }
             .accessibilityElement(children: .combine)
         }
@@ -168,8 +200,8 @@ struct EventRow: View {
                 }
                 Text(event.title).font(ETGFont.card).foregroundStyle(ETGColor.ink).lineLimit(2)
                 Text(EventCard.meta(event)).font(ETGFont.caption).foregroundStyle(ETGColor.inkSecondary).lineLimit(3)
-                if InAppPurchasePolicy.showsPrice(event), let minor = event.fromPriceMinor {
-                    FromPrice(minor: minor, currency: event.currency).padding(.top, 2)
+                if InAppPurchasePolicy.showsPrice(event) {
+                    FromPrice(event: event).padding(.top, 2)
                 }
             }
             Spacer(minLength: 0)

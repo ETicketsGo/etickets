@@ -6,6 +6,7 @@ import {
   TicketInviteKind,
   TicketInviteStatus,
   TicketStatus,
+  showRefusesEntry,
 } from '@eticketsgo/shared-types';
 import type {
   AssignAttendeeInput,
@@ -28,6 +29,12 @@ const INVITE_TTL_DAYS = 7;
 
 /** A ticket must be live (not checked-in/refunded/cancelled) to change hands. */
 const ASSIGNABLE: string[] = [TicketStatus.ACTIVE];
+
+/** Whether the ticket's show still goes ahead (see `assertShowGoesAhead`). */
+const SHOW_FACTS = {
+  status: true,
+  event: { select: { title: true, status: true, cancelledAt: true } },
+} as const;
 
 /**
  * The attendee identity layer (ADR-031). Assigns tickets to people, sends
@@ -69,7 +76,8 @@ export class AttendeesService {
       include: {
         booking: { select: { userId: true, reference: true } },
         // For the invitation email, which names the event.
-        eventSession: { select: { event: { select: { title: true } } } },
+        // ...and whether its show still goes ahead.
+        eventSession: { select: SHOW_FACTS },
         invites: ACCEPTED_TRANSFERS,
       },
     });
@@ -107,11 +115,40 @@ export class AttendeesService {
     }
   }
 
+  /*
+    A ticket for a cancelled show (or a session of a cancelled event) stays ACTIVE until its refund
+    runs, but nobody can get in with it. Handing it to someone else - assign, invite, transfer, or
+    accepting a transfer - would only pass on a ticket that cannot be used. The apps hide these
+    actions; this refuses them for older app versions and direct API calls. Same rule as the gate.
+  */
+  private assertShowGoesAhead(
+    session: {
+      status?: string | null;
+      event?: { status?: string | null; cancelledAt?: Date | null } | null;
+    } | null,
+  ) {
+    if (
+      session &&
+      showRefusesEntry({
+        sessionStatus: session.status,
+        eventStatus: session.event?.status,
+        eventCancelledAt: session.event?.cancelledAt,
+      })
+    ) {
+      throw new AppException(
+        ErrorCodes.CONFLICT,
+        'This show was cancelled, so its ticket cannot be assigned or transferred.',
+        HttpStatus.CONFLICT,
+      );
+    }
+  }
+
   // ── direct assignment ─────────────────────────────────────────────────
   /** Owner fills in who holds a ticket (no invitation round-trip). */
   async assign(user: RequestUser, ticketId: string, dto: AssignAttendeeInput) {
     const ticket = await this.loadManageableTicket(user, ticketId);
     this.assertAssignable(ticket.status);
+    this.assertShowGoesAhead(ticket.eventSession);
 
     // Link an existing account if the email matches one (enables their wallet).
     const account = await this.prisma.user.findUnique({
@@ -162,6 +199,7 @@ export class AttendeesService {
   ) {
     const ticket = await this.loadManageableTicket(user, ticketId);
     this.assertAssignable(ticket.status);
+    this.assertShowGoesAhead(ticket.eventSession);
 
     const { raw, hash } = this.newToken();
     const expiresAt = new Date(Date.now() + INVITE_TTL_DAYS * 86_400_000);
@@ -294,10 +332,14 @@ export class AttendeesService {
         HttpStatus.FORBIDDEN,
       );
     }
-    const ticket = await this.prisma.ticket.findUnique({ where: { id: invite.ticketId } });
+    const ticket = await this.prisma.ticket.findUnique({
+      where: { id: invite.ticketId },
+      include: { eventSession: { select: SHOW_FACTS } },
+    });
     if (!ticket)
       throw new AppException(ErrorCodes.NOT_FOUND, 'Ticket not found.', HttpStatus.NOT_FOUND);
     this.assertAssignable(ticket.status);
+    this.assertShowGoesAhead(ticket.eventSession);
 
     const updated = await this.prisma.$transaction(async (tx) => {
       await tx.ticketInvite.update({

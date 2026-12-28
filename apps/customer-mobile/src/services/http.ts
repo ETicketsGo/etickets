@@ -1,4 +1,5 @@
 import type { z } from 'zod';
+import { redactPath } from './sentry-scrub';
 import { apiClient } from './api-client';
 
 /**
@@ -52,11 +53,14 @@ export async function postParsed<T extends z.ZodTypeAny>(
  * should be told to update the app rather than to check their connection.
  */
 export class ApiContractError extends Error {
+  /** The request path, with any link token in it replaced (the error reaches Sentry). */
+  readonly endpoint: string;
   constructor(
-    readonly endpoint: string,
+    endpoint: string,
     readonly issues: string,
   ) {
-    super(`Unexpected response from ${endpoint} (${issues})`);
+    super(`Unexpected response from ${redactPath(endpoint)} (${issues})`);
+    this.endpoint = redactPath(endpoint);
     this.name = 'ApiContractError';
   }
 }

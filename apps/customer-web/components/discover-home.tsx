@@ -20,6 +20,7 @@ import {
   buyability,
   chooseHero,
   emptyStage,
+  featuredRail,
   hasPhoto,
   homeDetailSlugs,
   photosFirst,
@@ -31,6 +32,7 @@ import {
   anywhereTotalQuery,
   categoriesQuery,
   eventQuery,
+  featuredEventsQuery,
   homeEventsQuery,
   homeMoviesQuery,
   sellableCitiesQuery,
@@ -199,6 +201,14 @@ export function DiscoverHome({ recentIds = [] }: { recentIds?: string[] }) {
     });
   }, [categories.data]);
 
+  /*
+    Featured: events a Super Admin featured, in the visitor's place, that can be bought now. The
+    API applies the window, "published" and the place; `featuredRail` drops what cannot be
+    bought once the event pages have answered. Labelled, never mixed into the ordinary lists.
+  */
+  const featuredQ = useQuery({ ...featuredEventsQuery(preference), enabled: ready });
+  const featuredList = featuredQ.data?.data ?? [];
+
   const movies = useQuery({ ...homeMoviesQuery(preference), enabled: ready });
   const films = postersFirst(movies.data ?? []).slice(0, 5);
 
@@ -256,6 +266,7 @@ export function DiscoverHome({ recentIds = [] }: { recentIds?: string[] }) {
   const checkSlugs = [
     ...new Set([
       ...homeDetailSlugs(all),
+      ...featuredList.map((e) => e.slug),
       ...(filter.kind === 'all' ? [] : filteredAll.slice(0, 9).map((e) => e.slug)),
       // And the recently viewed below: up to 8, since those already shown above are skipped.
       ...recent.slice(0, 8).map((e) => e.slug),
@@ -283,6 +294,7 @@ export function DiscoverHome({ recentIds = [] }: { recentIds?: string[] }) {
     "Free Talk 1791849580330" in 80px type as the face of the page.
   */
   const { hero, pending: heroPending } = chooseHero(all, states);
+  const featuredShown = featuredRail(featuredList, states);
   /*
     What can still be bought leads the section; a sold-out or closed listing stays, labelled,
     at the end rather than becoming the 16:9 feature (sort is stable, so the rest keep order).
@@ -560,6 +572,24 @@ export function DiscoverHome({ recentIds = [] }: { recentIds?: string[] }) {
               )}
             </div>
           )}
+        </section>
+      )}
+
+      {/* 3b. Featured by the platform team, labelled as such. */}
+      {!nothingHere && !scoped.isError && featuredShown.length > 0 && (
+        <section
+          aria-labelledby="home-featured"
+          data-testid="home-featured"
+          className={`${WRAP} pt-12 lg:pt-16`}
+        >
+          <SectionHead id="home-featured" title={t('sections.featured')} />
+          <Rail cols={4} label={t('sections.featured')}>
+            {featuredShown.map((e) => (
+              <RailItem key={e.id}>
+                <EventTile event={e} state={states.get(e.slug)} featured />
+              </RailItem>
+            ))}
+          </Rail>
         </section>
       )}
 

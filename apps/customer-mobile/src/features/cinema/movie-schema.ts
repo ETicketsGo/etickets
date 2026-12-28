@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { movieRatingSchema } from './ratings';
 
 /**
  * Runtime contract for the public cinema endpoints.
@@ -27,6 +28,8 @@ export const publicMovieSchema = z.object({
   trailerUrl: z.string().nullable(),
   cast: z.array(z.string()),
   director: z.string().nullable(),
+  /** Viewers' rating. Null when nobody has rated; absent on an older API. */
+  rating: movieRatingSchema.nullish().catch(null),
 });
 
 /**
@@ -66,6 +69,10 @@ export const publicShowSchema = z.object({
   language: z.string(),
   currency: z.string(),
   fromPriceMinor: z.number().int().nullable(),
+  /** All-in price display (#785); see features/pricing/price-display.ts. All optional. */
+  priceDisplayMode: z.string().nullish(),
+  fromPriceIncludesFees: z.boolean().nullish(),
+  fromPriceWithheld: z.boolean().nullish(),
   seatingType: z.string(),
   availability: showAvailabilitySchema,
   seatsAvailable: z.number().int().nullable(),

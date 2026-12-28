@@ -1,0 +1,169 @@
+{
+  "status": {
+    "PENDING_PAYMENT": "En attente de paiement",
+    "PARTIALLY_REFUNDED": "Partiellement remboursée",
+    "DISPUTED": "Paiement contesté"
+  },
+  "amount": {
+    "paid": "Payé",
+    "total": "Total"
+  },
+  "ticket": {
+    "valid": "Valide"
+  },
+  "refund": {
+    "requested": "Demandé, en attente de l'organisateur",
+    "approved": "Approuvé, remboursement en cours",
+    "processing": "En route vers vous",
+    "completed": "Remboursé",
+    "rejected": "Non approuvé",
+    "failed": "Le remboursement n'a pas pu être envoyé. Nous examinons la situation"
+  },
+  "fees": {
+    "fees": "Frais",
+    "maintenance": "Frais d'entretien",
+    "tax": "Taxes"
+  },
+  "hold": {
+    "heldFor": "Vos billets sont retenus pendant",
+    "a11y": "Billets retenus pendant {minutes} minutes {seconds} secondes"
+  },
+  "checkout": {
+    "emptyTitle": "Rien à payer",
+    "emptyMessage": "Votre sélection a été perdue. Choisissez de nouveau vos billets.",
+    "nameError": "Saisissez le nom figurant sur la réservation.",
+    "emailError": "Saisissez une adresse courriel valide. Vos billets y seront envoyés.",
+    "paymentUnavailable": "Paiement non disponible",
+    "notCompleted": "Paiement non effectué",
+    "stillHeld": "Vos billets sont encore retenus pendant quelques minutes. Vous pouvez réessayer.",
+    "holdExpiredTitle": "Votre retenue a expiré",
+    "holdExpiredBody": "Ces billets ont été libérés. Veuillez recommencer.",
+    "yourTickets": "Vos billets",
+    "seats": "Sièges {names}",
+    "addOn": "Supplément",
+    "bundle": "Forfait",
+    "inYourTotal": "Inclus dans votre total",
+    "sendTo": "Envoyer les billets à",
+    "fullName": "Nom complet",
+    "emailHint": "Vos billets et votre reçu seront envoyés à cette adresse.",
+    "signInToPay": "Connectez-vous pour payer",
+    "signInBody": "Cela prend une minute avec votre numéro de téléphone ou votre courriel. Vos billets sont ensuite conservés dans votre compte : vous pouvez les ouvrir sur n'importe quel appareil.",
+    "couponPlaceholder": "Facultatif",
+    "couponRejected": "Ce code ne s'applique pas à ces billets.",
+    "couponLocked": "Le code ne peut être modifié qu'avant la retenue de vos billets.",
+    "couponApplied": "Code {code} appliqué.",
+    "applyCode": "Appliquer le code",
+    "priceBreakdown": "Détail du prix",
+    "itemsAll": "Billets, suppléments et forfaits",
+    "itemsAddOns": "Billets et suppléments",
+    "itemsBundles": "Billets et forfaits",
+    "includedTax": "Les prix des billets comprennent {amount} de taxes.",
+    "totalNoteFree": "Ces billets sont gratuits. Aucun montant n'est facturé.",
+    "totalNote": "Voici le total qui vous sera facturé. Tous les frais sont indiqués ci-dessus.",
+    "quoteError": "Nous n'avons pas pu obtenir le prix final. Il sera affiché avant le paiement.",
+    "quoteLoading": "Calcul du prix final...",
+    "paymentPartner": "Le paiement est traité par notre partenaire de paiement. Nous ne voyons jamais votre numéro de carte.",
+    "payNow": "Payer maintenant",
+    "continue": "Passer au paiement",
+    "needConnection": "Une connexion est nécessaire pour finaliser une réservation.",
+    "bookingNotUnderstood": "La réservation a été créée, mais la réponse n'a pas été comprise.",
+    "noLink": "Le paiement n'a pas pu être associé à une réservation.",
+    "noAction": "Le fournisseur de paiement n'a renvoyé aucune action.",
+    "notSecure": "Le lien de paiement n'était pas une adresse web sécurisée.",
+    "deviceUnsupported": "Les paiements ne sont pas disponibles sur cet appareil."
+  },
+  "detail": {
+    "title": "Votre réservation",
+    "loading": "Chargement de votre réservation...",
+    "loadFailed": "Nous n'avons pas pu charger cette réservation",
+    "tryAgain": "Veuillez réessayer.",
+    "offlineNotSaved": "Vous êtes hors ligne et cette réservation n'est pas encore enregistrée.",
+    "notFound": "Réservation introuvable",
+    "notFoundBody": "Elle appartient peut-être à un autre compte, ou elle a expiré.",
+    "waitingBody": "Si vous avez payé, nous attendons la confirmation de votre banque. Cette page se met à jour automatiquement. Cela prend habituellement quelques secondes.",
+    "notReceived": "Nous n'avons pas reçu de paiement pour cette réservation. Si vous avez payé, tirez vers le bas pour vérifier de nouveau.",
+    "issuing": "Vos billets sont en cours d'émission. Ils s'afficheront ici sous peu.",
+    "onlineBody": "Cet événement est en ligne. Utilisez ce lien pour le rejoindre au moment du début.",
+    "joinHint": "Ouvre le lien de l'événement dans votre navigateur",
+    "howToJoin": "Comment rejoindre",
+    "linkPrivate": "Ce lien est réservé aux détenteurs de billets. Veuillez ne pas le partager.",
+    "bookedBy": "Réservé par"
+  },
+  "pass": {
+    "transferred": "Ce billet a été transféré. Seule la personne qui le détient peut le présenter à l'entrée.",
+    "used": "Ce billet a déjà servi à entrer.",
+    "cannotUse": "Ce billet ne peut pas servir à entrer.",
+    "shareHint": "Crée un lien en consultation seulement vers ce billet",
+    "transferHint": "Crée un lien qui donne ce billet à une autre personne"
+  },
+  "qr": {
+    "unavailable": "Le code de ce billet n'est pas disponible. Présentez votre numéro de réservation à l'entrée.",
+    "label": "Code d'entrée pour {type}. Présentez-le à l'entrée.",
+    "labelSeat": "Code d'entrée pour {type}, siège {seat}. Présentez-le à l'entrée.",
+    "shareQr": "Code QR du lien de partage"
+  },
+  "wallet": {
+    "save": "Enregistrer dans Google Wallet",
+    "failed": "Échec de l'enregistrement - réessayez"
+  },
+  "offline": {
+    "staleTitle": "Ces billets enregistrés ne sont plus à jour",
+    "savedTitle": "Affichage des billets enregistrés",
+    "unknown": "Heure de la dernière synchronisation inconnue",
+    "staleLine": "{sync}. Reconnectez-vous pour confirmer qu'ils sont toujours valides avant de vous déplacer.",
+    "freshLine": "{sync}. Reconnectez-vous pour vérifier s'il y a des changements.",
+    "justNow": "Synchronisé à l'instant",
+    "minutes": "Synchronisé il y a {n, plural, one {# minute} other {# minutes}}",
+    "hours": "Synchronisé il y a {n, plural, one {# heure} other {# heures}}",
+    "days": "Synchronisé il y a {n, plural, one {# jour} other {# jours}}",
+    "savedCount": "{n, plural, one {# billet enregistré} other {# billets enregistrés}}",
+    "savedHint": "Ouvre le billet enregistré"
+  },
+  "list": {
+    "offlineTitle": "Vous êtes hors ligne",
+    "offlineBody": "Vos réservations s'afficheront dès que vous serez de nouveau en ligne. Les billets que vous avez déjà ouverts restent disponibles sur cet appareil.",
+    "errorTitle": "Impossible de charger vos réservations",
+    "errorBody": "Nous n'avons pas pu joindre le serveur. Tirez pour actualiser une fois de nouveau en ligne.",
+    "loadOlder": "Charger les réservations plus anciennes",
+    "upcoming": "À venir",
+    "upcomingN": "À venir ({count})",
+    "past": "Passées",
+    "pastN": "Passées ({count})",
+    "received": "Transférés à vous",
+    "emptyUpcoming": "Aucune réservation à venir",
+    "emptyUpcomingBody": "Quand vous réservez, la réservation s'affiche ici avec votre billet.",
+    "emptyPastBody": "Les événements auxquels vous avez assisté s'afficheront ici.",
+    "ticketCount": "{count, plural, one {# billet} other {# billets}}",
+    "reference": "numéro de réservation {reference}",
+    "openHint": "Ouvre la réservation et ses billets",
+    "openTickets": "Ouvre vos billets"
+  },
+  "manage": {
+    "notGoing": "Un changement de plan?",
+    "releaseBody": "Libérez ces billets pour que quelqu'un d'autre puisse en profiter. Si un paiement pour cette réservation est tout de même effectué, nous confirmons vos billets s'ils sont encore disponibles, ou nous le remboursons en entier.",
+    "release": "Libérer mes billets",
+    "releaseTitle": "Libérer ces billets?",
+    "releaseConfirm": "Votre retenue prend fin maintenant et les billets sont remis en vente.",
+    "keep": "Les garder",
+    "releaseAction": "Libérer",
+    "releaseFailed": "Libération impossible",
+    "title": "Annuler ou rembourser",
+    "refundFallback": "Remboursement",
+    "asked": "Demandé le {when}",
+    "freeBody": "Cette réservation était gratuite; il n'y a donc rien à rembourser. Vous pouvez annuler jusqu'au {when}. L'annulation libère vos billets pour quelqu'un d'autre et est irréversible.",
+    "cancelTickets": "Annuler les billets",
+    "refundBody": "Vous pouvez demander un remboursement jusqu'au {when}. L'organisateur l'approuve, et l'argent vous est remboursé selon le mode de paiement utilisé. Les frais ne sont pas remboursés. Si l'organisateur annule l'événement, vous êtes remboursé en entier.",
+    "askRefund": "Demander un remboursement",
+    "closed": "Les remboursements pour cet événement ont pris fin le {when}.",
+    "notOffered": "Cet événement n'offre pas de remboursement. Si l'événement est annulé, vous êtes remboursé automatiquement.",
+    "whyCancel": "Pourquoi annulez-vous? (facultatif)",
+    "whyRefund": "Pourquoi souhaitez-vous un remboursement?",
+    "reasonHint": "L'organisateur lira ce message. Quelques mots suffisent.",
+    "send": "Envoyer la demande",
+    "reasonRequired": "Dites à l'organisateur pourquoi en quelques mots."
+  },
+  "transfer": {
+    "button": "Transférer",
+    "sendLink": "Envoyer le lien"
+  }
+}

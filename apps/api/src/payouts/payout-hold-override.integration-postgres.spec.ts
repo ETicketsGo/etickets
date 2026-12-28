@@ -214,4 +214,33 @@ describe('integration-real-postgres: payout holding-period overrides', () => {
     const third = (await payoutsFor(db!).summary(owner, w!.orgA)).heldRevenue;
     expect(third.find((h) => h.eventId === w!.a1)).toBeUndefined();
   });
+
+  it('a cancelled event stays out of payouts once archived; an ordinary archived one is paid', async () => {
+    if (!available) return;
+    // Review of #793: a buyer's kept cancellation fee left a CONFIRMED-looking revenue line on a
+    // cancelled event; archiving it must not turn that into the organizer's payout.
+    const kept = await sell(db!, w!, w!.orgB, w!.b1, { subtotalMinor: 5_000 });
+    const ordinary = await sell(db!, w!, w!.orgB, w!.b2, { subtotalMinor: 7_000 });
+    const s = settingsFor(db!);
+    await s.setEventHold(superAdmin, w!.b1, 0, 'test: release so only the cancel rule decides');
+    await s.setEventHold(superAdmin, w!.b2, 0, 'test: release so only the cancel rule decides');
+    const now = new Date();
+    await db!.event.update({
+      where: { id: w!.b1 },
+      data: { status: 'ARCHIVED', archivedAt: now, cancelledAt: now },
+    });
+    await db!.event.update({ where: { id: w!.b2 }, data: { status: 'ARCHIVED', archivedAt: now } });
+
+    const summary = await payoutsFor(db!).summary(owner, w!.orgB);
+    // Not promised as held either: it is never coming.
+    expect(summary.heldRevenue.find((h) => h.eventId === w!.b1)).toBeUndefined();
+    // Still reported, on the "cancelled" line of what was not paid out.
+    expect(summary.currencies.reduce((t, c) => t + c.cancelled, 0)).toBeGreaterThan(0);
+
+    const [p] = await payoutsFor(db!).generate(owner, w!.orgB);
+    const alloc = await db!.payoutAllocation.findMany({ where: { payoutId: p.id } });
+    const ids = alloc.map((x: { bookingId: string }) => x.bookingId);
+    expect(ids).toContain(ordinary.id);
+    expect(ids).not.toContain(kept.id);
+  });
 });

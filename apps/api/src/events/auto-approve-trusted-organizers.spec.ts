@@ -21,12 +21,22 @@ import { OrganizationsService } from '../organizations/organizations.service';
 const ORGANIZER = { id: 'u-org', email: 'o@t.test', fullName: 'O', roles: [] } as never;
 const ADMIN = { id: 'u-admin', email: 'a@t.test', fullName: 'A', roles: ['ADMIN'] } as never;
 
-function submitSetup(over: { autoApproveEvents?: boolean; orgStatus?: string } = {}) {
+function submitSetup(
+  over: {
+    autoApproveEvents?: boolean;
+    orgStatus?: string;
+    payoutAccounts?: unknown[];
+    isFree?: boolean;
+    publishedAt?: Date;
+  } = {},
+) {
   const event = {
     id: 'ev-1',
     organizationId: 'org-1',
     status: EventStatus.DRAFT,
     title: 'Season Opener',
+    isFree: over.isFree ?? false,
+    publishedAt: over.publishedAt ?? null,
   };
   const eventUpdate = jest
     .fn()
@@ -43,6 +53,20 @@ function submitSetup(over: { autoApproveEvents?: boolean; orgStatus?: string } =
     event: { findUnique: jest.fn().mockResolvedValue(event), update: eventUpdate },
     eventSession: { count: jest.fn().mockResolvedValue(1) },
     ticketType: { count: jest.fn().mockResolvedValue(1) },
+    organizerPayoutAccount: {
+      findMany: jest.fn(
+        async () =>
+          over.payoutAccounts ?? [
+            {
+              bankName: 'B',
+              accountLast4: '1',
+              verifiedAt: new Date(),
+              rejectedAt: null,
+              rejectionReason: null,
+            },
+          ],
+      ),
+    },
     organization: {
       findUnique: jest.fn().mockResolvedValue({
         name: 'PVR Cinemas',
@@ -109,18 +133,17 @@ describe('submitting an event from a trusted organizer', () => {
   it('a suspended organizer never auto-publishes, whatever the flag says', async () => {
     /*
       Suspension is the platform withdrawing trust right now. A flag set last month must not
-      outrank it — otherwise suspending an organizer would leave the one route that matters
-      wide open.
+      outrank it. Only an APPROVED organizer can put an event up at all, so it is refused.
     */
     const { service, eventUpdate, notifyAdmins } = submitSetup({
       autoApproveEvents: true,
       orgStatus: OrganizationStatus.SUSPENDED,
     });
-    const result = await service.submitForReview(ORGANIZER, 'ev-1');
-
-    expect(result.status).toBe(EventStatus.UNDER_REVIEW);
-    expect(eventUpdate.mock.calls[0][0].data.publishedAt).toBeUndefined();
-    expect(notifyAdmins).toHaveBeenCalled();
+    await expect(service.submitForReview(ORGANIZER, 'ev-1')).rejects.toMatchObject({
+      code: 'ORGANIZATION_NOT_APPROVED',
+    });
+    expect(eventUpdate).not.toHaveBeenCalled();
+    expect(notifyAdmins).not.toHaveBeenCalled();
   });
 
   it('an untrusted organizer still goes through review, exactly as before', async () => {
@@ -215,5 +238,61 @@ describe('granting an organizer the right to skip review', () => {
     expect(record).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'ORG_AUTO_APPROVE_DISABLED' }),
     );
+  });
+});
+
+/*
+  ── WHO MAY PUT AN EVENT UP FOR SALE ──────────────────────────────────────────────
+  Drafts are allowed at every stage of onboarding; submitting is not. An organizer who has not
+  been approved is refused with what to do. Paid tickets also need payout setup verified; free
+  events never do, and an event that was on sale before keeps selling as it did.
+*/
+describe('the organization gates on submitting an event', () => {
+  it('refuses an organizer that is not approved yet, and points at the checklist', async () => {
+    const { service, eventUpdate } = submitSetup({ orgStatus: OrganizationStatus.PENDING });
+    await expect(service.submitForReview(ORGANIZER, 'ev-1')).rejects.toMatchObject({
+      code: 'ORGANIZATION_NOT_APPROVED',
+      details: { fixPath: '/organizer/onboarding' },
+    });
+    expect(eventUpdate).not.toHaveBeenCalled();
+  });
+
+  it('refuses paid tickets until payout setup is verified', async () => {
+    const { service, eventUpdate } = submitSetup({ payoutAccounts: [] });
+    await expect(service.submitForReview(ORGANIZER, 'ev-1')).rejects.toMatchObject({
+      code: 'PAYOUT_SETUP_REQUIRED',
+      details: { payoutState: 'NOT_STARTED' },
+    });
+    expect(eventUpdate).not.toHaveBeenCalled();
+  });
+
+  it('says a bank account waiting for verification is the reason', async () => {
+    const { service } = submitSetup({
+      payoutAccounts: [
+        {
+          bankName: 'B',
+          accountLast4: '1',
+          verifiedAt: null,
+          rejectedAt: null,
+          rejectionReason: null,
+        },
+      ],
+    });
+    await expect(service.submitForReview(ORGANIZER, 'ev-1')).rejects.toMatchObject({
+      code: 'PAYOUT_SETUP_REQUIRED',
+      details: { payoutState: 'PENDING_VERIFICATION' },
+    });
+  });
+
+  it('lets an approved organizer run a free event with no bank account at all', async () => {
+    const { service } = submitSetup({ payoutAccounts: [], isFree: true });
+    const result = await service.submitForReview(ORGANIZER, 'ev-1');
+    expect(result.status).toBe(EventStatus.UNDER_REVIEW);
+  });
+
+  it('never stops an event that was on sale before (a paused one resubmitted)', async () => {
+    const { service } = submitSetup({ payoutAccounts: [], publishedAt: new Date('2026-12-01') });
+    const result = await service.submitForReview(ORGANIZER, 'ev-1');
+    expect(result.status).toBe(EventStatus.UNDER_REVIEW);
   });
 });

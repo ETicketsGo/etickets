@@ -29,6 +29,18 @@ export const homeEventsQuery = (place: ScopeInput) => {
   };
 };
 
+/**
+ * The home page's Featured rail: events a Super Admin featured, right now, in the visitor's
+ * place (the API applies the same scoping and "still to come" rules as every other list).
+ */
+export const featuredEventsQuery = (place: ScopeInput) => {
+  const scope = cityScope(place);
+  return {
+    queryKey: ['events', 'featured', JSON.stringify(scope)] as const,
+    queryFn: () => wk.publicEvents.list({ pageSize: '8', featured: 'true', ...scope }),
+  };
+};
+
 /** "Now showing" on the home page: a chosen city, else the country, else everywhere. */
 export const homeMoviesQuery = (place: ScopeInput) => ({
   queryKey: ['movies', 'home', JSON.stringify(cityScope(place))] as const,

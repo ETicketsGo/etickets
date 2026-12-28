@@ -156,3 +156,21 @@ export function emptyStage(anywhereTotal: number | undefined, suggestedCities: n
   if (anywhereTotal <= 0) return 'nowhere';
   return suggestedCities > 0 ? 'cities' : 'elsewhere';
 }
+
+/** How many featured events the home rail shows. */
+export const FEATURED_RAIL_MAX = 8;
+
+/**
+ * The Featured rail: events a Super Admin featured (the API already limits them to the featured
+ * window, published, still to come and the visitor's place) that can ALSO be bought right now.
+ *
+ * `states` is what the event pages said (`buyability`). An event whose state is not known yet is
+ * left out rather than shown and taken back, and a sold-out, not-yet-on-sale or closed one never
+ * appears: a "Featured" label over tickets nobody can buy would be a promise the next page breaks.
+ */
+export function featuredRail<T extends { slug: string }>(
+  list: readonly T[],
+  states: ReadonlyMap<string, Buyability | undefined>,
+): T[] {
+  return list.filter((e) => states.get(e.slug) === 'BUYABLE').slice(0, FEATURED_RAIL_MAX);
+}

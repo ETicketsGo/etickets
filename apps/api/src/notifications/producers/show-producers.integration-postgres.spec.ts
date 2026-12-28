@@ -533,6 +533,25 @@ describe('integration-real-postgres: reminders', () => {
     expect(await reminded(s.bookingId)).toBe(0);
   });
 
+  maybe('does not remind about a show of an archived event (a retired test event)', async () => {
+    const s = await show(24, 'archived');
+    await db!.event.update({
+      where: { id: eventId },
+      data: { status: 'ARCHIVED', archivedAt: new Date() },
+    });
+    try {
+      await reminders.runDue(new Date(), { toleranceMinutes: 90 });
+      expect(await reminded(s.bookingId)).toBe(0);
+    } finally {
+      await db!.event.update({
+        where: { id: eventId },
+        data: { status: 'PUBLISHED', archivedAt: null },
+      });
+      // Out of the window for the tests after this one.
+      await db!.eventSession.update({ where: { id: s.sessionId }, data: { status: 'CANCELLED' } });
+    }
+  });
+
   maybe('does not remind a booking refunded since it was due', async () => {
     /*
       Eligibility is checked when the reminder FIRES, not when it was planned. A day is long

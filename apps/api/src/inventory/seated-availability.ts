@@ -52,3 +52,39 @@ export async function availableSeatsByTicketType(
 export function canQueryRaw(client: unknown): client is RawQueryClient {
   return typeof (client as { $queryRaw?: unknown })?.$queryRaw === 'function';
 }
+
+/**
+ * The sellable stock of each reserved-seating ticket type, for the "Filling fast" badge.
+ *
+ * `capacity` is every seat of the category that can be sold at all in this show: a seat the
+ * organizer closed, made a house seat or hid is BLOCKED and not counted, so it can never
+ * make a show look emptier than it is. `sold` is confirmed sales only; a held seat is not a
+ * sale, so abandoned carts cannot push a show towards "filling fast".
+ */
+export async function seatedStockByTicketType(
+  client: RawQueryClient,
+  ticketTypeIds: string[],
+): Promise<Map<string, { capacity: number; sold: number }>> {
+  if (ticketTypeIds.length === 0) return new Map();
+  const rows = await client.$queryRaw<{ ticketTypeId: string; capacity: number; sold: number }[]>(
+    Prisma.sql`
+    SELECT tt."id" AS "ticketTypeId",
+           COUNT(ss."id") FILTER (WHERE ss."status" <> 'BLOCKED')::int AS "capacity",
+           COUNT(ss."id") FILTER (WHERE ss."status" = 'SOLD')::int AS "sold"
+      FROM "TicketType" tt
+      LEFT JOIN "Seat" s
+             ON s."seatCategoryId" = tt."seatCategoryId"
+            AND s."kind" <> 'GAP'
+      LEFT JOIN "ShowSeat" ss
+             ON ss."seatId" = s."id"
+            AND ss."eventSessionId" = tt."eventSessionId"
+     WHERE tt."id" IN (${Prisma.join(ticketTypeIds)})
+       AND tt."seatCategoryId" IS NOT NULL
+       AND tt."seatZoneId" IS NULL
+     GROUP BY tt."id"
+  `,
+  );
+  return new Map(
+    rows.map((r) => [r.ticketTypeId, { capacity: Number(r.capacity), sold: Number(r.sold) }]),
+  );
+}

@@ -1,10 +1,13 @@
 import { HttpStatus, Injectable, Logger, Optional } from '@nestjs/common';
+import { pauseRouteForBankChange } from '../payments/razorpay/route-bank-change';
+import { isActiveSuperAdmin, selfApprovalReason } from '../admin/self-approval';
 import { ConfigService } from '@nestjs/config';
 import { createHash, randomBytes } from 'node:crypto';
 import * as bcrypt from 'bcryptjs';
 import { Prisma } from '@prisma/client';
 import {
   AdminPermission,
+  organizerApplication,
   FeedbackKind,
   NotificationType,
   OrganizationStatus,
@@ -30,11 +33,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { SHOW_ZONE_SELECT, showZone } from '../refunds/cash-returns.service';
 import { AuditService } from '../audit/audit.service';
 import { checkLegalIdentity, findNameCollisions } from './organization-identity';
-import {
-  MAX_PENDING_ORGANIZATIONS_PER_ACCOUNT,
-  registrationDigestIntent,
-  registrationLockKey,
-} from './organization-limits';
+import { MAX_PENDING_ORGANIZATIONS_PER_ACCOUNT, registrationLockKey } from './organization-limits';
 import { assertAcceptablePassword } from '../auth/password-acceptance';
 import { AdminAudienceService } from '../notifications/admin-audience.service';
 import { OrgAccessService } from '../tenancy/org-access.service';
@@ -125,6 +124,35 @@ export function organizerStatusWhere(
   if (!status) return {};
   if (status === ACTIVE_ORGANIZERS) return { status: { not: OrganizationStatus.SUSPENDED } };
   return { status };
+}
+
+/**
+ * Where a PENDING organizer's application stands, as a list filter:
+ *  - SUBMITTED: sent complete, waiting for us (the review queue and the dashboard count);
+ *  - CORRECTIONS: we asked for changes, waiting for them;
+ *  - NOT_SUBMITTED: still filling it in (never counted as waiting for us).
+ */
+export type ApplicationFilter = 'SUBMITTED' | 'CORRECTIONS' | 'NOT_SUBMITTED';
+
+export function applicationWhere(filter?: ApplicationFilter): Prisma.OrganizationWhereInput {
+  switch (filter) {
+    case 'SUBMITTED':
+      return { status: OrganizationStatus.PENDING, submittedForReviewAt: { not: null } };
+    case 'CORRECTIONS':
+      return {
+        status: OrganizationStatus.PENDING,
+        submittedForReviewAt: null,
+        correctionsRequestedAt: { not: null },
+      };
+    case 'NOT_SUBMITTED':
+      return {
+        status: OrganizationStatus.PENDING,
+        submittedForReviewAt: null,
+        correctionsRequestedAt: null,
+      };
+    default:
+      return {};
+  }
 }
 
 @Injectable()
@@ -221,35 +249,13 @@ export class OrganizationsService {
     });
 
     /*
-      Tell the admins something is waiting.
-
-      A new organization is PENDING and cannot sell a ticket until a human approves it. The
-      audit entry above recorded that it happened; nothing told anyone to look. So an
-      organizer signed up, saw "awaiting approval", and waited on a queue no one had been
-      paged about.
-
-      Never throws — see AdminAudienceService. The organization is committed by this point
-      and losing it to a mail outage would be far worse than a missed email.
+      ── NOBODY IS PAGED AT REGISTRATION ──────────────────────────────────────────────
+      This used to email every admin the moment an organization was created, so the owner was
+      paged for organizers who had told us nothing and then had to chase each one. Registering
+      now only creates the account; the organizer fills the application checklist and the
+      admins hear about it when a COMPLETE application is submitted
+      (OrganizationApplicationService.submit).
     */
-    await this.audience.notifyAdmins(
-      NotificationType.ORGANIZATION_REGISTERED,
-      {
-        organizationId: org.id,
-        organizationName: org.name,
-        // A phone-only account's placeholder is not a mailbox: no contact beats a dead one.
-        contactEmail: org.contactEmail ?? (isReservedEmail(user.email) ? null : user.email),
-        registeredByUserId: user.id,
-      },
-      {
-        /*
-        One email per admin per hour, however many register. Each registration used to email
-        every admin, so a burst of junk could spend the sending allowance — 200 a day on a
-        sandboxed account — and the booking confirmations after it would not go out. The
-        email says others may be waiting and points at the queue, which is the source of truth.
-      */
-        intentKey: registrationDigestIntent(),
-      },
-    );
 
     return org;
   }
@@ -533,7 +539,13 @@ export class OrganizationsService {
   async reviewLegalIdentity(
     admin: RequestUser,
     orgId: string,
-    input: { decision: 'APPROVE' | 'REQUEST_CHANGES'; note?: string },
+    input: {
+      decision: 'APPROVE' | 'REQUEST_CHANGES';
+      note?: string;
+      /** A Super Admin approving a change they made themselves (sole operator). */
+      selfApproval?: boolean;
+      reason?: string;
+    },
   ) {
     const org = await this.prisma.organization.findUnique({ where: { id: orgId } });
     if (!org) {
@@ -555,22 +567,46 @@ export class OrganizationsService {
       changedByUserId: org.legalIdentityChangedByUserId,
       actorIsMember: isMember,
     });
-    if (failure) {
+    /*
+      ── THE SOLE OPERATOR MAY APPROVE THEIR OWN CHANGE (owner decision 2026-12-14) ─────────
+      ETicketsGo has one operator. Requiring "someone else" here left an organizer's payouts on
+      hold for good after the operator corrected their legal details. As with fee changes
+      (admin/self-approval.ts), an ACTIVE Super Admin (read from the database now) may approve
+      a change they made, with a fresh second factor (route), an explicit confirmation and a
+      written reason, recorded as a self-approval. Never when they belong to the organization:
+      that refusal stands for everyone.
+    */
+    let selfApprovedReason: string | null = null;
+    // Read once, from the database: an active Super Admin outside the organization (see the reset).
+    const approverIsSuperAdmin = !isMember && (await isActiveSuperAdmin(this.prisma, admin.id));
+    if (failure === 'SAME_PERSON' && !isMember && input.decision === 'APPROVE') {
+      const superAdmin = await isActiveSuperAdmin(this.prisma, admin.id);
+      if (superAdmin) {
+        selfApprovedReason = selfApprovalReason(
+          true,
+          { selfApproval: input.selfApproval, reason: input.reason },
+          () => new AppException(ErrorCodes.SEPARATION_OF_DUTIES, '', HttpStatus.FORBIDDEN),
+        );
+      }
+    }
+    if (failure && !selfApprovedReason) {
+      // A member who made the change is refused as a member: that refusal stands for everyone.
+      const shown = failure === 'SAME_PERSON' && isMember ? 'ORGANIZATION_MEMBER' : failure;
       await this.audit.record({
         actorUserId: admin.id,
         organizationId: orgId,
         action: 'ORGANIZATION_LEGAL_IDENTITY_REVIEW_REFUSED',
         entityType: 'Organization',
         entityId: orgId,
-        metadata: { reasonCode: failure, decision: input.decision },
+        metadata: { reasonCode: shown, decision: input.decision },
       });
       throw new AppException(
         ErrorCodes.SEPARATION_OF_DUTIES,
-        failure === 'SAME_PERSON'
-          ? 'You made this change, so someone else must review it.'
+        shown === 'SAME_PERSON'
+          ? 'You made this change, so someone else must review it. A Super Admin may approve their own change with a reason.'
           : 'You belong to this organization, so someone else must review its legal details.',
         HttpStatus.FORBIDDEN,
-        { rule: 'IDENTITY_REVIEWER_INDEPENDENT', reason: failure },
+        { rule: 'IDENTITY_REVIEWER_INDEPENDENT', reason: shown },
       );
     }
 
@@ -599,7 +635,7 @@ export class OrganizationsService {
     const reset = await this.prisma.$transaction(async (tx) => {
       await tx.organization.update({
         where: { id: orgId },
-        data: approvedSnapshotWrite(org, admin.id, input.note),
+        data: approvedSnapshotWrite(org, admin.id, input.note ?? selfApprovedReason ?? undefined),
       });
       if (!reverify) return [] as { id: string; currency: string; version: number }[];
       const accounts = await tx.organizerPayoutAccount.findMany({
@@ -612,7 +648,10 @@ export class OrganizationsService {
           data: {
             verifiedAt: null,
             verifiedByUserId: null,
-            updatedByUserId: admin.id,
+            // The approver is recorded as saver so they cannot also verify, EXCEPT an active Super
+            // Admin (owner policy 2026-12-15: one founder approves and verifies); the organizer
+            // entered these details, the Super Admin only reset them.
+            updatedByUserId: selfApprovedReason || approverIsSuperAdmin ? null : admin.id,
             version: { increment: 1 },
           },
         });
@@ -620,6 +659,8 @@ export class OrganizationsService {
           where: { accountId: a.id, status: 'PENDING_VERIFICATION' },
           data: { status: 'SUPERSEDED' },
         });
+        // Verification revoked: Razorpay Route must not keep paying into this bank.
+        await pauseRouteForBankChange(tx, orgId, a.currency);
         await tx.organizerPayoutAccountVersion.create({
           data: {
             accountId: a.id,
@@ -631,7 +672,9 @@ export class OrganizationsService {
             bankCode: a.bankCode,
             accountLast4: a.accountLast4,
             changedFields: ['legalIdentity'],
-            savedByUserId: admin.id,
+            // History only: who reset this version (no one on a self-approval). Verification is
+            // decided on the account row, which carries no saver after a reset (see above).
+            savedByUserId: selfApprovedReason ? null : admin.id,
           },
         });
         out.push({ id: a.id, currency: a.currency, version: row.version });
@@ -647,6 +690,8 @@ export class OrganizationsService {
       entityId: orgId,
       metadata: {
         note: input.note ?? null,
+        selfApproval: selfApprovedReason !== null,
+        selfApprovalReason: selfApprovedReason,
         previousApproved: previous,
         approved: proposed,
         bankReverificationRequired: reset.map((r) => r.id),
@@ -666,7 +711,7 @@ export class OrganizationsService {
   }
 
   /** The tax-invoice readiness of one organization, read by a platform administrator. */
-  async adminLegalIdentityStatus(id: string) {
+  async adminLegalIdentityStatus(id: string, viewer?: RequestUser) {
     const org = await this.prisma.organization.findUnique({
       where: { id },
       select: {
@@ -734,9 +779,19 @@ export class OrganizationsService {
       changedByUserId: org.legalIdentityChangedByUserId,
       note: org.legalIdentityReviewNote,
     };
+    /*
+      Whether the admin reading this belongs to the organization. A member can never decide its
+      legal-identity review (reviewLegalIdentity refuses, Super Admin or not), so the console
+      says so up front instead of offering a self-approval the API will refuse.
+    */
+    const viewerIsMember = viewer
+      ? (await this.prisma.organizationMember.count({
+          where: { organizationId: id, userId: viewer.id, status: 'ACTIVE' },
+        })) > 0
+      : false;
     return {
       ...org,
-      identityReview,
+      identityReview: { ...identityReview, viewerIsMember },
       missing,
       canIssueTaxInvoice:
         Boolean(org.taxRegistrationNumber?.trim()) &&
@@ -1689,7 +1744,7 @@ export class OrganizationsService {
       id: b.id,
       reference: b.reference,
       buyerName: b.buyerName,
-      buyerEmail: b.buyerEmail,
+      buyerEmail: isReservedEmail(b.buyerEmail) ? null : b.buyerEmail,
       totalMinor: b.totalMinor,
       currency: b.currency,
       status: b.status,
@@ -1726,6 +1781,8 @@ export class OrganizationsService {
     query?: string,
     scope: GroupScope = {},
     country?: string,
+    legalIdentity?: 'PENDING_REVIEW',
+    application?: ApplicationFilter,
   ) {
     const inCountry = countryWhere('organizers', country);
     const where: Prisma.OrganizationWhereInput = {
@@ -1735,6 +1792,8 @@ export class OrganizationsService {
     */
       ...groupScopeWhere('organizers', scope),
       ...organizerStatusWhere(status),
+      ...(legalIdentity ? { legalIdentityStatus: legalIdentity } : {}),
+      ...applicationWhere(application),
       ...(query
         ? {
             OR: [
@@ -1782,7 +1841,18 @@ export class OrganizationsService {
     );
 
     return {
-      data: data.map((o) => ({ ...o, openComplaints: openByOrg.get(o.id) ?? 0 })),
+      data: data.map((o) => ({
+        ...o,
+        openComplaints: openByOrg.get(o.id) ?? 0,
+        // The stage the organizer sees, so the queue never says "pending" for someone who has
+        // not applied. Approval items only depend on the row, so no extra query is needed.
+        applicationStage: organizerApplication({
+          ...o,
+          reviewCorrections: null,
+          hasPaidEvents: false,
+          payout: { state: 'NOT_STARTED', fixPath: '' },
+        }).stage,
+      })),
       meta: { page, pageSize, total, totalPages: Math.ceil(total / pageSize) },
     };
   }

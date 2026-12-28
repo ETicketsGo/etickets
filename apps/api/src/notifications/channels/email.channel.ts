@@ -2,8 +2,13 @@ import { Inject, Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { isReservedEmail } from '@eticketsgo/shared-types';
 import { redirectUrl } from '../../common/console-urls';
-import { buildEmailView } from '../templates/email-view';
+import { JOIN_LINK_TYPES, buildEmailView } from '../templates/email-view';
+import {
+  EventOnlineAccessService,
+  type HolderOnlineAccess,
+} from '../../events/online-access/event-online-access.service';
 import { renderEmailHtml } from '../templates/email-html';
+import { renderEmailText } from '../templates/email-text';
 import {
   ChannelKey,
   DeliveryOutcome,
@@ -12,6 +17,7 @@ import {
 } from './notification-channel.interface';
 import { EMAIL_TRANSPORT, EmailLogTransport, EmailTransport } from './transports/email.transport';
 import { replyToFor } from './reply-to';
+import { listUnsubscribeFor } from './list-unsubscribe';
 
 /**
  * Email channel. Delivery is delegated to an injected {@link EmailTransport},
@@ -28,6 +34,11 @@ export class EmailChannel implements NotificationChannel {
     @Inject(EMAIL_TRANSPORT)
     private readonly transport: EmailTransport = new EmailLogTransport(),
     @Optional() private readonly config?: ConfigService,
+    /*
+      Optional so the channel stays constructable by hand. Absent, no email carries a join link,
+      which is the safe way to be wrong.
+    */
+    @Optional() private readonly onlineAccess?: EventOnlineAccessService,
   ) {}
 
   /**
@@ -67,32 +78,63 @@ export class EmailChannel implements NotificationChannel {
     */
     return this.transport.send({
       ...msg,
-      html: this.htmlFor(msg),
+      ...this.partsFor(msg, await this.joinLinkFor(msg)),
       replyTo: replyToFor(msg.type, msg.payload),
+      // One-click unsubscribe headers, only for the optional types allowed them.
+      listUnsubscribe: msg.listUnsubscribe ?? listUnsubscribeFor(msg.type, msg.payload),
     });
   }
 
-  private htmlFor(msg: RenderedNotification): string | null {
+  /**
+   * The join link of an online event, for a confirmation or reminder whose booking still
+   * entitles its holder - read NOW, so a link the organizer changed after the sale is the one
+   * sent. It goes into the HTML and text parts only: not the payload, the subject or `body`
+   * (which the log transport prints and other channels read). A failed lookup sends the email
+   * without it; the link is also on the booking page.
+   */
+  private async joinLinkFor(msg: RenderedNotification): Promise<HolderOnlineAccess | null> {
+    if (!this.onlineAccess || !JOIN_LINK_TYPES.has(msg.type)) return null;
+    const bookingId = msg.payload?.bookingId;
+    if (typeof bookingId !== 'string' || !bookingId) return null;
     try {
-      return renderEmailHtml(
-        buildEmailView({
-          type: msg.type,
-          locale: msg.locale,
-          subject: msg.subject,
-          body: msg.body,
-          payload: msg.payload ?? {},
-          helpUrl: this.config
-            ? redirectUrl(this.config, { site: 'customer', path: '/help', purpose: 'email footer' })
-            : null,
-        }),
-      );
+      return await this.onlineAccess.forBooking(bookingId);
+    } catch {
+      return null;
+    }
+  }
+
+  private partsFor(
+    msg: RenderedNotification,
+    onlineAccess: HolderOnlineAccess | null = null,
+  ): { html: string | null; text: string | null } {
+    try {
+      const view = buildEmailView({
+        onlineAccess,
+        type: msg.type,
+        locale: msg.locale,
+        subject: msg.subject,
+        body: msg.body,
+        payload: msg.payload ?? {},
+        helpUrl: this.config
+          ? redirectUrl(this.config, { site: 'customer', path: '/help', purpose: 'email footer' })
+          : null,
+      });
+      const html = renderEmailHtml(view);
+      let text: string | null = null;
+      try {
+        text = renderEmailText(view);
+      } catch {
+        // The text part is an extra; failing it must never cost the branded HTML.
+        text = null;
+      }
+      return { html, text };
     } catch {
       /*
         A message is owed to the reader whatever the layout does. A missing catalogue key or
         an unresolvable site URL must cost the branding, not the ticket, so the send falls
         back to the plain text that has always worked.
       */
-      return null;
+      return { html: null, text: null };
     }
   }
 }

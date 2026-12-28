@@ -14,6 +14,7 @@ import type {
   PaymentProvider,
   PaymentStatusResult,
   ProviderOrderRecord,
+  ProcessingFeeLookup,
   ProviderRefundRecord,
   RefundInput,
   RefundResult,
@@ -31,7 +32,16 @@ import {
   PaymentNotCapturedError,
   PaymentProviderError,
 } from '../domain/payment-errors';
-import { razorpayReversalFailure, razorpayTransferFailure } from './reversal-outcome';
+import {
+  razorpayReversalFailure,
+  razorpayTransferFailure,
+  redactProviderError,
+} from './reversal-outcome';
+import {
+  onlyCapturedRazorpayPayment,
+  razorpayProcessingFee,
+  type RazorpayPaymentFee,
+} from './processing-fee';
 import {
   CEILING_GRACE_MS,
   ceilingTimeout,
@@ -403,6 +413,26 @@ export class RazorpayPaymentProvider implements PaymentProvider {
     }));
   }
 
+  /**
+   * The fee Razorpay kept on a payment, GST included (`fee`; `tax` is the GST part). A READ, used
+   * when an organizer cancels a paid show and bears that fee. A ref that is an order is resolved
+   * to its one captured payment, the way `findPaymentRefunds` resolves it.
+   */
+  async getProcessingFee(paymentRef: string): Promise<ProcessingFeeLookup> {
+    if (paymentRef.startsWith('order_')) {
+      const page = await this.call('read', 'fetchOrderPayments', (c) =>
+        c.orders.fetchPayments(paymentRef).catch(rethrowRazorpay),
+      );
+      const one = onlyCapturedRazorpayPayment(
+        paymentRef,
+        (page.items ?? []) as unknown as RazorpayPaymentFee[],
+      );
+      return 'reason' in one ? { kind: 'NOT_YET', reason: one.reason } : razorpayProcessingFee(one);
+    }
+    const p = await this.call('read', 'fetchPayment', (c) => c.payments.fetch(paymentRef));
+    return razorpayProcessingFee(p as unknown as RazorpayPaymentFee);
+  }
+
   /** Fetch a payment's current authoritative state (used by the verify endpoint + reconcile). */
   async getPayment(providerRef: string): Promise<PaymentStatusResult> {
     const p = await this.call('read', 'fetchPayment', (c) => c.payments.fetch(providerRef));
@@ -520,6 +550,107 @@ export class RazorpayPaymentProvider implements PaymentProvider {
   }
 
   /**
+   * Route: transfer part of a CAPTURED payment to a linked account, ON HOLD.
+   *
+   * POST /v1/payments/:id/transfers with `on_hold: true` and no `on_hold_until`, which Razorpay
+   * documents as "on hold indefinitely": the money sits with Razorpay, earmarked for the
+   * organizer, until `setRouteTransferHold(id, false)` releases it after the event and the
+   * holding period. The platform never has to hold the money in its own balance.
+   *
+   * Every failure is INDETERMINATE for the same reason as `createTransfer`: Razorpay's Route
+   * error taxonomy is not evidenced here. One payment has at most one Route transfer (the caller
+   * keeps a unique row per payment), so a lost answer is resolved by reading the payment's
+   * transfers, never by asking again.
+   */
+  async createHeldPaymentTransfer(input: {
+    paymentRef: string;
+    linkedAccountId: string;
+    amountMinor: number;
+    currency: string;
+    notes?: Record<string, string>;
+  }): Promise<
+    { kind: 'ACCEPTED'; transferId: string; raw: unknown } | { kind: 'INDETERMINATE'; raw: unknown }
+  > {
+    if (!this.routeEnabled) {
+      return { kind: 'INDETERMINATE', raw: { message: 'RAZORPAY_ROUTE_ENABLED is false' } };
+    }
+    try {
+      const res = (await this.call('money', 'createPaymentTransfer', (c) =>
+        c.payments.transfer(input.paymentRef, {
+          transfers: [
+            {
+              account: input.linkedAccountId,
+              amount: input.amountMinor,
+              currency: input.currency.toUpperCase(),
+              on_hold: true,
+              ...(input.notes ? { notes: input.notes } : {}),
+            } as never,
+          ],
+        }),
+      )) as unknown as { items?: Array<{ id?: string }> };
+      const id = res?.items?.[0]?.id;
+      if (!id) return { kind: 'INDETERMINATE', raw: { message: 'no transfer id in the answer' } };
+      return { kind: 'ACCEPTED', transferId: id, raw: { id } };
+    } catch (err) {
+      return { kind: 'INDETERMINATE', raw: redactProviderError(err) };
+    }
+  }
+
+  /**
+   * Route: release (or re-apply) the settlement hold on a transfer. PATCH /v1/transfers/:id.
+   * RELEASED only when Razorpay's answer itself says `on_hold` is now false.
+   */
+  async setRouteTransferHold(
+    transferId: string,
+    onHold: boolean,
+  ): Promise<{ kind: 'CONFIRMED'; raw: unknown } | { kind: 'INDETERMINATE'; raw: unknown }> {
+    try {
+      const t = (await this.call('money', 'editTransfer', (c) =>
+        c.transfers.edit(transferId, { on_hold: onHold } as never),
+      )) as unknown as { on_hold?: boolean | 0 | 1 };
+      const nowHeld = t?.on_hold === true || t?.on_hold === 1;
+      return nowHeld === onHold
+        ? { kind: 'CONFIRMED', raw: { id: transferId, on_hold: nowHeld } }
+        : { kind: 'INDETERMINATE', raw: { id: transferId, on_hold: t?.on_hold ?? null } };
+    } catch (err) {
+      return { kind: 'INDETERMINATE', raw: redactProviderError(err) };
+    }
+  }
+
+  /** Route: read one transfer's status, hold and settlement state. Read only. */
+  async getRouteTransfer(transferId: string): Promise<{
+    status: string | null;
+    settlementStatus: string | null;
+    onHold: boolean | null;
+    amountMinor: number | null;
+    amountReversedMinor: number | null;
+  }> {
+    const t = (await this.call('read', 'fetchTransfer', (c) =>
+      c.transfers.fetch(transferId),
+    )) as unknown as {
+      status?: unknown;
+      settlement_status?: unknown;
+      on_hold?: unknown;
+      amount?: unknown;
+      amount_reversed?: unknown;
+    };
+    return {
+      status: typeof t?.status === 'string' ? t.status : null,
+      settlementStatus: typeof t?.settlement_status === 'string' ? t.settlement_status : null,
+      onHold:
+        t?.on_hold === true || t?.on_hold === 1
+          ? true
+          : t?.on_hold === false || t?.on_hold === 0
+            ? false
+            : null,
+      amountMinor: Number.isInteger(t?.amount) ? (t.amount as number) : null,
+      amountReversedMinor: Number.isInteger(t?.amount_reversed)
+        ? (t.amount_reversed as number)
+        : null,
+    };
+  }
+
+  /**
    * Reverse a transfer, reporting only what Razorpay's answer proves.
    *
    * ── WHY THIS NEVER RETURNS CONFIRMED ───────────────────────────────────────────
@@ -623,6 +754,90 @@ export class RazorpayPaymentProvider implements PaymentProvider {
       fullyReversed: status === 'reversed',
       providerStatusRaw: status,
     };
+  }
+
+  // ─── Route linked-account onboarding (v2 API). Errors are rethrown as Razorpay sent them;
+  // RazorpayLinkedAccountService turns them into organizer-facing words. ───
+
+  /** POST /v2/accounts (type "route"). Not idempotent on Razorpay's side: see the service. */
+  async createLinkedAccount(body: Record<string, unknown>): Promise<RouteAccountAnswer> {
+    const a = (await this.call('money', 'createLinkedAccount', (c) =>
+      c.accounts.create(body as never),
+    )) as unknown as { id?: string; status?: string };
+    return { id: String(a?.id ?? ''), status: a?.status ?? null };
+  }
+
+  /** PATCH /v2/accounts/:id - correct saved details after Razorpay asked for a clarification. */
+  async editLinkedAccount(
+    accountId: string,
+    body: Record<string, unknown>,
+  ): Promise<RouteAccountAnswer> {
+    const a = (await this.call('money', 'editLinkedAccount', (c) =>
+      c.accounts.edit(accountId, body as never),
+    )) as unknown as { id?: string; status?: string };
+    return { id: String(a?.id ?? accountId), status: a?.status ?? null };
+  }
+
+  /** GET /v2/accounts/:id - the `reference_id` we set at creation (our organization id). */
+  async getLinkedAccountReference(accountId: string): Promise<string | null> {
+    const a = (await this.call('read', 'fetchLinkedAccount', (c) =>
+      c.accounts.fetch(accountId),
+    )) as unknown as { reference_id?: unknown };
+    return typeof a?.reference_id === 'string' ? a.reference_id : null;
+  }
+
+  /** POST /v2/accounts/:id/stakeholders (one per Route account). */
+  async createStakeholder(
+    accountId: string,
+    body: Record<string, unknown>,
+  ): Promise<{ id: string }> {
+    const st = (await this.call('money', 'createStakeholder', (c) =>
+      c.stakeholders.create(accountId, body as never),
+    )) as unknown as { id?: string };
+    return { id: String(st?.id ?? '') };
+  }
+
+  /** PATCH /v2/accounts/:id/stakeholders/:sid */
+  async editStakeholder(
+    accountId: string,
+    stakeholderId: string,
+    body: Record<string, unknown>,
+  ): Promise<{ id: string }> {
+    const st = (await this.call('money', 'editStakeholder', (c) =>
+      c.stakeholders.edit(accountId, stakeholderId, body as never),
+    )) as unknown as { id?: string };
+    return { id: String(st?.id ?? stakeholderId) };
+  }
+
+  /** POST /v2/accounts/:id/products {product_name: "route", tnc_accepted: true}. */
+  async requestRouteProduct(accountId: string): Promise<RouteProductAnswer> {
+    const p = await this.call('money', 'requestRouteProduct', (c) =>
+      c.products.requestProductConfiguration(accountId, {
+        product_name: 'route',
+        tnc_accepted: true,
+      } as never),
+    );
+    return routeProductAnswer(p);
+  }
+
+  /** PATCH /v2/accounts/:id/products/:pid - settlement bank details and tnc_accepted. */
+  async updateRouteProduct(
+    accountId: string,
+    productId: string,
+    body: Record<string, unknown>,
+  ): Promise<RouteProductAnswer> {
+    const p = await this.call('money', 'updateRouteProduct', (c) =>
+      c.products.edit(accountId, productId, body as never),
+    );
+    return routeProductAnswer(p);
+  }
+
+  /** GET /v2/accounts/:id/products/:pid - activation_status and open requirements. Read only. */
+  async getRouteProduct(accountId: string, productId: string): Promise<RouteProductAnswer> {
+    const p = await this.call('read', 'fetchRouteProduct', (c) =>
+      c.products.fetch(accountId, productId),
+    );
+    return routeProductAnswer(p);
   }
 
   /** Fetch a Linked Account and map its KYC/activation state to our snapshot. */
@@ -872,4 +1087,25 @@ function requireKey(config: ConfigService, key: string): string {
     );
   }
   return value;
+}
+
+export interface RouteAccountAnswer {
+  id: string;
+  status: string | null;
+}
+
+export interface RouteProductAnswer {
+  id: string;
+  activationStatus: string | null;
+  /** Razorpay's requirements[] as sent; the caller keeps field_reference + reason_code only. */
+  requirements: unknown[];
+}
+
+function routeProductAnswer(raw: unknown): RouteProductAnswer {
+  const p = (raw ?? {}) as { id?: unknown; activation_status?: unknown; requirements?: unknown };
+  return {
+    id: typeof p.id === 'string' ? p.id : '',
+    activationStatus: typeof p.activation_status === 'string' ? p.activation_status : null,
+    requirements: Array.isArray(p.requirements) ? p.requirements : [],
+  };
 }

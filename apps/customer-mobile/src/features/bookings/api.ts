@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { z } from 'zod';
 import { getParsed } from '@/services/http';
 import { bookingDetailSchema, bookingPageSchema, ticketSchema } from './schema';
@@ -11,10 +11,20 @@ export const bookingKeys = {
   tickets: () => ['tickets'] as const,
 };
 
+export const BOOKINGS_PAGE_SIZE = 50;
+
+/** The next page number to ask for, or undefined when the last page has been read. */
+export function nextBookingsPage(last: { meta: { page: number; totalPages: number } }) {
+  return last.meta.page < last.meta.totalPages ? last.meta.page + 1 : undefined;
+}
+
 export function useBookings() {
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: bookingKeys.list(),
-    queryFn: () => getParsed('/bookings', bookingPageSchema, { page: 1, pageSize: 50 }),
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) =>
+      getParsed('/bookings', bookingPageSchema, { page: pageParam, pageSize: BOOKINGS_PAGE_SIZE }),
+    getNextPageParam: nextBookingsPage,
     // A booking that is mid-payment changes within seconds, so this stays short.
     staleTime: 10_000,
   });
@@ -37,6 +47,23 @@ export function paymentPollInterval(
 ): number | false {
   if (status?.toUpperCase() !== 'PENDING_PAYMENT') return false;
   return now - firstSeenAt < PAYMENT_POLL_WINDOW_MS ? PAYMENT_POLL_INTERVAL_MS : false;
+}
+
+/** How often tickets are re-read while a paid booking has none yet, and for how long. */
+export const TICKET_POLL_INTERVAL_MS = 3_000;
+export const TICKET_POLL_WINDOW_MS = 60_000;
+
+/**
+ * Whether to read tickets again soon. A confirmed booking can show before its tickets
+ * are issued, so this keeps asking, for a bounded time, until at least one ticket exists.
+ */
+export function shouldPollTickets(
+  confirmed: boolean,
+  ticketCount: number,
+  startedAt: number,
+  now: number = Date.now(),
+): boolean {
+  return confirmed && ticketCount === 0 && now - startedAt < TICKET_POLL_WINDOW_MS;
 }
 
 /** One booking, read from the server. Polls while payment is pending. */

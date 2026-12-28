@@ -43,7 +43,9 @@ export default function UnsubscribePage() {
   const what = (p: UnsubscribePreview) =>
     p.scope === 'organizer' && p.organization
       ? t('whatOrganizer', { name: p.organization.name })
-      : t('whatPlatform');
+      : p.purposes.includes('FEEDBACK_REQUESTS')
+        ? t('whatFeedback')
+        : t('whatPlatform');
 
   if (preview.isLoading) {
     return (

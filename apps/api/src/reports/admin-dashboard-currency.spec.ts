@@ -31,8 +31,9 @@ describe('ReportsService.adminDashboard — money per currency', () => {
     const prisma = {
       booking: {
         // Two groupings share this call: paid bookings filter on `confirmedAt`, all bookings do not.
-        groupBy: jest.fn((args: { where?: unknown }) =>
-          Promise.resolve(args.where ? paid : (more.all ?? [])),
+        // Both leave out test events (`event.testMarkedAt: null`).
+        groupBy: jest.fn((args: { where?: { confirmedAt?: unknown } }) =>
+          Promise.resolve(args.where?.confirmedAt ? paid : (more.all ?? [])),
         ),
         count: jest.fn().mockResolvedValue(40),
       },
@@ -135,8 +136,26 @@ describe('ReportsService.adminDashboard — money per currency', () => {
     const { service, prisma } = setup([], []);
     await service.adminDashboard();
     expect(prisma.booking.groupBy).toHaveBeenCalledWith(
-      expect.objectContaining({ by: ['currency'], where: { confirmedAt: { not: null } } }),
+      expect.objectContaining({
+        by: ['currency'],
+        where: { confirmedAt: { not: null }, event: { testMarkedAt: null } },
+      }),
     );
+  });
+
+  it('leaves test events out of every figure (owner, 2026-12-14: 65 bookings shown)', async () => {
+    const { service, prisma } = setup([], []);
+    await service.adminDashboard();
+    for (const [args] of prisma.booking.groupBy.mock.calls) {
+      expect(args.where).toEqual(expect.objectContaining({ event: { testMarkedAt: null } }));
+    }
+    expect(prisma.booking.count).toHaveBeenCalledWith({ where: { event: { testMarkedAt: null } } });
+    expect(prisma.event.count).toHaveBeenCalledWith({
+      where: { status: 'PUBLISHED', testMarkedAt: null },
+    });
+    for (const [sql] of prisma.$queryRaw.mock.calls) {
+      expect((sql as TemplateStringsArray).join('')).toContain('"testMarkedAt" IS NULL');
+    }
   });
 
   it('lists a market whose bookings were never paid, with zero money and its bookings', async () => {

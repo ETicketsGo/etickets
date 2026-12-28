@@ -7,6 +7,8 @@ import {
   Role,
   TicketStatus,
   SessionStatus,
+  eventWasCancelled,
+  showRefusesEntry,
 } from '@eticketsgo/shared-types';
 import {
   SHOW_ZONE_SCREEN_SELECT,
@@ -159,7 +161,14 @@ export class CheckinsService {
           select: {
             status: true,
             eventId: true,
-            event: { select: { title: true, venue: { select: { country: true } } } },
+            event: {
+              select: {
+                title: true,
+                status: true,
+                cancelledAt: true,
+                venue: { select: { country: true } },
+              },
+            },
           },
         },
       },
@@ -180,10 +189,17 @@ export class CheckinsService {
       });
     }
     const deadBooking = ['CANCELLED', 'REFUNDED', 'EXPIRED'];
-    if (
-      context?.eventSession?.status === 'CANCELLED' ||
-      (context?.booking && deadBooking.includes(context.booking.status))
-    ) {
+    /*
+      A cancelled EVENT refuses entry too. Cancelling an event cancels only the dates still to
+      come, so a date already running at that moment kept its SCHEDULED status and admitted.
+    */
+    const eventCancelled = eventWasCancelled(context?.eventSession?.event);
+    const showOff = showRefusesEntry({
+      sessionStatus: context?.eventSession?.status,
+      eventStatus: context?.eventSession?.event?.status,
+      eventCancelledAt: context?.eventSession?.event?.cancelledAt,
+    });
+    if (showOff || (context?.booking && deadBooking.includes(context.booking.status))) {
       await this.log(
         ticket.id,
         ticket.eventSessionId,
@@ -197,7 +213,9 @@ export class CheckinsService {
         message:
           context?.eventSession?.status === 'CANCELLED'
             ? 'This session was cancelled. The ticket cannot be used.'
-            : `This booking is ${context!.booking!.status.toLowerCase()}. The ticket cannot be used.`,
+            : eventCancelled
+              ? 'This event was cancelled. The ticket cannot be used.'
+              : `This booking is ${context!.booking!.status.toLowerCase()}. The ticket cannot be used.`,
         ticket: summary,
       });
     }

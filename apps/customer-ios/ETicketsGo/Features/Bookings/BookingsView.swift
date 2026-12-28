@@ -63,7 +63,7 @@ struct BookingRow: View {
                 Text(Formatters.dayAndTime(booking.eventSession.startsAt, timeZone: booking.timeZone).day)
                     .font(ETGFont.subheadline).foregroundStyle(ETGColor.muted)
                 HStack(spacing: ETGSpace.sm) {
-                    BookingStatusPill(status: booking.status)
+                    BookingStatusPill(booking: booking)
                     Text("\(booking.ticketCount) \(booking.ticketCount == 1 ? "ticket" : "tickets")")
                         .font(ETGFont.caption).foregroundStyle(ETGColor.muted)
                 }
@@ -82,9 +82,18 @@ struct BookingRow: View {
 /// The booking's status in words. Unknown values are shown as the server sent them.
 struct BookingStatusPill: View {
     let status: String
+    /// A cancelled show leaves the booking CONFIRMED until the refund: the pill says so instead.
+    var cancellation: ShowCancellation? = nil
+
+    init(status: String, cancellation: ShowCancellation? = nil) {
+        self.status = status
+        self.cancellation = cancellation
+    }
+
+    init(booking: Booking) { self.init(status: booking.status, cancellation: booking.showCancellation) }
 
     var body: some View {
-        let (label, tint) = Self.describe(status)
+        let (label, tint) = cancellation.map { ($0.title, ETGColor.critical) } ?? Self.describe(status)
         Pill(text: label, tint: tint)
     }
 
@@ -124,8 +133,11 @@ final class BookingDetailViewModel {
     var refundWindow: RefundWindow { RefundWindow.of(booking) }
 
     /// Offer a request only inside the event's window and when nothing is already open.
+    /// A cancelled show's refund is opened for the buyer; asking again would only make a second
+    /// request (Android booking-manage.tsx).
     var canRequestRefund: Bool {
-        guard case .open = refundWindow, let refunds = refunds.value else { return false }
+        guard booking.showCancellation == nil,
+              case .open = refundWindow, let refunds = refunds.value else { return false }
         return !refunds.contains(where: \.isOpen) && !isRequestingRefund
     }
 
@@ -218,7 +230,7 @@ struct BookingDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: ETGSpace.xl) {
                 VStack(alignment: .leading, spacing: ETGSpace.sm) {
-                    BookingStatusPill(status: booking.status)
+                    BookingStatusPill(booking: booking)
                     Text(booking.event.title).font(ETGFont.title).foregroundStyle(ETGColor.ink)
                     Text(Formatters.eventDate(booking.eventSession.startsAt, timeZone: booking.timeZone))
                         .font(ETGFont.subheadline).foregroundStyle(ETGColor.muted)
@@ -243,6 +255,26 @@ struct BookingDetailView: View {
                         AddToCalendarButton(entry: .booking(booking, webHost: container.configuration.webHost))
                             .padding(.top, ETGSpace.sm)
                     }
+                }
+
+                if let cancelled = booking.showCancellation {
+                    VStack(alignment: .leading, spacing: ETGSpace.xs) {
+                        Text(cancelled.title).font(ETGFont.headline).foregroundStyle(ETGColor.ink)
+                        Text(ShowCancellation.noEntry).font(ETGFont.subheadline).foregroundStyle(ETGColor.inkSecondary)
+                        if let refund = cancelled.refundText {
+                            Text(refund).font(ETGFont.subheadline.weight(.semibold)).foregroundStyle(ETGColor.ink)
+                                .padding(.top, ETGSpace.xs)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(ETGSpace.lg)
+                    .background(ETGColor.sunken, in: RoundedRectangle(cornerRadius: ETGRadius.card))
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("booking.showCancelled")
+                }
+
+                if booking.showCancellation == nil, let access = booking.onlineAccess, let url = access.joinURL {
+                    OnlineAccessCard(url: url, instructions: access.howToJoin)
                 }
 
                 // The same breakdown as checkout and the website: each fee on its own line.
@@ -482,5 +514,39 @@ struct RefundRequestSheet: View {
             }
             .interactiveDismissDisabled(model.isRequestingRefund)
         }
+    }
+}
+
+/// "Join online": the event's link for whoever holds the booking (Android booking screen, the
+/// same words). Opened in Safari, never shown as text to copy.
+struct OnlineAccessCard: View {
+    let url: URL
+    let instructions: String?
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: ETGSpace.md) {
+            Eyebrow(text: "Join online")
+            Text("This event is online. Use this link to join when it starts.")
+                .font(ETGFont.subheadline).foregroundStyle(ETGColor.inkSecondary)
+            Button { openURL(url) } label: {
+                Label("Join the event", systemImage: "video").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.etgPrimary)
+            .accessibilityHint("Opens the event link in Safari")
+            .accessibilityIdentifier("booking.joinOnline")
+            if let instructions {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("How to join").font(ETGFont.subheadline.weight(.semibold)).foregroundStyle(ETGColor.ink)
+                    Text(instructions).font(ETGFont.subheadline).foregroundStyle(ETGColor.inkSecondary)
+                }
+            }
+            Text("This link is for ticket holders only. Please do not share it.")
+                .font(ETGFont.caption).foregroundStyle(ETGColor.muted)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(ETGSpace.lg)
+        .background(ETGColor.surface, in: RoundedRectangle(cornerRadius: ETGRadius.card))
+        .overlay(RoundedRectangle(cornerRadius: ETGRadius.card).strokeBorder(ETGColor.rule))
     }
 }

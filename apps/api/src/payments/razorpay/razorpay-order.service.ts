@@ -1,3 +1,4 @@
+import { isReservedEmail } from '@eticketsgo/shared-types';
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
@@ -66,7 +67,7 @@ export interface RazorpayCheckoutPayload {
     currency: string;
     name: string;
     description: string;
-    prefill: { name: string; email: string; contact?: string };
+    prefill: { name: string; email?: string; contact?: string };
     callbackUrl: string;
     /**
      * The account currently offers UPI, so the storefront may lead Checkout with "Pay by any
@@ -452,7 +453,8 @@ export class RazorpayOrderService {
         */
         prefill: {
           name: booking.buyerName,
-          email: booking.buyerEmail,
+          // A phone-only account's placeholder is not an address: leave it out.
+          ...(isReservedEmail(booking.buyerEmail) ? {} : { email: booking.buyerEmail }),
           ...(contact ? { contact } : {}),
         },
         callbackUrl,

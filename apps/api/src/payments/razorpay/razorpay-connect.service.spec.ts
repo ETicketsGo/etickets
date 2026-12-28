@@ -10,6 +10,10 @@ import { AppException } from '../../common/errors';
 
 function makeService(opts: { org?: Record<string, unknown> | null } = {}) {
   const prisma = {
+    // The link is a Super Admin override; the actor is read from the database.
+    user: {
+      findUnique: jest.fn().mockResolvedValue({ roles: ['SUPER_ADMIN'], status: 'ACTIVE' }),
+    },
     organization: {
       findUnique: jest
         .fn()
@@ -172,5 +176,27 @@ describe('RazorpayConnectService.linkAccount - country gate', () => {
     expect(r.details).toMatchObject({ fields: ['registeredCountry'] });
     expect(resolver.get).not.toHaveBeenCalled();
     expect(provider.getConnectedAccount).not.toHaveBeenCalled();
+  });
+});
+
+describe('RazorpayConnectService.linkAccount - Super Admin override only', () => {
+  it('an organizer (or any non Super Admin) can no longer type in an account id', async () => {
+    const { service, prisma, provider, user } = makeService();
+    prisma.user.findUnique.mockResolvedValue({ roles: ['ORGANIZER_OWNER'], status: 'ACTIVE' });
+    const r = await refusal(service.linkAccount(user, 'org1', 'acc_ABCDEFGHIJKLMN'));
+    expect(r.status).toBe(403);
+    expect(provider.getConnectedAccount).not.toHaveBeenCalled();
+    expect(prisma.organizerPaymentAccount.upsert).not.toHaveBeenCalled();
+  });
+
+  it('a Super Admin link is recorded as an ADMIN override', async () => {
+    const { service, prisma, user } = makeService();
+    await service.linkAccount(user, 'org1', 'acc_ABCDEFGHIJKLMN');
+    const arg = prisma.organizerPaymentAccount.upsert.mock.calls[0][0] as {
+      create: { accountSource: string };
+      update: { accountSource: string; routeProductId: null };
+    };
+    expect(arg.create.accountSource).toBe('ADMIN');
+    expect(arg.update).toMatchObject({ accountSource: 'ADMIN', routeProductId: null });
   });
 });

@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import {
   countryMatches,
   FeeMode,
@@ -11,10 +11,13 @@ import { AppException, ErrorCodes } from '../common/errors';
 import {
   applicableTiers,
   calculateFees,
-  DEFAULT_PAYMENT_FEE_BPS,
+  DEFAULT_PROCESSING_FEE_RATE,
   feeTierFromRule,
+  isCostRecovery,
   type FeeTierType,
+  type ProcessingFeeRate,
 } from './fee-calculator';
+import { ProcessingFeeSettingsService } from './processing-fee-settings.service';
 import { scheduleFingerprint } from './fee-schedule-fingerprint';
 import { paidTicketCount } from './pricing.service';
 
@@ -68,8 +71,16 @@ export interface PublicFeeSchedule {
   bands: PublicFeeBand[];
   /** Bands for a single state or region exist, and win over these where they apply. */
   hasRegionalBands: boolean;
-  /** The payment processing line: this share of (tickets after discount + platform fee). */
+  /** The payment processing line: this share of (tickets after discount + platform fee)... */
   paymentProcessingBps: number;
+  /** ...plus this fixed amount once per order (minor units; 0 when there is none). */
+  paymentProcessingFixedMinor: number;
+  /**
+   * FLAT: the two above. COST_RECOVERY: the line is the payment provider's own cost on the total
+   * the buyer pays, at `paymentProcessingProvider`'s rates (its tax on the fee included).
+   */
+  paymentProcessingMode: 'FLAT' | 'COST_RECOVERY';
+  paymentProcessingProvider: { percentBps: number; fixedMinor: number; taxOnFeeBps: number } | null;
   /** Changes whenever the published schedule changes. */
   scheduleVersion: string;
   /** The company that operates ETicketsGo in this market (registry in shared-types). */
@@ -109,7 +120,18 @@ type Row = Parameters<typeof feeTierFromRule>[0] & {
 export class PublicFeesService {
   private cache = new Map<string, { at: number; rows: Row[] }>();
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    /** The market's processing fee rate; absent (a hand-built test), the default 2%. */
+    @Optional() private readonly processingFees?: ProcessingFeeSettingsService,
+  ) {}
+
+  /** The rate checkout charges in this currency, cached as briefly as the bands. */
+  private async processingRate(currency: string): Promise<ProcessingFeeRate> {
+    return this.processingFees
+      ? this.processingFees.cachedRateFor(currency)
+      : { ...DEFAULT_PROCESSING_FEE_RATE };
+  }
 
   private market(country: string): Market {
     const market = marketFor(country);
@@ -142,6 +164,7 @@ export class PublicFeesService {
   async schedule(country: string): Promise<PublicFeeSchedule> {
     const market = this.market(country);
     const rows = await this.rows(market.currency);
+    const rate = await this.processingRate(market.currency);
     // Country level, no region: exactly the bands a sale at a venue in this country with no
     // regional band of its own is priced by.
     const national = applicableTiers(rows, { country: market.name });
@@ -158,7 +181,17 @@ export class PublicFeesService {
       bandBasis: 'TICKET_PRICE',
       bands: [...national].sort((a, b) => a.minMinor - b.minMinor).map(publicBand),
       hasRegionalBands,
-      paymentProcessingBps: DEFAULT_PAYMENT_FEE_BPS,
+      paymentProcessingBps: rate.percentBps,
+      paymentProcessingFixedMinor: rate.fixedMinor,
+      // COST_RECOVERY: the fee is the provider's cost on the total charged, at these rates.
+      paymentProcessingMode: isCostRecovery(rate) ? 'COST_RECOVERY' : 'FLAT',
+      paymentProcessingProvider: isCostRecovery(rate)
+        ? {
+            percentBps: rate.provider.percentBps,
+            fixedMinor: rate.provider.fixedMinor,
+            taxOnFeeBps: rate.provider.taxOnFeeBps,
+          }
+        : null,
       scheduleVersion: scheduleFingerprint(rows),
       operator: (LEGAL_ENTITIES[market.code] ?? LEGAL_ENTITIES.US).legalName,
     };
@@ -182,7 +215,9 @@ export class PublicFeesService {
     const tiers = national.map(feeTierFromRule);
     const subtotalMinor = input.lines.reduce((s, l) => s + l.unitPriceMinor * l.quantity, 0);
     const paidTickets = paidTicketCount(input.lines);
+    const rate = await this.processingRate(market.currency);
     const fees = calculateFees({
+      processingRate: rate,
       subtotalMinor,
       discountMinor: input.discountMinor ?? 0,
       feeMode: FeeMode.CUSTOMER_PAYS,

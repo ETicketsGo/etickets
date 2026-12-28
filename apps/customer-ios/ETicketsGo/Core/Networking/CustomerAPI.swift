@@ -106,6 +106,26 @@ enum CustomerAPI {
         Endpoint(path: "/capabilities")
     }
 
+    /// GET /users/me/saved-events (bearer): the account's saved events, newest first, ids only.
+    static func savedEvents() -> Endpoint<SavedEventsPage> {
+        Endpoint(path: "/users/me/saved-events", requiresAuth: true)
+    }
+
+    /// PUT /users/me/saved-events/:eventId (bearer). Idempotent; at most 200 per person.
+    static func saveEvent(_ eventId: String) -> Endpoint<SavedEventRow> {
+        Endpoint(method: .put, path: "/users/me/saved-events/\(escaped(eventId))", requiresAuth: true)
+    }
+
+    /// DELETE /users/me/saved-events/:eventId (bearer). Idempotent, 204.
+    static func unsaveEvent(_ eventId: String) -> Endpoint<NoContent> {
+        Endpoint(method: .delete, path: "/users/me/saved-events/\(escaped(eventId))", requiresAuth: true)
+    }
+
+    /// GET /public/app-config?platform=ios: minimum and latest version, store link, kill switch.
+    static func appConfig() -> Endpoint<AppVersionConfig> {
+        Endpoint(path: "/public/app-config", query: [URLQueryItem(name: "platform", value: "ios")])
+    }
+
     /// GET /auth/me (bearer)
     static func me() -> Endpoint<AuthenticatedUser> {
         Endpoint(path: "/auth/me", requiresAuth: true)

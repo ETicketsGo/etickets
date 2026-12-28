@@ -195,6 +195,7 @@ struct TicketCard: View {
         switch TicketCodeView.presentation(for: ticket) {
         case .transferred: "Transferred"
         case .void: ticket.status.uppercased() == "REFUNDED" ? "Refunded" : "Cancelled"
+        case let .showCancelled(title): title
         case .checkedIn: "Used"
         case .code, .ended, .vendorCode, .unavailable: nil
         }
@@ -341,6 +342,8 @@ struct TicketCodeView: View {
         case transferred
         /// CANCELLED, REFUNDED or VOID: never a code, whatever else the response carries.
         case void(String)
+        /// The organizer cancelled the show or the event: no code, whatever else arrived.
+        case showCancelled(String)
         case checkedIn
         case ended
         case vendorCode
@@ -359,6 +362,7 @@ struct TicketCodeView: View {
         case "CHECKED_IN": return .checkedIn
         default: break
         }
+        if let cancelled = ticket.showCancellation { return .showCancelled(cancelled.title) }
         guard ticket.isPresentable else { return .transferred }
         // "Ended" is shortly after the session's end, or a generous window after the start when
         // the server sent no end (OfflineTicketPolicy.currentUntil).
@@ -382,6 +386,8 @@ struct TicketCodeView: View {
             message("arrow.right.circle", "This ticket has been transferred. Only its current holder can show it at the door.")
         case let .void(text):
             message("xmark.circle", text)
+        case let .showCancelled(title):
+            message("xmark.circle", "\(title). \(ShowCancellation.noEntry)")
         case .checkedIn:
             message("checkmark.seal", "Already used for entry. Enjoy the show!")
         case .ended:

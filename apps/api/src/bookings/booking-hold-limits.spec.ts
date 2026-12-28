@@ -127,6 +127,20 @@ describe('idempotency scope', () => {
     );
   });
 
+  it('does not treat a changed share-link source as a different cart', () => {
+    const cart = { items: [{ ticketTypeId: 't1', quantity: 2 }] };
+    const a = bookingIdempotency({ ...base, body: { ...cart, source: 'qr' } });
+    expect(bookingIdempotency({ ...base, body: { ...cart, source: 'whatsapp' } }).requestHash).toBe(
+      a.requestHash,
+    );
+    expect(bookingIdempotency({ ...base, body: cart }).requestHash).toBe(a.requestHash);
+    // A real change to the cart still is a different request.
+    expect(
+      bookingIdempotency({ ...base, body: { items: [{ ticketTypeId: 't1', quantity: 3 }] } })
+        .requestHash,
+    ).not.toBe(a.requestHash);
+  });
+
   it('refuses an unreasonably long key', () => {
     expect(() => bookingIdempotency({ ...base, rawKey: 'x'.repeat(201) })).toThrow(
       /at most 200 characters/,

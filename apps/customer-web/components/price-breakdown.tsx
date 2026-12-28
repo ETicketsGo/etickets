@@ -409,7 +409,12 @@ export function PriceBreakdown({
 }: {
   quote?: QuotedFees | null;
   loading?: boolean;
-  fallbackTotalMinor?: number;
+  /**
+   * The total to show until a quote arrives (or if it fails). `null`: there is no honest figure
+   * yet - an all-in market whose cart holds items with no all-in price (#785) - and the total
+   * reads "-" rather than a number lower than the checkout will charge.
+   */
+  fallbackTotalMinor?: number | null;
   totalLabel?: string;
   emptyNote?: string;
   free?: boolean;
@@ -454,7 +459,12 @@ function Breakdown({
 }: {
   quote?: QuotedFees | null;
   loading: boolean;
-  fallbackTotalMinor?: number;
+  /**
+   * The total to show until a quote arrives (or if it fails). `null`: there is no honest figure
+   * yet - an all-in market whose cart holds items with no all-in price (#785) - and the total
+   * reads "-" rather than a number lower than the checkout will charge.
+   */
+  fallbackTotalMinor?: number | null;
   totalLabel?: string;
   emptyNote?: string;
   free: boolean;
@@ -597,7 +607,11 @@ function Breakdown({
         {/* Addressable on its own: the amount the buyer is agreeing to is the one thing
             worth being able to point at exactly, from a test or from anywhere else. */}
         <span data-testid="price-total" className={s.total}>
-          {money(quote ? quote.totalMinor : (fallbackTotalMinor ?? 0), currency, undefined, digits)}
+          {quote
+            ? money(quote.totalMinor, currency, undefined, digits)
+            : fallbackTotalMinor === null
+              ? '-'
+              : money(fallbackTotalMinor ?? 0, currency, undefined, digits)}
         </span>
       </div>
       {quote && note === null ? null : (

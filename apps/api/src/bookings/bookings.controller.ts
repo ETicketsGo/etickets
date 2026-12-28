@@ -1,10 +1,13 @@
 import { Body, Controller, Get, Headers, Param, Post, Query, Req } from '@nestjs/common';
+import { normaliseGuestMobile } from '../auth/phone';
 import type { Request } from 'express';
 import { z } from 'zod';
 import { Throttle } from '@nestjs/throttler';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   createBookingSchema,
+  createAccountBookingSchema,
+  type CreateAccountBookingInput,
   paginationSchema,
   quoteBookingSchema,
   type CreateBookingInput,
@@ -13,10 +16,19 @@ import {
 import { BookingsService } from './bookings.service';
 import { BookingExecutionRouter } from './orchestration/booking-execution-router.service';
 import { GuestBookingService } from './guest-booking.service';
+import {
+  GuestCommunicationChoicesService,
+  guestChoicesSchema,
+  type GuestChoicesInput,
+} from './guest-communication-choices.service';
 import { CurrentUser, Public, type RequestUser } from '../common/decorators';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { RequiresHumanCheck } from '../human-check/human-check.guard';
 import { requestClientIp } from '../common/client-ip';
+import {
+  EventOnlineAccessService,
+  type HolderOnlineAccess,
+} from '../events/online-access/event-online-access.service';
 
 /**
  * What somebody may type into the "find my booking" form, and how often.
@@ -72,6 +84,18 @@ const guestClaimSchema = z.object({
   accessToken: z.string().trim().max(200).optional(),
 });
 
+/**
+ * A booking view plus the online event's join link, for a reader the caller has ALREADY proved
+ * holds the booking. `onlineAccess` is null unless the event is online or hybrid, has a link,
+ * and the booking still entitles its holder (see EventOnlineAccessService.forBooking).
+ */
+async function withOnlineAccess<T extends { id: string }>(
+  view: T,
+  onlineAccess: EventOnlineAccessService,
+): Promise<T & { onlineAccess: HolderOnlineAccess | null }> {
+  return { ...view, onlineAccess: await onlineAccess.forBooking(view.id) };
+}
+
 @ApiTags('bookings')
 @ApiBearerAuth()
 @Controller('bookings')
@@ -81,17 +105,20 @@ export class BookingsController {
     // operations route through the single BookingExecutionRouter (ADR-042 §2).
     private readonly bookings: BookingsService,
     private readonly router: BookingExecutionRouter,
+    private readonly onlineAccess: EventOnlineAccessService,
   ) {}
 
   @Post()
   @ApiOperation({ summary: 'Create a booking with a time-limited inventory hold.' })
-  create(
+  async create(
     @CurrentUser() user: RequestUser,
-    @Body(new ZodValidationPipe(createBookingSchema)) body: CreateBookingInput,
+    @Body(new ZodValidationPipe(createAccountBookingSchema)) input: CreateAccountBookingInput,
     @Req() req: Request,
     @Headers('idempotency-key') idempotencyKey?: string,
     @Headers('x-correlation-id') correlationId?: string,
   ) {
+    // Name and email left out: taken from the account (no contact box for a signed-in buyer).
+    const body = await this.bookings.withAccountBuyer(user, input);
     return this.router.initiate({
       user,
       body,
@@ -112,12 +139,16 @@ export class BookingsController {
 
   @Get(':id')
   @ApiOperation({ summary: 'Get a booking (the buyer; staff read it on /admin/bookings/:id).' })
-  get(
+  async get(
     @CurrentUser() user: RequestUser,
     @Param('id') id: string,
     @Headers('x-correlation-id') correlationId?: string,
   ) {
-    return this.router.getStatus({ user, bookingId: id, correlationId });
+    // getStatus refuses anybody but the booking's own account, so what follows is the holder.
+    const view = (await this.router.getStatus({ user, bookingId: id, correlationId })) as {
+      id: string;
+    };
+    return withOnlineAccess(view, this.onlineAccess);
   }
 
   @Post('quote')
@@ -202,6 +233,8 @@ export class GuestBookingsController {
     // Reading back a guest booking is not a mode-sensitive write, so it does not belong on the
     // execution router: it is its own authorisation story (a session token or an emailed link).
     private readonly guests: GuestBookingService,
+    private readonly choices: GuestCommunicationChoicesService,
+    private readonly onlineAccess: EventOnlineAccessService,
   ) {}
 
   @Public()
@@ -215,13 +248,19 @@ export class GuestBookingsController {
     @Headers('x-correlation-id') correlationId?: string,
     @Headers('idempotency-key') idempotencyKey?: string,
   ) {
+    /*
+      A guest must leave a mobile number the organizer can reach them on about this booking
+      (organizer feedback). Normalised to E.164 here, once, so every path below stores the same
+      spelling. No code is sent to it: contact information, not a verification.
+    */
+    const guestBody = { ...body, buyerPhone: normaliseGuestMobile(body.buyerPhone) };
     // Anonymous ownership: in active mode the router issues a server-side session token
     // when the guest presents none, and returns it once as `anonymousSessionToken`.
     // The idempotency key works as on the account route, scoped to the address on the order,
     // and the client address feeds the per-IP hold limit - this route is the public one.
     return this.router.initiate({
       user: null,
-      body,
+      body: guestBody,
       anonymousToken,
       correlationId,
       idempotencyKey,
@@ -277,8 +316,9 @@ export class GuestBookingsController {
   @Public()
   @Get('guest/access/:token')
   @ApiOperation({ summary: 'Open a guest booking with an emailed access link.' })
-  getGuestByAccessToken(@Param('token') token: string) {
-    return this.guests.viewByAccessToken(token);
+  async getGuestByAccessToken(@Param('token') token: string) {
+    // The link is the credential: viewByAccessToken 404s for anything but a live one.
+    return withOnlineAccess(await this.guests.viewByAccessToken(token), this.onlineAccess);
   }
 
   /*
@@ -350,11 +390,38 @@ export class GuestBookingsController {
     });
   }
 
+  /*
+    The optional email boxes from guest checkout ("ask me how it was", "news from this
+    organizer"). Sent by the confirmation page once the booking is paid, with the checkout
+    session. Only ticked boxes are recorded; see GuestCommunicationChoicesService for why the
+    booking must be paid and the session strictly bound. Throttled like the lookup form: it
+    writes consent evidence, and nobody needs to call it more than a few times.
+  */
+  @Public()
+  @Post('guest/:id/communication-choices')
+  @Throttle(GUEST_LOOKUP_THROTTLE)
+  @ApiOperation({ summary: 'Record the optional email choices a guest ticked at checkout.' })
+  guestCommunicationChoices(
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(guestChoicesSchema)) body: GuestChoicesInput,
+    @Req() req: Request,
+    @Headers('x-anon-session') anonymousToken?: string,
+    @Headers('user-agent') userAgent?: string,
+  ) {
+    return this.choices.record(id, anonymousToken, body, {
+      ipAddress: requestClientIp(req),
+      userAgent: userAgent ?? null,
+    });
+  }
+
   @Public()
   @Get('guest/:id')
   @ApiOperation({ summary: 'Read a guest booking (requires the guest checkout session).' })
-  getGuest(@Param('id') id: string, @Headers('x-anon-session') anonymousToken?: string) {
-    return this.guests.viewBySession(id, anonymousToken);
+  async getGuest(@Param('id') id: string, @Headers('x-anon-session') anonymousToken?: string) {
+    // viewBySession refuses a caller without this booking's checkout session.
+    const { view, bound } = await this.guests.readBySession(id, anonymousToken);
+    // A legacy booking with no session binding opens on any well-formed token: never with the link.
+    return bound ? withOnlineAccess(view, this.onlineAccess) : { ...view, onlineAccess: null };
   }
 
   @Public()

@@ -7,7 +7,6 @@ import { CalendarDays, LayoutGrid, List, Plus, Search, SlidersHorizontal, X } fr
 import {
   api,
   Button,
-  Dialog,
   ButtonLink,
   EmptyState,
   ErrorState,
@@ -21,6 +20,8 @@ import {
 } from '@eticketsgo/web-kit';
 import type { EventSaleState } from '@eticketsgo/shared-types';
 import { useOrg } from '@/components/org-context';
+import { DeleteEventDialog, deleteOutcomeMessage } from '@/components/events/delete-event-dialog';
+import { sendChangeWhy, type ChangeWhy } from '@/components/events/change-reason-fields';
 import { useWorkspace } from '@/components/workspace-chrome';
 import { eventSaleStates } from '@/lib/sale-state';
 import { EventCard } from '@/components/events/event-card';
@@ -173,9 +174,11 @@ export default function OrganizerEvents() {
   });
 
   const remove = useMutation({
-    mutationFn: (id: string) => api.events.remove(id),
-    onSuccess: () => {
-      toast.push('Event deleted.', 'success');
+    mutationFn: ({ id, reason }: { id: string; reason: string; why: ChangeWhy }) =>
+      api.events.remove(id, reason),
+    onSuccess: (result, { id, why }) => {
+      void sendChangeWhy(activeOrg.id, id, 'DELETE', why);
+      toast.push(deleteOutcomeMessage(result), 'success');
       qc.invalidateQueries({ queryKey: ['events', activeOrg.id] });
       setDeleting(null);
     },
@@ -250,6 +253,26 @@ export default function OrganizerEvents() {
     retry: 1,
   });
   useEffect(() => remember(salesQ.data), [salesQ.data]);
+  /*
+    Ratings per event, one request for the whole organization. The API answers `enabled: false`
+    while the ratings view is switched off, and a member who may not see it gets a refusal:
+    either way no badge is drawn, and nothing else on the page waits for this.
+  */
+  const ratingsQ = useQuery({
+    queryKey: ['organizer-event-ratings', activeOrg.id],
+    queryFn: () => api.retention.eventsSummary(activeOrg.id),
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+  const ratings = useMemo(
+    () =>
+      new Map(
+        ratingsQ.data?.enabled ? ratingsQ.data.events.map((r) => [r.eventId, r] as const) : [],
+      ),
+    [ratingsQ.data],
+  );
+  const ratingOf = (eventId: string) => ratings.get(eventId) ?? null;
+
   const saleOf = (eventId: string) => ({
     selling: sellingStateOf(answers.get(eventId)),
     unavailable: !answers.has(eventId) && (salesQ.isError || allSalesQ.isError),
@@ -633,6 +656,7 @@ export default function OrganizerEvents() {
                   event={e}
                   selling={sale.selling}
                   saleUnavailable={sale.unavailable}
+                  rating={ratingOf(e.id)}
                   priority={i < 5}
                   duplicating={duplicatingId === e.id}
                   onDuplicate={() => duplicate.mutate(e.id)}
@@ -652,6 +676,7 @@ export default function OrganizerEvents() {
                   event={e}
                   selling={sale.selling}
                   saleUnavailable={sale.unavailable}
+                  rating={ratingOf(e.id)}
                   priority={i < 4}
                   duplicating={duplicatingId === e.id}
                   onDuplicate={() => duplicate.mutate(e.id)}
@@ -666,6 +691,7 @@ export default function OrganizerEvents() {
           rows={pageRows}
           showSales={showSales}
           saleOf={saleOf}
+          ratingOf={ratingOf}
           duplicatingId={duplicatingId}
           onDuplicate={(e) => duplicate.mutate(e.id)}
           onDelete={(e) => setDeleting(e)}
@@ -680,30 +706,14 @@ export default function OrganizerEvents() {
         </div>
       ) : null}
 
-      <Dialog
+      <DeleteEventDialog
         open={deleting !== null}
+        title={deleting?.title ?? ''}
+        removal={deleting?.removal}
+        busy={remove.isPending}
         onClose={() => setDeleting(null)}
-        title="Delete this event?"
-        footer={
-          <>
-            <Button variant="outline" onClick={() => setDeleting(null)} disabled={remove.isPending}>
-              Cancel
-            </Button>
-            <Button
-              variant="danger"
-              loading={remove.isPending}
-              onClick={() => deleting && remove.mutate(deleting.id)}
-            >
-              Delete event
-            </Button>
-          </>
-        }
-      >
-        <p>
-          <span className="font-medium text-text-primary">{deleting?.title}</span> will be deleted,
-          with its sessions, ticket types and images. This cannot be undone.
-        </p>
-      </Dialog>
+        onConfirm={(reason, why) => deleting && remove.mutate({ id: deleting.id, reason, why })}
+      />
     </div>
   );
 }

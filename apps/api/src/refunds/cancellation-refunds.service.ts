@@ -1,8 +1,13 @@
-import { Injectable, Logger } from '@nestjs/common';
-import { BookingStatus, SessionStatus } from '@eticketsgo/shared-types';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { BookingStatus, RefundStatus, SessionStatus } from '@eticketsgo/shared-types';
 import { PrismaService } from '../prisma/prisma.service';
 import { RefundsService } from './refunds.service';
 import { CashReturnsService } from './cash-returns.service';
+import { CancellationCostService } from './cancellation-cost.service';
+import { OpsAlertService } from '../ops/alerts/ops-alert.service';
+
+/** How long a cancellation refund may wait unpaid before an admin is alerted. */
+export const STALE_CANCELLATION_REFUND_MS = 48 * 60 * 60 * 1000;
 
 /**
  * Every paid booking on a cancelled show gets a refund opened for it. Without exception.
@@ -29,7 +34,11 @@ import { CashReturnsService } from './cash-returns.service';
  *
  * ── WHAT IT DOES NOT DO ────────────────────────────────────────────────────────────
  * It does not move money. Each booking gets a REQUESTED refund in the same queue a buyer's
- * own request lands in, for an authorised human to approve. `BOOKING_REFUND_POLICY_MODE` is
+ * own request lands in, for an authorised human to approve: the organization's owner on the
+ * event's Refunds page, OR an admin holding REFUND_APPROVE in the admin console (Refunds), so a
+ * buyer's 100% never depends on the organizer acting. The organizer may not REJECT one
+ * (`RefundsService.process`), and a refund still unpaid 48 hours after it was opened alerts the
+ * admins (`alertStale`, CANCELLATION_REFUND_STALE) every day until it is paid. `BOOKING_REFUND_POLICY_MODE` is
  * MANUAL_ONLY and the money automation is production-forbidden, so paying people from a
  * background sweep would route around a control that exists on purpose. What this guarantees
  * is that the obligation is RECORDED, visible to the buyer, the organizer and the operator,
@@ -54,10 +63,42 @@ export class CancellationRefundsService {
    */
   static readonly BATCH = 50;
 
+  /**
+   * Refunds still on their way: while one is open, the booking waits for it rather than get a
+   * second refund racing it. Completed, rejected and plain failed refunds do not stand in the way.
+   */
+  static readonly IN_FLIGHT_STATUSES = [
+    RefundStatus.REQUESTED,
+    RefundStatus.APPROVED,
+    RefundStatus.PROCESSING,
+  ] as const;
+
+  /**
+   * A paid booking on a cancelled show that is still owed its cancellation refund: no
+   * cancellation refund opened for it yet (of any status: one an admin rejected is a person's
+   * decision, not re-argued every pass), and no refund of the buyer's own still in flight.
+   *
+   * It used to be "no refund of any kind", so a booking with ANY earlier refund row never got one:
+   * a buyer who had returned 1 of 3 tickets never got the other 2 back, and one whose own request
+   * the organizer had rejected got nothing at all. The amount is not decided here: the refund path
+   * returns what is still owed (`totalMinor` less what earlier refunds already cover).
+   */
+  static readonly OWED_REFUND_FILTER = {
+    none: {
+      OR: [
+        { sessionCancelled: true },
+        { status: { in: [...CancellationRefundsService.IN_FLIGHT_STATUSES] } },
+      ],
+    },
+  };
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly refunds: RefundsService,
     private readonly cash: CashReturnsService,
+    /** Optional so every spec that builds this service with three arguments is unchanged. */
+    @Optional() private readonly costs?: CancellationCostService,
+    @Optional() private readonly alerts?: OpsAlertService,
   ) {}
 
   /**
@@ -95,7 +136,7 @@ export class CancellationRefundsService {
       sessionId,
       opts.batchSize ?? CancellationRefundsService.BATCH,
     );
-    const reason = opts.reason ?? 'The organiser cancelled this show.';
+    const reason = opts.reason ?? 'This show was cancelled.';
 
     let opened = 0;
     let skipped = 0;
@@ -166,7 +207,7 @@ export class CancellationRefundsService {
         bookings: {
           some: {
             status: { in: [...CancellationRefundsService.OWED_STATUSES] },
-            refunds: { none: {} },
+            refunds: CancellationRefundsService.OWED_REFUND_FILTER,
           },
         },
       },
@@ -191,23 +232,96 @@ export class CancellationRefundsService {
           `across ${sessions.length} cancelled show(s)`,
       );
     }
+
+    /*
+      The organizer's processing cost on refunds of THEIR cancellations that have completed since
+      the last pass (`CancellationCostService`). Same sweep, because it is the same obligation one
+      step later; its own failure must not fail the refund sweep above.
+    */
+    await this.costs?.sweep().catch((err: unknown) => {
+      this.logger.error(`cancellation processing cost pass failed: ${(err as Error)?.message}`);
+    });
+    await this.alertStale().catch((err: unknown) => {
+      this.logger.error(`stale cancellation refund check failed: ${(err as Error)?.message}`);
+    });
     return { sessions: sessions.length, opened, skipped, failed };
   }
 
-  /** Paid bookings on this show with no refund of any kind against them yet. */
+  /**
+   * Buyers of a cancelled show still without their money 48 hours on: a refund on the booking
+   * requested and waiting for an approval, stuck in processing, or failed; or a paid booking on a
+   * show cancelled two days ago with no refund opened at all (a sweep that keeps failing on it).
+   * One alert (a fixed key, throttled to
+   * a day) naming how many and the oldest, so an admin approves or retries them in the console.
+   * Returns how many are stale; 0 sends nothing.
+   */
+  async alertStale(now = new Date()): Promise<number> {
+    const cutoff = new Date(now.getTime() - STALE_CANCELLATION_REFUND_MS);
+    // Any refund of a booking on a cancelled show - the cancellation's own, or a buyer's own one
+    // the cancellation is waiting behind - still unpaid two days after it was opened.
+    const where = {
+      status: { in: [RefundStatus.REQUESTED, RefundStatus.PROCESSING, RefundStatus.FAILED] },
+      createdAt: { lt: cutoff },
+      OR: [
+        { sessionCancelled: true },
+        { booking: { eventSession: { status: SessionStatus.CANCELLED } } },
+      ],
+    };
+    const [refunds, owed, oldest] = await Promise.all([
+      this.prisma.refund.count({ where }),
+      // And bookings on a show cancelled two days ago that still have no refund opened at all.
+      this.prisma.booking.count({
+        where: {
+          status: { in: [...CancellationRefundsService.OWED_STATUSES] },
+          paymentMethod: { not: 'CASH' },
+          refunds: CancellationRefundsService.OWED_REFUND_FILTER,
+          eventSession: {
+            status: SessionStatus.CANCELLED,
+            OR: [{ cancelledAt: { lt: cutoff } }, { cancelledAt: null, updatedAt: { lt: cutoff } }],
+          },
+        },
+      }),
+      this.prisma.refund.findFirst({
+        where,
+        orderBy: { createdAt: 'asc' },
+        select: { id: true, status: true, createdAt: true, organizationId: true },
+      }),
+    ]);
+    const count = refunds + owed;
+    if (count === 0) return 0;
+    const hours = oldest
+      ? Math.floor((now.getTime() - oldest.createdAt.getTime()) / 3_600_000)
+      : null;
+    void this.alerts?.notify({
+      kind: 'CANCELLATION_REFUND_STALE',
+      key: 'cancellation-refunds-stale',
+      summary: `${count} booking(s) on cancelled shows are still not refunded after 48 hours`,
+      facts: {
+        count,
+        unpaidRefunds: refunds,
+        bookingsWithNoRefund: owed,
+        oldestRefundId: oldest?.id ?? 'none',
+        oldestStatus: oldest?.status ?? 'none',
+        oldestWaitingHours: hours ?? 'n/a',
+        effect: 'The buyers of a cancelled show have not had their money back yet.',
+      },
+      where:
+        'Admin console, Refunds & disputes > Refunds (REFUND_APPROVE, recent MFA): approve the ' +
+        'requested ones, retry the failed ones. A booking with no refund at all is opened by the ' +
+        'next sweep, or its show needs looking at. A buyer gets 100% back in every cancellation.',
+    });
+    return count;
+  }
+
+  /** Paid bookings on this show still owed their cancellation refund (`OWED_REFUND_FILTER`). */
   private async owedBookings(sessionId: string, take: number) {
     return this.prisma.booking.findMany({
       where: {
         eventSessionId: sessionId,
         status: { in: [...CancellationRefundsService.OWED_STATUSES] },
-        /*
-          `none` rather than "no OPEN refund".
-
-          A booking whose refund was rejected has been looked at by a human who said no; the
-          sweep must not argue with them by opening another one every minute. Re-opening after
-          a rejection is a person's decision, through the console.
-        */
-        refunds: { none: {} },
+        // See OWED_REFUND_FILTER: a rejected CANCELLATION refund is a person's decision and is
+        // not re-opened; a buyer's own earlier refund, completed or rejected, does not hide it.
+        refunds: CancellationRefundsService.OWED_REFUND_FILTER,
       },
       select: { id: true },
       take,
@@ -220,7 +334,7 @@ export class CancellationRefundsService {
       where: {
         eventSessionId: sessionId,
         status: { in: [...CancellationRefundsService.OWED_STATUSES] },
-        refunds: { none: {} },
+        refunds: CancellationRefundsService.OWED_REFUND_FILTER,
       },
     });
   }
@@ -236,7 +350,9 @@ export class CancellationRefundsService {
     return (
       /paid in cash/i.test(message) ||
       /already has an open refund|already requested|in progress/i.test(message) ||
-      /not eligible/i.test(message)
+      /not eligible/i.test(message) ||
+      // Every remaining ticket is already covered (e.g. by a refund held for manual review).
+      /no refundable tickets/i.test(message)
     );
   }
 }

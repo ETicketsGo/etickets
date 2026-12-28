@@ -158,6 +158,8 @@ export class DisputeService {
         amountMinor: dispute.amount,
         open,
         lost: firstLoss,
+        paymentId: payment?.id ?? null,
+        disputeId: dispute.id,
       });
     }
 

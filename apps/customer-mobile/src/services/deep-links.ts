@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { shareTokenSchema } from '@/features/bookings/transfer';
 
 /**
  * Deep-link parsing and validation.
@@ -28,6 +29,12 @@ const idSchema = z
   .regex(/^[a-z0-9]+$/i, 'not an identifier');
 
 /**
+ * An organizer id the API could have issued: anything else is not worth asking for. One pattern
+ * for the deep link AND the organizer screen, so a link the app accepts is a page it loads.
+ */
+export const ORGANIZER_ID = /^[A-Za-z0-9]{8,64}$/;
+
+/**
  * Slugs are lowercase alphanumerics and hyphens. Bounded and anchored, so a slug cannot
  * carry a traversal (`../`), a scheme, or a query string into a route parameter.
  */
@@ -40,10 +47,14 @@ const slugSchema = z
 export type DeepLinkTarget =
   | { kind: 'event'; slug: string }
   | { kind: 'movie'; slug: string }
+  | { kind: 'organizer'; organizerId: string }
   | { kind: 'session-seats'; sessionId: string; slug?: string }
   | { kind: 'booking'; bookingId: string }
+  /** A ticket share or transfer link (the website's /share/<token>). */
+  | { kind: 'share'; token: string }
   | { kind: 'tickets' }
-  | { kind: 'search'; query?: string }
+  /** `country` (ISO code) comes from a web city page link and sets the location to it. */
+  | { kind: 'search'; query?: string; country?: string }
   | { kind: 'login'; email?: string }
   | { kind: 'register'; email?: string }
   | { kind: 'home' };
@@ -52,6 +63,9 @@ export type DeepLinkResolution =
   | { status: 'ok'; target: DeepLinkTarget; requiresAuth: boolean }
   | { status: 'unknown'; reason: string; target: DeepLinkTarget }
   | { status: 'rejected'; reason: string };
+
+/** Country segments of the web's city pages (/events/<country>/<city>). */
+const COUNTRY_CODES = new Set(['in', 'us', 'ca']);
 
 /** The fallback for anything unrecognised: Home, never the URL's own suggestion. */
 const HOME: DeepLinkTarget = { kind: 'home' };
@@ -119,6 +133,22 @@ export function resolveDeepLink(url: string, webHost?: string | null): DeepLinkR
   switch (head) {
     case 'event':
     case 'events': {
+      // /events/<in|us|ca>/<city> is a web city page, not an event. Open Explore with the
+      // city's name as the search, rather than reading the country code as an event slug.
+      // Following the link is an explicit choice of that country: without it a phone set to
+      // the United States searched "hyderabad" among US events and found nothing.
+      if (head === 'events' && COUNTRY_CODES.has(rest[0] ?? '')) {
+        const city = slugSchema.safeParse(rest[1] ?? '');
+        return {
+          status: 'ok',
+          target: {
+            kind: 'search',
+            query: city.success ? city.data.replace(/-/g, ' ') : undefined,
+            country: (rest[0] as string).toUpperCase(),
+          },
+          requiresAuth: false,
+        };
+      }
       const slug = slugSchema.safeParse(rest[0]);
       if (!slug.success) return unknown('Event link had no valid slug');
       return { status: 'ok', target: { kind: 'event', slug: slug.data }, requiresAuth: false };
@@ -129,6 +159,17 @@ export function resolveDeepLink(url: string, webHost?: string | null): DeepLinkR
       const slug = slugSchema.safeParse(rest[0]);
       if (!slug.success) return unknown('Movie link had no valid slug');
       return { status: 'ok', target: { kind: 'movie', slug: slug.data }, requiresAuth: false };
+    }
+
+    case 'organizer':
+    case 'organizers': {
+      const id = z.string().regex(ORGANIZER_ID).safeParse(rest[0]);
+      if (!id.success) return unknown('Organizer link had no valid id');
+      return {
+        status: 'ok',
+        target: { kind: 'organizer', organizerId: id.data },
+        requiresAuth: false,
+      };
     }
 
     case 'session': {
@@ -179,6 +220,13 @@ export function resolveDeepLink(url: string, webHost?: string | null): DeepLinkR
 
     case 'tickets':
       return { status: 'ok', target: { kind: 'tickets' }, requiresAuth: true };
+
+    case 'share': {
+      // Readable signed out, as on the website; accepting a transfer asks for sign-in there.
+      const token = shareTokenSchema.safeParse(rest[0] ?? '');
+      if (!token.success || rest.length !== 1) return unknown('Share link had no valid token');
+      return { status: 'ok', target: { kind: 'share', token: token.data }, requiresAuth: false };
+    }
 
     case 'search': {
       const raw = params.get('q');
@@ -234,6 +282,8 @@ export function targetToHref(target: DeepLinkTarget): {
       return { pathname: '/event/[slug]', params: { slug: target.slug } };
     case 'movie':
       return { pathname: '/movie/[slug]', params: { slug: target.slug } };
+    case 'organizer':
+      return { pathname: '/organizer/[id]', params: { id: target.organizerId } };
     case 'session-seats':
       return {
         pathname: '/session/[id]/seats',
@@ -241,6 +291,8 @@ export function targetToHref(target: DeepLinkTarget): {
       };
     case 'booking':
       return { pathname: '/booking/[id]', params: { id: target.bookingId } };
+    case 'share':
+      return { pathname: '/share/[token]', params: { token: target.token } };
     case 'tickets':
       return { pathname: '/(tabs)/tickets' };
     case 'search':
@@ -279,10 +331,14 @@ export function targetPath(target: DeepLinkTarget): string | null {
       return `/event/${target.slug}`;
     case 'movie':
       return `/movie/${target.slug}`;
+    case 'organizer':
+      return `/organizer/${target.organizerId}`;
     case 'session-seats':
       return `/session/${target.sessionId}/seats`;
     case 'booking':
       return `/booking/${target.bookingId}`;
+    case 'share':
+      return `/share/${target.token}`;
     case 'tickets':
       return '/tickets';
     case 'home':

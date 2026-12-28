@@ -219,18 +219,18 @@ describe('admin payout list: an account the viewer verified (founder-operated pa
     expect(await list(ready, undefined, { id: 'other', roles: ['ADMIN'] } as never)).toBeNull();
   });
 
-  it('names each unmet condition: confirmation, evidence, 48 hours, membership', async () => {
+  it('names each unmet condition: evidence and membership; no wait, no organizer re-confirmation', async () => {
+    // Verified a minute ago and never re-confirmed by the organizer: owner policy 2026-12-15
+    // dropped both, so only the missing evidence is named.
     const h = await list(
       { ...ready, ownerConfirmedVersion: 1, verificationEvidence: null, verifiedAt: new Date() },
       'on',
     );
     expect(h?.code).toBe('VERIFIER_CANNOT_PAY');
-    expect(h?.unmet).toEqual([
-      'NOT_CONFIRMED_BY_ORGANIZER',
-      'NO_VERIFICATION_EVIDENCE',
-      'WAITING_PERIOD',
-    ]);
-    expect(h?.message).toMatch(/has not confirmed/);
+    expect(h?.unmet).toEqual(['NO_VERIFICATION_EVIDENCE']);
+    expect(
+      await list({ ...ready, ownerConfirmedAt: null, verifiedAt: new Date() }, 'on'),
+    ).toBeNull();
     expect((await list(ready, 'on', founder, ['org-a']))?.unmet).toEqual(['ORGANIZATION_MEMBER']);
   });
 

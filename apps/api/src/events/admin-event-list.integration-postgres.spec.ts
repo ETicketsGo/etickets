@@ -295,8 +295,10 @@ describe('integration-real-postgres: admin event list at 1,000 events', () => {
     return stored !== null && marketSpellings(code).includes(stored.toLowerCase());
   }
 
-  function matches(f: Fixture, q: Filters): boolean {
+  function matches(f: Fixture, q: Filters, opts: { includeArchived?: boolean } = {}): boolean {
     if (q.status && f.status !== q.status) return false;
+    // An archived event is put away: only its own tab (a status filter) lists it.
+    if (!q.status && !opts.includeArchived && f.status === 'ARCHIVED') return false;
     if (q.q) {
       const needle = q.q.toLowerCase();
       if (![f.title, f.orgName, f.city].some((v) => v.toLowerCase().includes(needle))) return false;
@@ -426,13 +428,18 @@ describe('integration-real-postgres: admin event list at 1,000 events', () => {
           // The tabs: one grouped count for this filter set, compared status by status.
           const counted = await timed('status-counts', () => events.adminStatusCounts(base));
           const want: Record<string, number> = {};
-          for (const f of fixture.filter((x) => matches(x, base))) {
+          for (const f of fixture.filter((x) => matches(x, base, { includeArchived: true }))) {
             want[f.status] = (want[f.status] ?? 0) + 1;
           }
           for (const [status, n] of Object.entries(counted.counts)) {
             expect([status, n]).toEqual([status, want[status] ?? 0]);
           }
-          expect(counted.total).toBe(Object.values(want).reduce((a, b) => a + b, 0));
+          // "All" leaves archived events out; the Archived tab has its own number.
+          expect(counted.total).toBe(
+            Object.entries(want)
+              .filter(([status]) => status !== 'ARCHIVED')
+              .reduce((a, [, b]) => a + b, 0),
+          );
 
           for (const status of STATUS_FILTERS) {
             const q: Filters = { ...base, ...(status ? { status: status as never } : {}) };
@@ -471,11 +478,14 @@ describe('integration-real-postgres: admin event list at 1,000 events', () => {
       if (!guard()) return;
       const q: Filters = { q: suffix };
       const want = expected(q, sort, dir);
-      expect(want).toHaveLength(EVENTS);
+      // Every event but the archived ones, which only their own tab lists.
+      const listed = fixture.filter((f) => f.status !== 'ARCHIVED').length;
+      expect(listed).toBeGreaterThan(EVENTS * 0.8);
+      expect(want).toHaveLength(listed);
       const got = await allPages(q, sort, dir, 37);
-      expect(new Set(got.ids).size).toBe(EVENTS);
+      expect(new Set(got.ids).size).toBe(listed);
       expect(got.ids).toEqual(want);
-      expect(new Set(got.totals)).toEqual(new Set([EVENTS]));
+      expect(new Set(got.totals)).toEqual(new Set([listed]));
     },
     300_000,
   );

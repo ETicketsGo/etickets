@@ -61,9 +61,9 @@ export class SendGridEmailTransport implements EmailTransport {
       subject: msg.subject,
       // Both parts, always in this order: a reader whose client prefers text still gets the
       // message, and the HTML is an alternative to it rather than a replacement for it.
-      text: msg.body,
+      text: msg.text || msg.body,
       ...(msg.html ? { html: msg.html } : {}),
-      // Marketing mail only: the one-click unsubscribe pair. See `listUnsubscribeHeaders`.
+      // Mail a person can stop (campaigns, list-unsubscribe.ts types): the one-click pair.
       ...(listUnsubscribeHeaders(msg) ? { headers: listUnsubscribeHeaders(msg)! } : {}),
     });
     // SendGrid returns its queue id in a response header; absent, the send still happened.
@@ -206,10 +206,10 @@ export class SesEmailTransport implements EmailTransport {
             // the client picks. The text part is never dropped - it is what a text-only
             // reader sees, and a genuine sender having both is also what spam filters expect.
             Body: {
-              Text: { Data: msg.body },
+              Text: { Data: msg.text || msg.body },
               ...(msg.html ? { Html: { Data: msg.html } } : {}),
             },
-            // Marketing mail only: the one-click unsubscribe pair. See `listUnsubscribeHeaders`.
+            // Mail a person can stop (campaigns, list-unsubscribe.ts types): the one-click pair.
             ...(listUnsubscribeHeaders(msg)
               ? {
                   Headers: Object.entries(listUnsubscribeHeaders(msg)!).map(([Name, Value]) => ({

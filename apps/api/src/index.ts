@@ -14,6 +14,9 @@ export { ProviderEventReplayService } from './notifications/delivery/webhook/pro
 export { ShowCancellationFanoutService } from './notifications/producers/show-cancellation-fanout.service';
 export { CancellationRefundsService } from './refunds/cancellation-refunds.service';
 export { ShowReminderService } from './notifications/producers/show-reminder.service';
+export { FeedbackRequestService } from './retention/feedback-request.service';
+export { OrganizerSalesSummaryService } from './reports/organizer-sales-summary.service';
+export { FollowerAnnouncementService } from './marketing/follower-announcement.service';
 export { AuthService } from './auth/auth.service';
 export { AuthRecordRetentionService } from './auth/auth-record-retention.service';
 export { ReceiptRetentionService } from './notifications/delivery/receipt-retention.service';
@@ -21,9 +24,13 @@ export { FinanceReconciliationService } from './payments/finance/finance-reconci
 export { StripeWebhookProcessor } from './payments/webhooks/stripe/stripe-webhook.processor';
 export { RazorpayWebhookProcessor } from './payments/razorpay/razorpay-webhook.processor';
 export { LateCaptureService } from './payments/recovery/late-capture.service';
+export { ProcessingFeeRecorderService } from './payments/processing-fee/processing-fee-recorder.service';
 export { StuckPaymentReconciliationService } from './payments/recovery/stuck-payment-reconciliation.service';
 export { CancelledCheckoutResolverService } from './payments/recovery/cancelled-checkout-resolver.service';
 export { SettlementService } from './payments/settlement/settlement.service';
+export { AutomaticPayoutService } from './payments/settlement/automatic-payout.service';
+export { PlatformEarningsSweepService } from './payments/treasury/platform-earnings-sweep.service';
+export { ConnectedPayoutsService } from './payments/treasury/connected-payouts.service';
 export { ReversalReconciliationService } from './payments/settlement/reversal-reconciliation.service';
 export { OrderAttemptReconciler } from './payments/order-attempts/order-attempt-reconciler.service';
 export { PayoutRunService } from './payouts/payout-run.service';

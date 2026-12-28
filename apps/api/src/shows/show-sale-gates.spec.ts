@@ -49,7 +49,10 @@ describe('cancelling a show with buyers still at the payment step', () => {
       screen: null,
     };
     const tx = {
-      eventSession: { update: jest.fn().mockResolvedValue({}) },
+      eventSession: {
+        update: jest.fn().mockResolvedValue({}),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
       booking: {
         findMany: jest.fn().mockResolvedValue(opts.pending ?? []),
         updateMany: jest.fn().mockResolvedValue({ count: opts.claimed ?? 1 }),

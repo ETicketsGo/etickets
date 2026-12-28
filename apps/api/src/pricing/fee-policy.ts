@@ -227,10 +227,19 @@ export function calculateFeesWithPolicy(
   },
 ): FeePolicyOutcome {
   const { baseTiers, policy, ...rest } = input;
+  // What is CHARGED honours a booking-fee ceiling (a re-priced cost-recovery booking). What the
+  // schedule would have charged does not: it is the yardstick a policy's waiver is measured
+  // against, and capping it to a waived booking's 0 would erase the waiver from its reports.
+  const { maxBookingFeeMinor: _ceiling, ...uncappedRest } = rest;
+  void _ceiling;
   const base = calculateFees({ ...rest, tiers: baseTiers });
   if (!policy) {
     return { fees: base, policy: null, baseBookingFeeMinor: null, feeWaivedMinor: null };
   }
+  const schedule =
+    rest.maxBookingFeeMinor === undefined || rest.maxBookingFeeMinor === null
+      ? base
+      : calculateFees({ ...uncappedRest, tiers: baseTiers });
   const overridden = calculateFees({ ...rest, tiers: policyFeeTiers(policy) });
   /*
     The policy is not recorded as having priced an order it did not change for the better:
@@ -238,14 +247,14 @@ export function calculateFeesWithPolicy(
     where the schedule is already cheaper. Recording it would spend one of a limited policy's
     orders on a sale it gave nothing to.
   */
-  if (base.netSubtotalMinor === 0 || overridden.bookingFeeMinor > base.bookingFeeMinor) {
+  if (base.netSubtotalMinor === 0 || overridden.bookingFeeMinor > schedule.bookingFeeMinor) {
     return { fees: base, policy: null, baseBookingFeeMinor: null, feeWaivedMinor: null };
   }
   return {
     fees: overridden,
     policy: policy.applied,
-    baseBookingFeeMinor: base.bookingFeeMinor,
-    feeWaivedMinor: base.bookingFeeMinor - overridden.bookingFeeMinor,
+    baseBookingFeeMinor: schedule.bookingFeeMinor,
+    feeWaivedMinor: schedule.bookingFeeMinor - overridden.bookingFeeMinor,
   };
 }
 

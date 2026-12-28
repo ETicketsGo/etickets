@@ -597,12 +597,17 @@ struct PhoneOnlyAccountTests {
         #expect(user.email == nil && user.fullName == "Phone Customer")
     }
 
-    @Test("Tickets go to the account email, else a well-formed address typed at checkout")
-    func ticketEmail() {
-        #expect(TicketSelectionViewModel.ticketEmail(account: "a@b.co", entered: "") == "a@b.co")
-        #expect(TicketSelectionViewModel.ticketEmail(account: nil, entered: "  me@example.com ") == "me@example.com")
-        #expect(TicketSelectionViewModel.ticketEmail(account: nil, entered: "") == nil)
-        #expect(TicketSelectionViewModel.ticketEmail(account: nil, entered: "not an email") == nil)
+    @Test("A booking carries the account's details; a phone-only account sends no email and is asked for none")
+    func bookingBuyer() {
+        let withEmail = AuthenticatedUser(id: "u", email: " a@b.co ", fullName: "Asha Rao", roles: [], organizationId: nil)
+        #expect(TicketSelectionViewModel.buyer(withEmail) == ("Asha Rao", "a@b.co"))
+        let phoneOnly = AuthenticatedUser(id: "u", email: nil, fullName: "A", roles: [], organizationId: nil)
+        let details = TicketSelectionViewModel.buyer(phoneOnly)
+        #expect(details.name == nil && details.email == nil)
+        // Left out of the body altogether, so the server fills them from the account.
+        let body = CreateBookingBody(eventSessionId: "s", items: [], buyerName: nil, buyerEmail: nil, paymentMethod: .online, couponCode: nil)
+        let json = String(decoding: try! JSONEncoder().encode(body), as: UTF8.self)
+        #expect(!json.contains("buyerEmail") && !json.contains("buyerName"))
     }
 }
 

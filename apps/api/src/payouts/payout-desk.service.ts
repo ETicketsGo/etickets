@@ -11,7 +11,11 @@ import {
   fundsWaitingMessage,
   type ProviderFundsReport,
 } from './provider-funds.service';
-import { organizerShareOfRefund } from './currency-settlement.calculator';
+import {
+  organizerCostOf,
+  organizerShareOfRefund,
+  REFUND_ORGANIZER_COST_SELECT,
+} from './currency-settlement.calculator';
 
 /*
   ── THE PAYOUT DESK ──────────────────────────────────────────────────────────────────────
@@ -146,6 +150,7 @@ export class PayoutDeskService {
           amountMinor: true,
           taxAddedMinor: true,
           platformFeeRefundedMinor: true,
+          ...REFUND_ORGANIZER_COST_SELECT,
           booking: { select: { currency: true } },
         },
       }),
@@ -234,7 +239,16 @@ export class PayoutDeskService {
       }
       const refundShare = refunds
         .filter((r) => key(r.organizationId, r.booking.currency) === k)
-        .reduce((t, r) => t + organizerShareOfRefund({ ...r, currency: r.booking.currency }), 0);
+        .reduce(
+          (t, r) =>
+            t +
+            organizerShareOfRefund({
+              ...r,
+              organizerCostMinor: organizerCostOf(r),
+              currency: r.booking.currency,
+            }),
+          0,
+        );
       const summary = summaries.get(o.organizationId);
       const sc = summary?.currencies.find((c) => c.currency.toUpperCase() === cur);
       const available = Math.max(0, sc?.net ?? 0);

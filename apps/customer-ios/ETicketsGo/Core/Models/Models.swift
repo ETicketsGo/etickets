@@ -93,6 +93,11 @@ struct EventSummary: Codable, Hashable, Identifiable, Sendable, HasEventImage {
     let nextSessionAt: Date?
     let fromPriceMinor: Int?
     let currency: String
+    /// All-in price display (#785). `var` optionals so older JSON still decodes and
+    /// memberwise inits keep working. See PriceDisplay in Formatting.swift.
+    var priceDisplayMode: String? = nil
+    var fromPriceIncludesFees: Bool? = nil
+    var fromPriceWithheld: Bool? = nil
     let imagePath: String?
     let imageVariants: EventImageVariants?
     /// IN_PERSON, ONLINE or HYBRID. An ONLINE event's venue is a placeholder.
@@ -135,10 +140,28 @@ struct Page<Item: Codable & Hashable & Sendable>: Codable, Hashable, Sendable {
     let meta: PageMeta
 }
 
+/// "Only N left" or "Filling fast", decided by the API from the organizer's setting. The app only
+/// draws it: `available` is capped at one order and is not stock. kind is FEW_LEFT or FILLING_FAST.
+struct AvailabilityBadge: Codable, Hashable, Sendable {
+    let kind: String
+    var count: Int? = nil
+
+    /// The words for the badge, or nil for a kind this build does not know.
+    var text: String? {
+        switch kind {
+        case "FEW_LEFT": return count.map { "Only \($0) left" }
+        case "FILLING_FAST": return "Filling fast"
+        default: return nil
+        }
+    }
+}
+
 struct TicketTypeOption: Codable, Hashable, Identifiable, Sendable {
     let id: String
     let name: String
     let priceMinor: Int
+    /// The one-ticket total with every fee in it, sent in an all-in market (#785). Display only.
+    var allInPriceMinor: Int? = nil
     let currency: String
     let maxPerOrder: Int
     let available: Int
@@ -147,6 +170,9 @@ struct TicketTypeOption: Codable, Hashable, Identifiable, Sendable {
     var salesStartAt: Date? = nil
 
     var isOnSale: Bool { saleState == nil || saleState?.uppercased() == "ON_SALE" }
+
+    /// Optional: an older API does not send it, and then nothing is said about stock.
+    var availabilityBadge: AvailabilityBadge? = nil
 }
 
 struct EventSession: Codable, Hashable, Identifiable, Sendable {
@@ -156,6 +182,8 @@ struct EventSession: Codable, Hashable, Identifiable, Sendable {
     let status: String
     let seatBased: Bool?
     let ticketTypes: [TicketTypeOption]
+    /// The most urgent badge among this date's tickets. Optional, as above.
+    var availabilityBadge: AvailabilityBadge? = nil
     /// The zone this session is shown in: the cinema's for a screening, else the venue's.
     let timeZone: String?
     /// When sales close; after the start for events that sell while they run (sales-window.ts).
@@ -223,6 +251,8 @@ struct EventDetail: Codable, Hashable, Identifiable, Sendable, HasEventImage {
     let description: String?
     let refundPolicy: String?
     let feeMode: String
+    /// "all_in" (the US) or "itemised"; absent means itemised (#785).
+    var priceDisplayMode: String? = nil
     let venue: DetailVenue
     let organizer: Organizer
     let sessions: [EventSession]
@@ -322,6 +352,9 @@ struct MovieShow: Codable, Hashable, Identifiable, Sendable {
     let language: String
     let currency: String
     let fromPriceMinor: Int?
+    var priceDisplayMode: String? = nil
+    var fromPriceIncludesFees: Bool? = nil
+    var fromPriceWithheld: Bool? = nil
     let seatingType: String
     let availability: String
     let seatsAvailable: Int?
@@ -365,6 +398,9 @@ struct Ticket: Codable, Hashable, Identifiable, Sendable {
     /// server decides what is presentable (it may be a vendor barcode), so the app never
     /// builds a code from the token itself.
     let qrDataUrl: String?
+    /// Set when the show (or the whole event) was cancelled: the ticket cannot be used and the
+    /// API sends no code for it. Absent on older APIs and in offline copies saved before it.
+    var showCancellation: ShowCancellation? = nil
     let bookingId: String
     let bookingRef: String?
     let experienceType: String
@@ -471,9 +507,15 @@ struct Booking: Codable, Hashable, Identifiable, Sendable {
     /// A payment that reached the server after this booking ended (restored, or refunded). Absent
     /// from an older API and from the list endpoint.
     var latePayment: LatePayment? = nil
+    /// Set when the show (or the whole event) was cancelled. The booking stays CONFIRMED until
+    /// the refund runs, so this is the only sign of it. Absent on older APIs.
+    var showCancellation: ShowCancellation? = nil
+    /// The join link of an online or hybrid event, for whoever holds the booking (detail only;
+    /// bookings.controller.ts `withOnlineAccess`). Nil when there is none or it is not https.
+    var onlineAccess: OnlineAccess? = nil
 
     enum CodingKeys: String, CodingKey {
-        case id, eventId, eventSessionId, reference, buyerName, buyerEmail, status, currency
+        case id, eventId, eventSessionId, reference, buyerName, buyerEmail, status, currency, showCancellation, onlineAccess
         case subtotalMinor, bookingFeeMinor, paymentFeeMinor, discountMinor, customerFeeMinor, totalMinor
         case holdExpiresAt, confirmedAt, cancelledAt, createdAt, event, eventSession, latePayment
         case counts = "_count"
@@ -525,4 +567,72 @@ struct AuthenticatedUser: Codable, Hashable, Sendable {
     let fullName: String
     let roles: [String]
     let organizationId: String?
+}
+
+/// The API's `showCancellation` (packages/shared-types show-cancellation.ts): the show or the
+/// whole event was cancelled, and (on bookings) where the refund stands. Never fatal to decode:
+/// a value of an unexpected shape still means "cancelled", with the generic wording.
+struct ShowCancellation: Codable, Hashable, Sendable {
+    /// SHOW or EVENT.
+    var scope: String
+    /// NOT_STARTED, REQUESTED, IN_PROGRESS, REFUNDED or NOT_DUE (bookings only).
+    var refund: String? = nil
+
+    init(scope: String, refund: String? = nil) {
+        self.scope = scope
+        self.refund = refund
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try? decoder.container(keyedBy: CodingKeys.self)
+        scope = (try? container?.decodeIfPresent(String.self, forKey: .scope)) ?? "SHOW"
+        refund = try? container?.decodeIfPresent(String.self, forKey: .refund)
+    }
+
+    /// "Show cancelled" or "Event cancelled".
+    var title: String { scope.uppercased() == "EVENT" ? "Event cancelled" : "Show cancelled" }
+
+    static let noEntry = "This ticket cannot be used. The organizer cancelled it, so there is no entry with it."
+
+    /// "Refund: In progress", or nil for a state this build does not know.
+    var refundText: String? {
+        let words: [String: String] = [
+            "NOT_STARTED": "Not started yet",
+            "REQUESTED": "Requested, waiting for the organizer",
+            "IN_PROGRESS": "In progress",
+            "REFUNDED": "Refunded",
+            "NOT_DUE": "Nothing to refund, nothing was paid",
+        ]
+        return refund.flatMap { words[$0.uppercased()] }.map { "Refund: \($0)" }
+    }
+}
+
+/// How a ticket holder joins an online event. Decoding never fails the booking: every field is
+/// read leniently, and only an https link is ever offered (`joinURL`).
+struct OnlineAccess: Codable, Hashable, Sendable {
+    var joinUrl: String? = nil
+    var instructions: String? = nil
+
+    init(joinUrl: String?, instructions: String? = nil) {
+        self.joinUrl = joinUrl
+        self.instructions = instructions
+    }
+
+    init(from decoder: any Decoder) throws {
+        let c = try? decoder.container(keyedBy: CodingKeys.self)
+        joinUrl = try? c?.decodeIfPresent(String.self, forKey: .joinUrl)
+        instructions = try? c?.decodeIfPresent(String.self, forKey: .instructions)
+    }
+
+    /// The link, or nil unless it is a well-formed https address.
+    var joinURL: URL? {
+        guard let raw = joinUrl?.trimmingCharacters(in: .whitespaces), raw.lowercased().hasPrefix("https://"),
+              let url = URL(string: raw), url.host != nil else { return nil }
+        return url
+    }
+
+    var howToJoin: String? {
+        let text = instructions?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text?.isEmpty == false ? text : nil
+    }
 }

@@ -25,6 +25,15 @@ export const ConsentPurpose = {
   EARLY_ACCESS: 'EARLY_ACCESS',
   /** Email from one organizer with offers and discounts. */
   OFFERS: 'OFFERS',
+  /**
+   * "How was it?" emails from ETicketsGo after an event the person attended. Platform-wide
+   * (no organizer), stored in `CommunicationConsent` with a null organization.
+   *
+   * The one purpose whose default is YES: it is a question about a ticket the person bought,
+   * not marketing, so it is sent unless they said no. A withdrawal row (from the link in the
+   * email) stops it; see `feedbackRequestsAllowed` below. Never read as marketing consent.
+   */
+  FEEDBACK_REQUESTS: 'FEEDBACK_REQUESTS',
 } as const;
 export type ConsentPurpose = (typeof ConsentPurpose)[keyof typeof ConsentPurpose];
 
@@ -110,4 +119,65 @@ export function consentHistory(
     )
     .slice()
     .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+}
+
+/**
+ * Whether ETicketsGo may send this ACCOUNT "How was it?" emails.
+ *
+ * The opposite default to `currentConsent`: no row means YES, because these are about a ticket
+ * the person bought and say nothing to sell. The newest FEEDBACK_REQUESTS row decides once one
+ * exists, so a withdrawal stops them and only a later grant restarts them.
+ */
+export function feedbackRequestsAllowed(rows: readonly ConsentRecord[]): boolean {
+  // A box ticked at guest checkout is about one event, and the address there is unverified:
+  // it never decides for the account (it could otherwise undo the account's own "stop").
+  const own = rows.filter((r) => r.source !== GUEST_CHECKOUT_SOURCE);
+  const latest = currentConsent(own, ConsentPurpose.FEEDBACK_REQUESTS, null);
+  return latest.decidedAt === null ? true : latest.granted;
+}
+
+/** The source of every choice made with the boxes at guest checkout. Set by the server. */
+export const GUEST_CHECKOUT_SOURCE = 'guest-checkout';
+
+export type GuestFeedbackDecision =
+  { allowed: true } | { allowed: false; reason: 'OPTED_OUT' | 'NOT_OPTED_IN' };
+
+/**
+ * Whether a GUEST may be sent "How was it?" for ONE event.
+ *
+ * Two rules (independent review of #791):
+ *   1. The tick is as wide as its words: "Email me once after THE event". It counts only for the
+ *      event it was ticked on - `eventBookingIds` are that address's bookings of this event.
+ *      A tick on event A never asks about event B.
+ *   2. A "stop" stands. The newest decision NOT made with a guest box (the unsubscribe link, the
+ *      one-click header, the person's own account settings) wins over every guest tick, before or
+ *      after it. Only the person, signed in, can turn these emails back on.
+ * No row means no: the guest box starts unticked.
+ */
+export function guestFeedbackDecision(
+  rows: readonly (ConsentRecord & { bookingId?: string | null })[],
+  eventBookingIds: ReadonlySet<string>,
+): GuestFeedbackDecision {
+  const feedback = rows.filter(
+    (r) =>
+      r.purpose === ConsentPurpose.FEEDBACK_REQUESTS &&
+      (r.organizationId ?? null) === null &&
+      r.channel === 'email',
+  );
+  const personal = currentConsent(
+    feedback.filter((r) => r.source !== GUEST_CHECKOUT_SOURCE),
+    ConsentPurpose.FEEDBACK_REQUESTS,
+    null,
+  );
+  if (personal.decidedAt !== null && !personal.granted) {
+    return { allowed: false, reason: 'OPTED_OUT' };
+  }
+  const ticked = feedback.some(
+    (r) =>
+      r.source === GUEST_CHECKOUT_SOURCE &&
+      r.granted &&
+      !!r.bookingId &&
+      eventBookingIds.has(r.bookingId),
+  );
+  return ticked ? { allowed: true } : { allowed: false, reason: 'NOT_OPTED_IN' };
 }

@@ -175,6 +175,26 @@ export const TEMPLATE_CONTRACTS: Partial<Record<NotificationType, TemplateContra
     required: ['eventTitle', 'amountMinor', 'currency'],
     optional: ['startsAt', 'timeZone', 'reason', 'heldUntil'],
   },
+
+  /* Which event, and the links to rate it: without the links the mail asks and offers no way. */
+  [NotificationType.FEEDBACK_REQUEST]: {
+    required: ['eventId', 'eventTitle', 'ratingUrls', 'unsubscribeUrl'],
+    optional: ['organizationName', 'oneClickUnsubscribeUrl', 'eventSlug'],
+  },
+
+  /* The admin's own words, already merged with the name. Without a body there is no message. */
+  [NotificationType.ORGANIZER_ANNOUNCEMENT]: {
+    required: ['announcementId', 'eventId', 'eventSlug', 'eventTitle', 'organizerName'],
+    optional: ['startsAt', 'timeZone', 'url', 'source'],
+  },
+  [NotificationType.ORGANIZER_DAILY_SALES_SUMMARY]: {
+    required: ['organizationId', 'day', 'lines'],
+    optional: ['organizationName', 'link'],
+  },
+  [NotificationType.ADMIN_MESSAGE]: {
+    required: ['messageId', 'subject', 'body'],
+    optional: ['recipientName', 'replyTo', 'organizationId'],
+  },
 };
 
 export interface ContractViolation {

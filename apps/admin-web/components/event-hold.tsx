@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   api,
   Button,
@@ -28,10 +28,13 @@ export function EventHoldCard({
   eventId,
   title = 'Holding period',
   onChanged,
+  openRequest = 0,
 }: {
   eventId: string;
   title?: string;
   onChanged?: () => void;
+  /** Bump to open the change dialog from elsewhere on the page (for "Approve early payout"). */
+  openRequest?: number;
 }) {
   const qc = useQueryClient();
   const toast = useToast();
@@ -60,6 +63,12 @@ export function EventHoldCard({
     onError: (e) => toast.push(errorMessage(e), 'error'),
   });
   const h = q.data;
+  useEffect(() => {
+    if (openRequest > 0) {
+      setDays('0');
+      setOpen(true);
+    }
+  }, [openRequest]);
   const typed = days.trim() === '' ? null : Number(days);
   const early = h != null && typed != null && typed < h.platformHoldDays;
   const valid =

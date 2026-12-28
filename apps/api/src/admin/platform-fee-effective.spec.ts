@@ -103,6 +103,8 @@ function harness(events: EventFixture[], policies: Row[]) {
       selectFeePolicy(policies, currency, ctx),
   };
   const pricing = {
+    // The market's processing fee rate: the deploy default (2%, no fixed part).
+    processingRate: async () => ({ percentBps: 200, fixedMinor: 0 }),
     resolveFeeTiers: async (currency: string) => {
       const tiers = SCHEDULE[currency];
       if (!tiers) throw new Error(`no schedule for ${currency}`);

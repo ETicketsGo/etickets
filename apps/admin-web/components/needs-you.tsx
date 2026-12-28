@@ -14,6 +14,7 @@ import {
   Landmark,
   MessageSquareWarning,
   RotateCcw,
+  ReceiptText,
   Scale,
   ShieldAlert,
   ShieldCheck,
@@ -106,9 +107,20 @@ function fetchCount(queue: AttentionQueue, now: Date): Promise<Count> {
     case 'reconciliation-open':
       // The discrepancy list is not paged; the count is the list the link opens on.
       return api.admin.finance.discrepancies('OPEN').then((rows) => ({ count: rows.length }));
+    case 'cancellation-costs-undecided':
+      return api.admin.cancellationCosts
+        .list({ status: 'UNDECIDED', page: 1, pageSize: 1 })
+        .then((r) => ({ count: r.meta.total }));
     case 'organizers-pending':
+      return (
+        api.admin
+          // Submitted, complete applications only: never one still being filled in.
+          .organizers({ ...one, status: 'PENDING', application: 'SUBMITTED' })
+          .then((r) => ({ count: r.meta.total }))
+      );
+    case 'organizers-legal-review':
       return api.admin
-        .organizers({ ...one, status: 'PENDING' })
+        .organizers({ ...one, legalIdentity: 'PENDING_REVIEW' })
         .then((r) => ({ count: r.meta.total }));
     case 'events-review':
       return api.admin
@@ -150,6 +162,7 @@ const QUEUE_ICON: Record<string, LucideIcon> = {
   'bank-accounts-pending': ShieldCheck,
   'settlements-blocked': Landmark,
   'reconciliation-open': Scale,
+  'cancellation-costs-undecided': ReceiptText,
   'organizers-pending': Building2,
   'events-review': CalendarCheck2,
   'complaints-open': MessageSquareWarning,

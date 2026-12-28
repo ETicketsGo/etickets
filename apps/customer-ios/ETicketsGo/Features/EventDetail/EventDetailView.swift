@@ -25,11 +25,11 @@ final class EventDetailViewModel {
     /// Cheapest ticket across the event's sessions, for the summary line. Display only —
     /// the price charged is always the server's quote.
     /// Tiers the app may not sell (paid tiers of an online event) are left out, so no price is
-    /// shown for something that can't be bought here.
+    /// shown for something that can't be bought here. In an all-in market (#785) this is the
+    /// cheapest ticket's all-in price, or nil when it has none.
     nonisolated static func lowestPrice(_ event: EventDetail) -> (minor: Int, currency: String)? {
-        event.sessions.flatMap(\.ticketTypes).filter { InAppPurchasePolicy.sellable($0, in: event) }
-            .min { $0.priceMinor < $1.priceMinor }
-            .map { ($0.priceMinor, $0.currency) }
+        PriceDisplay.fromTicket(event.sessions.flatMap(\.ticketTypes).filter { InAppPurchasePolicy.sellable($0, in: event) },
+                                mode: event.priceDisplayMode)
     }
 
     /// Dates still on sale: not yet started, or running with sales open (sell during the event).
@@ -127,6 +127,9 @@ struct EventDetailView: View {
                         Text(event.ended == true ? "This event has ended." : "No upcoming dates.").font(ETGFont.subheadline).foregroundStyle(ETGColor.muted)
                     }
                     ForEach(sessions) { session in SessionCard(session: session, timeZone: session.timeZone ?? event.timeZone, event: event) }
+                    if PriceDisplay.isAllIn(event.priceDisplayMode) {
+                        Text(PriceDisplay.allInNote).font(ETGFont.caption).foregroundStyle(ETGColor.muted)
+                    }
                 }
 
                 if let policy = event.refundPolicy, !policy.isEmpty {
@@ -296,7 +299,8 @@ struct EventDetailView: View {
             : AnyLayout(HStackLayout(spacing: ETGSpace.md))
         return layout {
             if let lowest = EventDetailViewModel.lowestPrice(event), Self.canBook(event, sessions: sessions) {
-                FromPrice(minor: lowest.minor, currency: lowest.currency)
+                FromPrice(minor: lowest.minor, currency: lowest.currency,
+                          includesFees: PriceDisplay.isAllIn(event.priceDisplayMode))
             }
             if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
             if !Self.canBook(event, sessions: sessions) {
@@ -455,6 +459,7 @@ struct SessionCard: View {
     var timeZone: String?
     var event: EventDetail?
     @Environment(\.dynamicTypeSize) private var typeSize
+    var priceMode: String? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: ETGSpace.sm) {
@@ -463,6 +468,7 @@ struct SessionCard: View {
                 Text(when.day).font(ETGFont.headline)
                 Text(when.time).font(ETGFont.headline.monospacedDigit()).foregroundStyle(ETGColor.muted)
                 if !typeSize.isAccessibilitySize { Spacer() }
+                if let badge = session.availabilityBadge?.text { Pill(text: badge) }
                 if session.seatBased == true { Pill(text: "Reserved seating") }
             }
             .foregroundStyle(ETGColor.ink)
@@ -478,7 +484,7 @@ struct SessionCard: View {
                         ?? (type.available == 0 ? "Sold out" : nil) {
                         Text(reason).font(ETGFont.caption.weight(.semibold)).foregroundStyle(type.available == 0 ? ETGColor.critical : ETGColor.muted)
                     } else {
-                        Text(type.priceMinor == 0 ? "Free" : Formatters.money(minor: type.priceMinor, currency: type.currency))
+                        Text(PriceDisplay.ticketText(type, mode: priceMode ?? event?.priceDisplayMode))
                             .font(ETGFont.subheadline.weight(.semibold))
                             .foregroundStyle(ETGColor.ink)
                     }

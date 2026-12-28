@@ -4,18 +4,34 @@ import { Alert, Platform, ScrollView, View } from 'react-native';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Screen } from '@/components/screen';
+import { visitSourceFor } from '@/services/visit-source';
 import { TopBar } from '@/components/top-bar';
 import { BookingBar } from '@/components/booking-bar';
 import { palette } from '@/theme';
+import { t as translate, tk, useT } from '@/i18n';
 import { ErrorState, OfflineBanner } from '@/components/states';
 import { useOnline } from '@/hooks/use-online';
 import { useKeyboardHeight } from '@/hooks/use-keyboard-height';
 import { useAuth } from '@/hooks/use-auth';
 import { Button, Card, Eyebrow, Field, Separator, Text } from '@/ui';
 import { formatEventWhen, formatMoney } from '@/services/locale';
+import {
+  priceAtCheckoutText,
+  isAllIn,
+  preQuoteTotalMinor,
+  ticketPrice,
+  cartIsFree,
+} from '@/features/pricing/price-display';
+import { addOnPriceText, useAddOns, type AddOnLine } from '@/features/events/add-ons';
+import {
+  bundlePriceText,
+  parseBundleLines,
+  useBundles,
+  type BundleLine,
+} from '@/features/events/bundles';
 import { messageForError, paymentErrorTitle } from '@/services/errors';
 import { useEvent } from '@/features/events/api';
-import { STARTED_NO_REFUND, isRunningOnSale } from '@/features/events/sales-window';
+import { startedNoRefundText, isRunningOnSale } from '@/features/events/sales-window';
 import {
   followPaymentAction,
   newIdempotencyKey,
@@ -26,7 +42,7 @@ import {
   type CartItem,
 } from '@/features/checkout/api';
 import { HoldCountdown } from '@/features/checkout/hold-countdown';
-import { feeLines } from '@/features/checkout/fee-lines';
+import { feeLines, includedTaxMinor } from '@/features/checkout/fee-lines';
 import { readBookingStatus } from '@/features/checkout/booking-status';
 import { bookingKeys } from '@/features/bookings/api';
 import { eventPlace } from '@/features/events/event-place';
@@ -42,11 +58,16 @@ import { eventPlace } from '@/features/events/event-place';
  * the single worst bug this screen could have.
  */
 export default function CheckoutScreen() {
+  const t = useT();
   const params = useLocalSearchParams<{
     eventId?: string;
     sessionId?: string;
     slug?: string;
     items?: string;
+    /** Add-ons chosen with the tickets: JSON `[{ addOnId, quantity }]`, as the website sends them. */
+    addOns?: string;
+    /** Bundles chosen with the tickets: JSON `[{ bundleId, quantity }]`, as the website sends them. */
+    bundles?: string;
     /** Human-readable seat labels ("A1, A2") for reserved-seating checkouts. */
     seatNames?: string;
   }>();
@@ -63,27 +84,31 @@ export default function CheckoutScreen() {
     }
   }, [params.items]);
 
+  const addOns = useMemo<AddOnLine[]>(() => {
+    try {
+      const parsed = JSON.parse(params.addOns ?? '[]');
+      return Array.isArray(parsed)
+        ? parsed.filter(
+            (l): l is AddOnLine =>
+              typeof l?.addOnId === 'string' && Number.isInteger(l?.quantity) && l.quantity > 0,
+          )
+        : [];
+    } catch {
+      return [];
+    }
+  }, [params.addOns]);
+
+  const bundles = useMemo<BundleLine[]>(() => parseBundleLines(params.bundles), [params.bundles]);
+
   const { data: event } = useEvent(params.slug ?? '');
+  const visitSource = visitSourceFor(params.slug ?? event?.slug);
+  const addOnsQuery = useAddOns(params.eventId ?? event?.id, addOns.length > 0);
+  const bundlesQuery = useBundles(params.eventId ?? event?.id, bundles.length > 0);
   const session = event?.sessions.find((s) => s.id === params.sessionId);
 
-  /**
-   * The buyer fields are DERIVED from the session with a local override, rather than
-   * initialised from it and then patched by an effect.
-   *
-   * The session hydrates asynchronously, so on the first render `user` is usually still
-   * null — an initial useState(user?.email) would capture the empty value and never
-   * update. Copying it across in an effect once it arrives is the usual patch, and it
-   * is the thing that overwrites an email a fast typist has already entered. Deriving
-   * sidesteps both: null means "not edited, show whatever the session knows now", and
-   * the first keystroke pins it.
-   */
-  const [nameOverride, setNameOverride] = useState<string | null>(null);
-  const [emailOverride, setEmailOverride] = useState<string | null>(null);
-  const buyerName = nameOverride ?? user?.fullName ?? '';
-  const buyerEmail = emailOverride ?? user?.email ?? '';
-  const setBuyerName = setNameOverride;
-  const setBuyerEmail = setEmailOverride;
-  const [errors, setErrors] = useState<{ name?: string; email?: string }>({});
+  // The account's own details; the server fills in what the account does not have.
+  const buyerName = user?.fullName ?? '';
+  const buyerEmail = user?.email ?? '';
 
   /** What the buyer typed, and the code actually sent for pricing (set on Apply). */
   const [couponInput, setCouponInput] = useState('');
@@ -111,7 +136,7 @@ export default function CheckoutScreen() {
     return () => cancelAnimationFrame(frame);
   }, [couponFocused, keyboard]);
   const booking = createBooking.data;
-  const quote = useQuote(params.sessionId, items, couponCode);
+  const quote = useQuote(params.sessionId, items, couponCode, { addOns, bundles });
   const couponRejected = Boolean(couponCode) && quote.data?.coupon?.applied === false;
 
   /**
@@ -137,31 +162,36 @@ export default function CheckoutScreen() {
     [items, session],
   );
 
-  if (!params.sessionId || items.length === 0) {
+  const addOnRows = addOns.map((l) => ({
+    line: l,
+    addOn: addOnsQuery.data?.find((a) => a.id === l.addOnId),
+  }));
+
+  const bundleRows = bundles.map((l) => ({
+    line: l,
+    bundle: bundlesQuery.data?.find((b) => b.id === l.bundleId),
+  }));
+
+  if (!params.sessionId || items.length + addOns.length + bundles.length === 0) {
     return (
       <Screen>
-        <Stack.Screen options={{ title: 'Checkout' }} />
+        <Stack.Screen options={{ title: t('storefront.checkout.heading') }} />
         <ErrorState
-          title="Nothing to check out"
-          message="Your selection was lost. Choose your tickets again."
+          title={t('mobileBooking.checkout.emptyTitle')}
+          message={t('mobileBooking.checkout.emptyMessage')}
           onRetry={() => router.back()}
         />
       </Screen>
     );
   }
 
-  const validate = () => {
-    const next: typeof errors = {};
-    if (buyerName.trim().length < 2) next.name = 'Enter the name on the booking.';
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(buyerEmail.trim()))
-      next.email = 'Enter a valid email address. Your tickets are sent here.';
-    setErrors(next);
-    return Object.keys(next).length === 0;
-  };
-
+  /*
+    A signed-in buyer is never asked for contact details (owner, 2026-12-24): the server takes
+    the name and email from the account, and a phone-registered account with no email still
+    books (tickets and receipt in My Tickets; an email can be added in the profile).
+  */
   const onPay = async () => {
     if (inFlight.current) return;
-    if (!validate()) return;
     inFlight.current = true;
     setPaying(true);
     try {
@@ -172,11 +202,16 @@ export default function CheckoutScreen() {
         (await createBooking.mutateAsync({
           eventSessionId: params.sessionId!,
           items,
-          buyerName: buyerName.trim(),
-          buyerEmail: buyerEmail.trim(),
+          // Only when there are some, as the website's booking request carries them.
+          ...(addOns.length ? { addOns } : {}),
+          ...(bundles.length ? { bundles } : {}),
+          ...(buyerName.trim().length >= 2 ? { buyerName: buyerName.trim() } : {}),
+          ...(buyerEmail.trim() ? { buyerEmail: buyerEmail.trim() } : {}),
           // Only a code the quote accepted. A rejected one would be refused again here,
           // after seats are held, for no gain.
           ...(couponCode && !couponRejected ? { couponCode } : {}),
+          // Tagged `push` when this visit began with a follower push for this event.
+          ...(visitSource ? { source: visitSource } : {}),
           idempotencyKey: idempotencyKey.current,
         }));
 
@@ -200,12 +235,13 @@ export default function CheckoutScreen() {
       const outcome = await followPaymentAction(intent, paymentReturnUrl(), created.id);
 
       if (outcome.kind === 'unsupported') {
-        Alert.alert('Payment unavailable', outcome.reason);
+        Alert.alert(t('mobileBooking.checkout.paymentUnavailable'), outcome.reason);
         return;
       }
 
       const goToBooking = () => {
         void queryClient.invalidateQueries({ queryKey: bookingKeys.all });
+        void queryClient.invalidateQueries({ queryKey: bookingKeys.tickets() });
         router.replace({ pathname: '/booking/[id]', params: { id: created.id } });
       };
 
@@ -227,12 +263,10 @@ export default function CheckoutScreen() {
         return;
       }
       Alert.alert(
-        'Payment not completed',
+        t('mobileBooking.checkout.notCompleted'),
         outcome.kind === 'failed' && outcome.reason
-          ? `${outcome.reason}
-
-Your tickets are still held for a few minutes. You can try again.`
-          : 'Your tickets are still held for a few minutes. You can try again.',
+          ? `${outcome.reason}\n\n${t('mobileBooking.checkout.stillHeld')}`
+          : t('mobileBooking.checkout.stillHeld'),
       );
     } catch (err) {
       Alert.alert(paymentErrorTitle(err), messageForError(err));
@@ -245,9 +279,26 @@ Your tickets are still held for a few minutes. You can try again.`
   // The booking's own figures once it exists; the quote's before. Never computed here.
   const fees = booking?.fees ?? quote.data?.fees;
   const currency = fees?.currency ?? session?.ticketTypes[0]?.currency ?? 'INR';
-  const estimatedSubtotal = lineItems.reduce(
-    (n, r) => n + (r.type?.priceMinor ?? 0) * r.item.quantity,
-    0,
+  /*
+    Before the quote (#785): in an all-in market the face subtotal would be lower than what is
+    charged, so the pre-quote figure is the all-in sum, or no number at all (null).
+  */
+  const priceMode = event?.priceDisplayMode;
+  const preQuoteTotal = preQuoteTotalMinor(
+    lineItems.map((r) => ({
+      priceMinor: r.type?.priceMinor ?? 0,
+      allInPriceMinor: r.type?.allInPriceMinor,
+      quantity: r.item.quantity,
+    })),
+    priceMode,
+    // Face price of the add-ons and bundles; in an all-in market any extra makes this "no number"
+    // until quoted. A line not loaded (or no longer offered) is unknown, never counted as 0.
+    lineItems.length < items.length ||
+      addOnRows.some((r) => !r.addOn) ||
+      bundleRows.some((r) => !r.bundle)
+      ? null
+      : addOnRows.reduce((sum, r) => sum + (r.addOn?.priceMinor ?? 0) * r.line.quantity, 0) +
+          bundleRows.reduce((sum, r) => sum + (r.bundle?.priceFromMinor ?? 0) * r.line.quantity, 0),
   );
 
   const when = session ? formatEventWhen(session.startsAt, event?.timeZone ?? undefined) : null;
@@ -256,12 +307,24 @@ Your tickets are still held for a few minutes. You can try again.`
     A free event skips payment entirely (the API confirms the booking at once), so its
     checkout must not read as a payment: "Get my tickets", as on the website, and no card note.
   */
-  const free = event?.isFree === true || (fees != null && fees.totalMinor === 0);
+  const free = cartIsFree({
+    eventIsFree: event?.isFree,
+    hasExtras: addOns.length + bundles.length > 0,
+    quotedTotalMinor: fees?.totalMinor,
+  });
+  const extrasLabel =
+    addOns.length > 0 && bundles.length > 0
+      ? t('mobileBooking.checkout.itemsAll')
+      : addOns.length > 0
+        ? t('mobileBooking.checkout.itemsAddOns')
+        : bundles.length > 0
+          ? t('mobileBooking.checkout.itemsBundles')
+          : t('storefront.event.lineTickets');
 
   return (
     <Screen padded={false} edges={['top']}>
       <Stack.Screen options={{ headerShown: false }} />
-      <TopBar title="Checkout" />
+      <TopBar title={t('storefront.checkout.heading')} />
       {!online ? <OfflineBanner /> : null}
 
       <ScrollView
@@ -276,8 +339,8 @@ Your tickets are still held for a few minutes. You can try again.`
             expiresAt={booking.holdExpiresAt}
             onExpired={() => {
               Alert.alert(
-                'Your hold expired',
-                'Those tickets have been released. Please start again.',
+                t('mobileBooking.checkout.holdExpiredTitle'),
+                t('mobileBooking.checkout.holdExpiredBody'),
               );
               router.back();
             }}
@@ -286,9 +349,9 @@ Your tickets are still held for a few minutes. You can try again.`
 
         <Card className="gap-4 p-5">
           <View className="gap-1">
-            <Eyebrow>Your order</Eyebrow>
+            <Eyebrow>{t('storefront.confirmation.yourOrder')}</Eyebrow>
             <Text variant="d3" accessibilityRole="header">
-              {event?.title ?? 'Your tickets'}
+              {event?.title ?? t('mobileBooking.checkout.yourTickets')}
             </Text>
             {when ? (
               <Text variant="meta" tone="secondary">
@@ -299,18 +362,21 @@ Your tickets are still held for a few minutes. You can try again.`
             {session && isRunningOnSale(session) ? (
               // The show is running: a ticket bought now cannot be cancelled for a refund.
               <Text variant="uiStrong" className="mt-1" accessibilityRole="alert">
-                {STARTED_NO_REFUND}
+                {startedNoRefundText()}
               </Text>
             ) : null}
             {params.seatNames ? (
               <Text variant="uiStrong" className="mt-1">
-                Seats {params.seatNames}
+                {t('mobileBooking.checkout.seats', { names: params.seatNames })}
               </Text>
             ) : null}
           </View>
           <Separator />
-          {lineItems.map((r) => (
-            <View key={r.item.ticketTypeId} className="flex-row items-center justify-between gap-3">
+          {lineItems.map((r, i) => (
+            <View
+              key={`${r.item.ticketTypeId}-${i}`}
+              className="flex-row items-center justify-between gap-3"
+            >
               <Text variant="body" className="flex-1">
                 {r.type?.name}
                 <Text variant="body" tone="muted">
@@ -319,39 +385,41 @@ Your tickets are still held for a few minutes. You can try again.`
                 </Text>
               </Text>
               <Text variant="body" className="font-semibold" tabular>
-                {formatMoney((r.type?.priceMinor ?? 0) * r.item.quantity, currency)}
+                {lineAmountLabel(r.type, r.item.quantity, currency, priceMode, fees != null)}
+              </Text>
+            </View>
+          ))}
+          {addOnRows.map((r) => (
+            <View key={r.line.addOnId} className="flex-row items-center justify-between gap-3">
+              <Text variant="body" className="flex-1">
+                {r.addOn?.name ?? t('mobileBooking.checkout.addOn')}
+                <Text variant="body" tone="muted">
+                  {'  x '}
+                  {r.line.quantity}
+                </Text>
+              </Text>
+              <Text variant="body" className="font-semibold" tabular>
+                {addOnLineAmount(r.addOn, r.line.quantity, currency, priceMode, fees != null)}
+              </Text>
+            </View>
+          ))}
+          {bundleRows.map((r) => (
+            <View key={r.line.bundleId} className="flex-row items-center justify-between gap-3">
+              <Text variant="body" className="flex-1">
+                {r.bundle?.name ?? t('mobileBooking.checkout.bundle')}
+                <Text variant="body" tone="muted">
+                  {'  x '}
+                  {r.line.quantity}
+                </Text>
+              </Text>
+              <Text variant="body" className="font-semibold" tabular>
+                {bundleLineAmount(r.bundle, r.line.quantity, currency, priceMode, fees != null)}
               </Text>
             </View>
           ))}
         </Card>
 
-        {isAuthenticated ? (
-          <View className="gap-4">
-            <Eyebrow>Send tickets to</Eyebrow>
-            <Field
-              label="Full name"
-              value={buyerName}
-              onChangeText={setBuyerName}
-              error={errors.name}
-              autoComplete="name"
-              textContentType="name"
-              editable={!paying}
-            />
-            <Field
-              label="Email"
-              value={buyerEmail}
-              onChangeText={setBuyerEmail}
-              error={errors.email}
-              hint="Your tickets and receipt go to this address."
-              keyboardType="email-address"
-              autoCapitalize="none"
-              autoCorrect={false}
-              autoComplete="email"
-              textContentType="emailAddress"
-              editable={!paying}
-            />
-          </View>
-        ) : (
+        {isAuthenticated ? null : (
           /*
             Signed out: no name and email boxes to fill in for nothing (owner, 2026-12-11). The
             API books only for a signed-in account here: its guest route needs a browser human
@@ -359,10 +427,9 @@ Your tickets are still held for a few minutes. You can try again.`
             back to this screen with the name and email filled in from the account.
           */
           <Card tone="sunken" className="gap-2">
-            <Text variant="uiStrong">Sign in to pay</Text>
+            <Text variant="uiStrong">{t('mobileBooking.checkout.signInToPay')}</Text>
             <Text variant="ui" tone="secondary">
-              It takes a minute with your phone number or email. Your tickets are then kept in your
-              account, so you can open them on any device.
+              {t('mobileBooking.checkout.signInBody')}
             </Text>
           </Card>
         )}
@@ -374,8 +441,8 @@ Your tickets are still held for a few minutes. You can try again.`
           }}
         >
           <Field
-            label="Discount code"
-            placeholder="Optional"
+            label={t('storefront.checkout.discountCode')}
+            placeholder={t('mobileBooking.checkout.couponPlaceholder')}
             value={couponInput}
             onChangeText={setCouponInput}
             autoCapitalize="characters"
@@ -384,17 +451,17 @@ Your tickets are still held for a few minutes. You can try again.`
             onBlur={() => setCouponFocused(false)}
             // The code is fixed into the booking when seats are held.
             editable={!booking && !paying}
-            error={couponRejected ? 'This code does not apply to these tickets.' : undefined}
+            error={couponRejected ? t('mobileBooking.checkout.couponRejected') : undefined}
             hint={
               booking
-                ? 'Codes can be changed only before your tickets are held.'
+                ? t('mobileBooking.checkout.couponLocked')
                 : quote.data?.coupon?.applied
-                  ? `Code ${quote.data.coupon.code} applied.`
+                  ? t('mobileBooking.checkout.couponApplied', { code: quote.data.coupon.code })
                   : undefined
             }
           />
           <Button
-            label="Apply code"
+            label={t('mobileBooking.checkout.applyCode')}
             variant="secondary"
             fullWidth={false}
             disabled={Boolean(booking) || paying || couponInput.trim().length === 0}
@@ -404,10 +471,17 @@ Your tickets are still held for a few minutes. You can try again.`
         </View>
 
         <Card className="gap-3 p-5">
-          <Eyebrow>Price breakdown</Eyebrow>
+          <Eyebrow>{t('mobileBooking.checkout.priceBreakdown')}</Eyebrow>
           {fees ? (
             <>
-              <Line label="Tickets" value={formatMoney(fees.subtotalMinor, currency)} />
+              <Line label={extrasLabel} value={formatMoney(fees.subtotalMinor, currency)} />
+              {includedTaxMinor(fees) > 0 ? (
+                <Text variant="meta" tone="muted">
+                  {t('mobileBooking.checkout.includedTax', {
+                    amount: formatMoney(includedTaxMinor(fees), currency),
+                  })}
+                </Text>
+              ) : null}
               {feeLines(fees).map((line) => (
                 <Line
                   key={line.label}
@@ -421,24 +495,27 @@ Your tickets are still held for a few minutes. You can try again.`
               ))}
               <View className="h-[2px] bg-ink" />
               <View className="flex-row items-center justify-between">
-                <Text variant="uiStrong">Total</Text>
+                <Text variant="uiStrong">{t('storefront.event.total')}</Text>
                 <Text variant="figureSm">{formatMoney(fees.totalMinor, currency)}</Text>
               </View>
               <Text variant="meta" tone="muted">
                 {free
-                  ? 'These tickets are free. Nothing is charged.'
-                  : 'This is the total you will be charged. Every fee is listed above.'}
+                  ? t('mobileBooking.checkout.totalNoteFree')
+                  : t('mobileBooking.checkout.totalNote')}
               </Text>
             </>
           ) : (
             <>
-              <Line label="Tickets" value={formatMoney(estimatedSubtotal, currency)} />
+              <Line
+                label={extrasLabel}
+                value={preQuoteTotal == null ? '-' : formatMoney(preQuoteTotal, currency)}
+              />
               {/* The quote has not answered yet. Inventing a fee meanwhile would show a
                   number that changes at the moment of payment. */}
               <Text variant="meta" tone="muted">
                 {quote.isError
-                  ? 'We could not get the final price. It is shown before you pay.'
-                  : 'Getting the final price...'}
+                  ? t('mobileBooking.checkout.quoteError')
+                  : t('mobileBooking.checkout.quoteLoading')}
               </Text>
             </>
           )}
@@ -448,7 +525,7 @@ Your tickets are still held for a few minutes. You can try again.`
           <View className="flex-row items-center gap-2 px-1">
             <Ionicons name="lock-closed-outline" size={15} color={palette.textMuted} />
             <Text variant="meta" tone="muted" className="flex-1">
-              Payment is handled by our payment partner. We never see your card number.
+              {t('mobileBooking.checkout.paymentPartner')}
             </Text>
           </View>
         )}
@@ -462,14 +539,24 @@ Your tickets are still held for a few minutes. You can try again.`
           <View className="flex-row items-center gap-4">
             <View className="flex-1">
               <Text variant="meta" tone="muted">
-                Total
+                {t('storefront.event.total')}
               </Text>
               <Text variant="figureSm">{totalLabel ?? '...'}</Text>
             </View>
             <Button
-              label={free ? 'Get my tickets' : fees ? 'Pay now' : 'Continue to payment'}
+              label={
+                free
+                  ? t('storefront.event.getMyTickets')
+                  : fees
+                    ? t('mobileBooking.checkout.payNow')
+                    : t('mobileBooking.checkout.continue')
+              }
               accessibilityLabel={
-                free ? 'Get my tickets' : totalLabel ? `Pay ${totalLabel}` : 'Continue to payment'
+                free
+                  ? t('storefront.event.getMyTickets')
+                  : totalLabel
+                    ? t('storefront.checkout.payAmount', { amount: totalLabel })
+                    : t('mobileBooking.checkout.continue')
               }
               size="lg"
               fullWidth={false}
@@ -482,12 +569,12 @@ Your tickets are still held for a few minutes. You can try again.`
           <View className="flex-row items-center gap-4">
             <View className="flex-1">
               <Text variant="meta" tone="muted">
-                Total
+                {t('storefront.event.total')}
               </Text>
               <Text variant="figureSm">{totalLabel ?? '...'}</Text>
             </View>
             <Button
-              label="Sign in to pay"
+              label={t('mobileBooking.checkout.signInToPay')}
               size="lg"
               fullWidth={false}
               disabled={!online}
@@ -497,13 +584,16 @@ Your tickets are still held for a few minutes. You can try again.`
         )}
         {!online ? (
           <Text variant="meta" tone="muted" className="mt-2 text-center">
-            You need a connection to complete a booking.
+            {t('mobileBooking.checkout.needConnection')}
           </Text>
         ) : null}
       </BookingBar>
     </Screen>
   );
 }
+
+/** The note on an add-on or bundle line once the quote has priced it (looked up on use). */
+const IN_YOUR_TOTAL = tk('mobileBooking.checkout.inYourTotal');
 
 function Line({ label, value }: { label: string; value: string }) {
   return (
@@ -516,4 +606,53 @@ function Line({ label, value }: { label: string; value: string }) {
       </Text>
     </View>
   );
+}
+
+/**
+ * One cart line's amount. Under a quoted total (`quoted`) the face amount is the breakdown. Before
+ * the quote, an all-in market shows the line's all-in amount, or no number if there is none.
+ */
+function lineAmountLabel(
+  type: { priceMinor: number; allInPriceMinor?: number | null } | undefined,
+  quantity: number,
+  currency: string,
+  mode: string | null | undefined,
+  quoted: boolean,
+): string {
+  const face = type?.priceMinor ?? 0;
+  if (quoted || !isAllIn(mode) || !type) return formatMoney(face * quantity, currency);
+  const p = ticketPrice(type, mode);
+  if (p.kind === 'free') return formatMoney(0, currency);
+  return p.kind === 'amount' ? formatMoney(p.minor * quantity, currency) : '-';
+}
+
+/**
+ * One add-on line's amount. It has no all-in price, so in an all-in market no number is shown on
+ * the line at all (the quoted total prices it, with every fee); elsewhere the face amount.
+ */
+function addOnLineAmount(
+  addOn: { priceMinor: number } | undefined,
+  quantity: number,
+  currency: string,
+  mode: string | null | undefined,
+  quoted: boolean,
+): string {
+  if (!addOn) return '';
+  if (addOn.priceMinor > 0 && isAllIn(mode))
+    return quoted ? translate(IN_YOUR_TOTAL) : priceAtCheckoutText();
+  return addOnPriceText(addOn, mode, (m) => formatMoney(m * quantity, currency));
+}
+
+/** One bundle line's amount: no number in an all-in market (the quote prices it), else face. */
+function bundleLineAmount(
+  bundle: { priceFromMinor: number } | undefined,
+  quantity: number,
+  currency: string,
+  mode: string | null | undefined,
+  quoted: boolean,
+): string {
+  if (!bundle) return '';
+  if (bundle.priceFromMinor > 0 && isAllIn(mode))
+    return quoted ? translate(IN_YOUR_TOTAL) : priceAtCheckoutText();
+  return bundlePriceText(bundle, mode, (m) => formatMoney(m * quantity, currency));
 }

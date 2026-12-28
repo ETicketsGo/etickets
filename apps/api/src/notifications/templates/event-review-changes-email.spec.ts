@@ -92,7 +92,7 @@ describe('the reviewer email, by kind of review', () => {
     expect(m.view.cta?.label).toBe('Review the changes');
     const rows = Object.fromEntries(m.view.rows.map((r) => [r.label, r.value]));
     expect(rows['Status']).toBe('Draft, now awaiting review');
-    expect(rows['Sent']).toBe('7 Dec 2026, 6:13 pm (UTC)');
+    expect(rows['Submitted']).toBe('7 Dec 2026, 6:13 pm (UTC)');
     expect(rows['Changes']).toBe('2');
     expect(rows['Ticket price (General, 12 Dec 2026, 1:00 pm (IST))']).toBe('Was ₹295. Now ₹349.');
     // Long text is a length and an excerpt; the full comparison is in the console.

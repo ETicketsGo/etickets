@@ -42,6 +42,7 @@
     "kindIn": "{kind} : {place}",
     "seeAll": "Tout voir ({count})",
     "nowShowing": "À l'écran",
+    "featured": "En vedette",
     "allFilmsIn": "Tous les films : {place}",
     "allFilms": "Tous les films",
     "moreInCountry": "Plus en {country}",

@@ -17,12 +17,14 @@ import {
   Landmark,
   LayoutDashboard,
   LifeBuoy,
+  MessageSquareHeart,
   MessageSquareText,
   Percent,
   KeyRound,
   Mail,
   Receipt,
   ReceiptText,
+  Repeat,
   RotateCcw,
   Scale,
   ScrollText,
@@ -126,6 +128,23 @@ export const ADMIN_NAV: AdminNavGroup[] = [
         needs: 'FINANCE_READ',
         keywords: ['analytics', 'revenue'],
       },
+      // GET /admin/retention/* - retention.controller, ORGANIZER_READ. Aggregates, no customer named.
+      {
+        label: 'Retention',
+        href: '/admin/retention',
+        icon: Repeat,
+        needs: 'ORGANIZER_READ',
+        keywords: ['repeat buyers', 'returning organizers', 'nps', 'feedback', 'ratings'],
+      },
+      // GET /admin/retention/feedback-dashboard - retention.controller, ORGANIZER_READ. Aggregates
+      // and comments without names.
+      {
+        label: 'Feedback',
+        href: '/admin/feedback',
+        icon: MessageSquareHeart,
+        needs: 'ORGANIZER_READ',
+        keywords: ['ratings', 'nps', 'reasons', 'deleted accounts', 'cancelled events', 'comments'],
+      },
     ],
   },
   {
@@ -153,6 +172,14 @@ export const ADMIN_NAV: AdminNavGroup[] = [
         icon: CalendarRange,
         needs: 'EVENT_REVIEW',
         keywords: ['shows', 'schedule'],
+      },
+      // Super Admin only: PLATFORM_CONFIG is carried by no staff bundle (see app versions).
+      {
+        label: 'Featured requests',
+        href: '/admin/featured',
+        icon: Sparkles,
+        needs: 'PLATFORM_CONFIG',
+        keywords: ['featured', 'home page', 'promote', 'spotlight'],
       },
       // GET /admin/movies inherits AdminController's BOOKING_READ.
       {
@@ -335,6 +362,19 @@ export const ADMIN_NAV: AdminNavGroup[] = [
             icon: BadgePercent,
             needs: 'PLATFORM_CONFIG_READ',
             keywords: ['fee waiver', 'waive fee', 'fee override', 'promotion', 'finance'],
+          },
+          /*
+            The processing fee the provider keeps on each refund of a cancelled show, and who bears
+            it (owner rules 2026-12-13). A page of this section for the same 768px reason.
+            GET /admin/payments/cancellation-costs needs FINANCE_READ; deciding, entering a fee and
+            waiving need FINANCE_RESOLVE and a fresh MFA code.
+          */
+          {
+            label: 'Cancellation costs',
+            href: '/admin/cancellation-costs',
+            icon: ReceiptText,
+            needs: 'FINANCE_READ',
+            keywords: ['processing fee', 'cancellation', 'cancelled show', 'absorbed', 'undecided'],
           },
         ],
       },

@@ -96,6 +96,8 @@ final class AppRouter {
 struct RootTabView: View {
     @Environment(AppRouter.self) private var router
     @Environment(AppContainer.self) private var container
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         @Bindable var router = router
@@ -125,17 +127,52 @@ struct RootTabView: View {
         } message: {
             Text(container.auth.signInNotice ?? "")
         }
+        .alert(container.saved.lastError ?? "", isPresented: Binding(
+            get: { container.saved.lastError != nil },
+            set: { if !$0 { container.saved.lastError = nil } }
+        )) {
+            Button("OK", role: .cancel) { container.saved.lastError = nil }
+        }
         .sheet(isPresented: Bindable(container.city).isPresentingPicker) { CityPickerView().font(ETGFont.body) }
         .sheet(item: $router.pendingClaim) { link in ClaimTicketView(link: link).font(ETGFont.body) }
-        .onChange(of: container.auth.state) { _, state in
+        .onChange(of: container.auth.state) { old, state in
+            // Saved events move to the account at sign-in (and when a stored session is restored).
+            if case let .signedIn(user) = state {
+                if case let .signedIn(before) = old, before.id == user.id {} else {
+                    Task { await container.saved.signedIn() }
+                }
+            }
             // A signed-out phone keeps no record of anyone's checkout.
             if state == .signedOut {
                 container.pendingCheckout.clear()
                 // Follows are the account's: a signed-out phone knows none.
                 container.follows.reset()
+                container.saved.signedOut()
             }
         }
         .task { await container.features.load(from: container.engagement) }
+        .task { await container.updates.check(force: true) }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await container.updates.check() } }
+        }
+        // Kill switch: below the minimum version, nothing past this screen.
+        .fullScreenCover(isPresented: .constant(container.updates.isBlocked)) {
+            UpdateRequiredView(decision: container.updates.decision).font(ETGFont.body)
+        }
+        .alert("A new version is available", isPresented: Binding(
+            get: { if case .optional = container.updates.decision { true } else { false } },
+            set: { _ in }
+        )) {
+            Button("Update") {
+                if case let .optional(_, url, _) = container.updates.decision { openURL(url) }
+                container.updates.dismissOptional()
+            }
+            Button("Not now", role: .cancel) { container.updates.dismissOptional() }
+        } message: {
+            if case let .optional(_, _, message) = container.updates.decision {
+                Text(message ?? "Update for the latest fixes and improvements.")
+            }
+        }
         .task {
             await container.auth.start()
             if container.auth.user != nil { await container.push.resume() }
@@ -185,5 +222,48 @@ extension View {
     /// The ivory canvas behind a whole screen, including under the bars.
     func etgScreenBackground() -> some View {
         background(ETGColor.canvas.ignoresSafeArea())
+    }
+}
+
+/// "Please update the app": shown when this version is below the minimum and the kill switch is
+/// on. One action, no way to dismiss (Android's update gate, the same words).
+struct UpdateRequiredView: View {
+    let decision: UpdateDecision
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        VStack(spacing: ETGSpace.lg) {
+            Spacer()
+            Image(systemName: "arrow.down.app")
+                .font(.system(size: 56, weight: .regular))
+                .foregroundStyle(ETGColor.goldText)
+                .accessibilityHidden(true)
+            Text("Please update the app")
+                .font(ETGFont.title)
+                .foregroundStyle(ETGColor.ink)
+                .multilineTextAlignment(.center)
+                .accessibilityAddTraits(.isHeader)
+            Text(message)
+                .font(ETGFont.body)
+                .foregroundStyle(ETGColor.inkSecondary)
+                .multilineTextAlignment(.center)
+            Spacer()
+            if case let .blocked(url, _) = decision {
+                Button { openURL(url) } label: {
+                    Text("Update").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(GoldButtonStyle())
+                .accessibilityIdentifier("update.required")
+            }
+        }
+        .padding(ETGSpace.gutter)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(ETGColor.canvas.ignoresSafeArea())
+        .interactiveDismissDisabled()
+    }
+
+    private var message: String {
+        if case let .blocked(_, message) = decision, let message { return message }
+        return "This version of the app is too old to keep working. Update to carry on."
     }
 }

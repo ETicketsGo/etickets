@@ -7,21 +7,31 @@ import {
   SessionStatus,
   marketFor,
   venueZone,
+  availabilityBadge as availabilityBadgeFor,
+  isSessionOnSale,
 } from '@eticketsgo/shared-types';
 import { AttendanceMode, Prisma } from '@prisma/client';
 import type { FeeMode } from '@eticketsgo/shared-types';
 import { PrismaService } from '../prisma/prisma.service';
-import { AdvertisedPriceService } from '../pricing/advertised-price.service';
+import {
+  AdvertisedPriceService,
+  cardQuoteInputs,
+  type AdvertisedEvent,
+} from '../pricing/advertised-price.service';
+import type { PriceDisplayMode } from '../pricing/price-display';
 import { AppException, ErrorCodes } from '../common/errors';
 import { availableUnits } from '../inventory/inventory-strategy.interface';
 import { countryAliases } from '../common/country';
 import { contentLabelFor, contentLabelPolicy } from '../common/content-label';
 import { PUBLIC_ORGANIZER, isPublicOrganizer } from '../organizations/public-organizer';
 import { SHOW_ZONE_SCREEN_SELECT, showTimezone } from '../spaces/space-owner';
-import { availableSeatsByTicketType, canQueryRaw } from '../inventory/seated-availability';
+import {
+  availableSeatsByTicketType,
+  canQueryRaw,
+  seatedStockByTicketType,
+} from '../inventory/seated-availability';
 import {
   hasSessionStarted,
-  isSessionOnSale,
   salesCloseAt,
   sellsDuringEvent,
   sessionRunningOnSaleWhere,
@@ -36,6 +46,12 @@ import {
 
 export interface PublicEventFilters {
   q?: string;
+  /**
+   * Only events a Super Admin has featured, inside their featured window right now. Every other
+   * rule (published, approved organizer, still to come, the visitor's place) applies on top, so a
+   * featured event that was unpublished, finished or is outside the visitor's scope is not shown.
+   */
+  featured?: boolean;
   city?: string;
   /**
    * Restrict to specific events, for a caller that already holds a list of ids.
@@ -198,6 +214,10 @@ export function endedEventVisible(event: {
   );
 }
 
+const FEATURED_MAX_PAGE_SIZE = 12;
+/** Featured events are curated by hand; this only bounds the work if that ever grows. */
+const FEATURED_CANDIDATE_CAP = 100;
+
 @Injectable()
 export class PublicEventsService {
   constructor(
@@ -208,9 +228,13 @@ export class PublicEventsService {
     @Optional() private readonly config?: ConfigService,
   ) {}
 
-  async list(filters: PublicEventFilters) {
+  async list(rawFilters: PublicEventFilters) {
+    // The Featured rail is a handful of cards, never a catalogue.
+    const filters = rawFilters.featured
+      ? { ...rawFilters, pageSize: Math.min(rawFilters.pageSize, FEATURED_MAX_PAGE_SIZE) }
+      : rawFilters;
     const now = new Date();
-    const where: Prisma.EventWhereInput = {
+    let where: Prisma.EventWhereInput = {
       status: EventStatus.PUBLISHED,
       /*
         Only an approved organizer's events. A suspended organizer's events stay PUBLISHED (the
@@ -308,6 +332,7 @@ export class PublicEventsService {
       // Declared, never inferred. `isFree` is a property of the event, not of whether
       // somebody happened to price a ticket type at zero.
       ...(filters.freeOnly ? { isFree: true } : {}),
+      ...(filters.featured ? { featuredFrom: { lte: now }, featuredUntil: { gt: now } } : {}),
       /*
         Something still to come.
 
@@ -346,6 +371,43 @@ export class PublicEventsService {
         },
       },
     };
+
+    /*
+      The Featured list only ever shows what a visitor can buy right now: a "Featured" label
+      over a sold-out, closed or not-yet-on-sale event would be a promise the next page breaks.
+      Decided BEFORE paginating, so such events take no slot and `meta.total` is honest. Judged
+      by the event page's own answer (the same stock and sale-window rules), over the handful of
+      events a Super Admin has featured. Unpublished, ended and out-of-scope events are already
+      out of `where` above.
+    */
+    if (filters.featured) {
+      const candidates = await this.prisma.event.findMany({
+        where,
+        select: { id: true, slug: true },
+        orderBy: { publishedAt: 'desc' },
+        take: FEATURED_CANDIDATE_CAP,
+      });
+      const sellable = await Promise.all(
+        candidates.map(async (c) => {
+          try {
+            const detail = await this.getBySlug(c.slug);
+            return (
+              !detail.ended &&
+              detail.sessions.some(
+                (x) =>
+                  x.status === SessionStatus.SCHEDULED &&
+                  x.ticketTypes.some((t) => t.saleState === 'ON_SALE' && t.available > 0),
+              )
+            );
+          } catch {
+            return false;
+          }
+        }),
+      );
+      where = {
+        AND: [where, { id: { in: candidates.filter((_, i) => sellable[i]).map((c) => c.id) } }],
+      };
+    }
 
     /*
       DEMO before TEST, outside production, across the WHOLE result and not just the page.
@@ -387,7 +449,9 @@ export class PublicEventsService {
           venue: {
             select: { name: true, city: true, country: true, region: true, timezone: true },
           },
-          organization: { select: { name: true } },
+          // The registered address too: a venue with no country or region on file is priced
+          // where the checkout prices it, the organizer's address (`saleTaxPlace`).
+          organization: { select: { name: true, registeredCountry: true, registeredRegion: true } },
           // The cover's id and hash only. A listing must never drag image bytes out of the database.
           images: { select: EVENT_IMAGE_URL_SELECT, orderBy: eventImageOrder(), take: 1 },
           sessions: {
@@ -442,13 +506,7 @@ export class PublicEventsService {
           imagePath: coverImagePath(e.id, e.images),
           imageVariants: coverImageVariants(e.id, e.images),
           nextSessionAt: e.sessions[0]?.startsAt ?? null,
-          fromPriceMinor: await this.advertised.forTicket(
-            e.sessions[0]?.ticketTypes[0]?.priceMinor ?? null,
-            e.feeMode as FeeMode,
-            currency,
-            { country: e.venue.country, region: e.venue.region },
-            { eventId: e.id, organizationId: e.organizationId },
-          ),
+          ...(await this.cardPrice(e, currency)),
           currency,
         };
       }),
@@ -470,6 +528,52 @@ export class PublicEventsService {
    * "browse by category" experience. Sorted by count desc, then name asc so the
    * result is deterministic. Reuses a Prisma groupBy (no raw SQL).
    */
+  /**
+   * A card's "from" price (#785): all-in in an all-in market, failing closed to NO price
+   * (`fromPriceMinor: null`, `fromPriceWithheld: true`; the storefront says "See prices").
+   * Never throws.
+   */
+  private async cardPrice(
+    e: AdvertisedEvent & {
+      feeMode: string;
+      venue: { country: string | null; region: string | null };
+      sessions: {
+        ticketTypes: { priceMinor: number; taxCategory?: string | null }[];
+      }[];
+    },
+    currency: string,
+  ): Promise<{
+    fromPriceMinor: number | null;
+    fromPriceIncludesFees: boolean;
+    fromPriceWithheld: boolean;
+    priceDisplayMode: PriceDisplayMode;
+  }> {
+    const ticket = e.sessions[0]?.ticketTypes[0] ?? null;
+    // The checkout's own place, seller and ticket facts (saleTaxPlace, ticketTaxCategory).
+    const { place, seller, facts } = cardQuoteInputs(e, ticket);
+    const price = await this.advertised.listingPrice(
+      ticket?.priceMinor ?? null,
+      e.feeMode as FeeMode,
+      currency,
+      place,
+      seller,
+      facts,
+    );
+    return {
+      fromPriceMinor: price.priceMinor,
+      /*
+        True only when `fromPriceMinor` includes every mandatory fee.
+      */
+      fromPriceIncludesFees: price.includesFees,
+      /*
+        Added in #785 phase 2 (additive): true when a paid ticket has no honest all-in figure.
+        `fromPriceMinor` is then null, so an app build that predates these fields shows no price.
+      */
+      fromPriceWithheld: price.withheld,
+      priceDisplayMode: this.advertised.modeFor(currency, place.country),
+    };
+  }
+
   async categoriesWithCounts(): Promise<{ category: string; count: number }[]> {
     const rows = await this.prisma.event.groupBy({
       by: ['category'],
@@ -640,6 +744,159 @@ export class PublicEventsService {
           sessions.filter((x) => x.screenId).flatMap((x) => x.ticketTypes.map((t) => t.id)),
         )
       : new Map<string, number>();
+    const seatedStock = canQueryRaw(this.prisma)
+      ? await seatedStockByTicketType(
+          this.prisma,
+          sessions.filter((x) => x.screenId).flatMap((x) => x.ticketTypes.map((t) => t.id)),
+        )
+      : new Map<string, { capacity: number; sold: number }>();
+    const badgeSettings = {
+      availabilityDisplay: event.availabilityDisplay,
+      fewLeftThreshold: event.fewLeftThreshold,
+      fillingFastPercent: event.fillingFastPercent,
+    };
+
+    /*
+      ── THE ALL-IN PRICE OF EACH TICKET (issue #785) ──────────────────────────────────
+      In a market whose prices are shown all-in (the US), each ticket type also carries its
+      price with every mandatory fee in it, worked out by the same calculator, bands, fee
+      policy and processing rate as the checkout. The storefront shows it as THE price and the
+      face price as part of the breakdown. Null in an itemised market (India), where nothing is
+      looked up and the page is exactly as before.
+    */
+    const priceCurrency = sessions.flatMap((x) => x.ticketTypes)[0]?.currency ?? null;
+    // The market of the place the checkout prices at: the venue, else the organizer's address.
+    const saleCountry = event.venue?.country ?? event.organization.registeredCountry ?? null;
+    const priceDisplayMode = this.advertised.modeFor(priceCurrency, saleCountry);
+    const allInByType = new Map<string, number | null>(
+      await Promise.all(
+        sessions
+          .flatMap((x) => x.ticketTypes)
+          .map(
+            async (t) =>
+              [
+                t.id,
+                this.advertised.modeFor(t.currency, saleCountry) === 'all_in'
+                  ? await (async () => {
+                      // The checkout's own place, seller and ticket facts for this ticket.
+                      const q = cardQuoteInputs(
+                        { ...event, organizationId: event.organization.id },
+                        t,
+                      );
+                      return this.advertised.allInForTicket(
+                        t.priceMinor,
+                        event.feeMode as FeeMode,
+                        t.currency,
+                        q.place,
+                        q.seller,
+                        q.facts,
+                      );
+                    })()
+                  : null,
+              ] as const,
+          ),
+      ),
+    );
+
+    const ticketViewOf = (s: (typeof sessions)[number]) => {
+      const sessionSelling =
+        s.status === SessionStatus.SCHEDULED && isSessionOnSale(s, event, sessionsNow);
+      // What each on-sale ticket really has, for the date's own badge (below).
+      const onSaleStock: { available: number; capacity: number; sold: number }[] = [];
+      const ticketTypes = s.ticketTypes.map((t) => {
+        const freeSeats = seatsFree.get(t.id);
+        const zone = t.seatZoneId
+          ? s.showZones.find((candidate) => candidate.zoneId === t.seatZoneId)
+          : null;
+        // Zone capacity is authoritative in ShowZone. TicketInventory remains a reporting
+        // mirror and must never decide whether another GA ticket can be sold.
+        const seated = seatedStock.get(t.id);
+        const stock = zone
+          ? {
+              available: Math.max(zone.capacity - zone.sold - zone.held, 0),
+              capacity: zone.capacity,
+              sold: zone.sold,
+            }
+          : freeSeats !== undefined
+            ? // Reserved seating: counted from the seats, so house, closed and hidden seats
+              // are never advertised (`availableSeatsByTicketType`).
+              { available: freeSeats, capacity: seated?.capacity ?? 0, sold: seated?.sold ?? 0 }
+            : t.inventory
+              ? {
+                  available: availableUnits(
+                    t.inventory.quantityTotal,
+                    t.inventory.quantitySold,
+                    t.inventory.quantityHeld,
+                  ),
+                  capacity: t.inventory.quantityTotal,
+                  sold: t.inventory.quantitySold,
+                }
+              : { available: 0, capacity: 0, sold: 0 };
+        const window = ticketSaleWindow(t.salesStartAt, t.salesEndAt);
+        if (window.saleState === 'ON_SALE') onSaleStock.push(stock);
+        // Confirmed sales only: `sold` leaves holds out, so abandoned carts cannot inflate it.
+        const availabilityBadge = availabilityBadgeFor(
+          {
+            available: stock.available,
+            capacity: stock.capacity,
+            sold: stock.sold,
+            onSale: window.saleState === 'ON_SALE',
+            sessionSelling,
+          },
+          badgeSettings,
+        );
+        return {
+          id: t.id,
+          name: t.name,
+          priceMinor: t.priceMinor,
+          /** One ticket with every mandatory fee in it; null where prices are itemised. */
+          allInPriceMinor: allInByType.get(t.id) ?? null,
+          currency: t.currency,
+          maxPerOrder: t.maxPerOrder,
+          inventoryKind: t.seatZoneId ? ('ZONE' as const) : ('SEAT' as const),
+          /*
+              Whether this ticket type can be bought right now. The booking path refuses a type
+              outside its sales window ("is not currently on sale"), but this payload said
+              nothing about the window, so the page offered a closed tier with "10 left" and let
+              the buyer pick it, fill in their details and find out at the last step.
+            */
+          ...window,
+          /*
+              How many are left right now, the real number (capacity minus sold minus held).
+              Never capped at maxPerOrder: the Android app on Play prints this as "N left", and
+              a cap made it say "7 left" when 20 were left. The page caps its own stepper.
+            */
+          available: stock.available,
+          /*
+              Whether the organizer lets the page say how many are left (COUNT or BOTH, the
+              default). NONE and FILLING_FAST hide the number on the web and the next app.
+            */
+          showCount:
+            badgeSettings.availabilityDisplay === 'COUNT' ||
+            badgeSettings.availabilityDisplay === 'BOTH',
+          availabilityBadge,
+        };
+      });
+      return {
+        ticketTypes,
+        /*
+          The date's badge is worked out from the date's TOTALS across its on-sale tickets, not
+          from its scarcest ticket: 3 VIP left beside 500 General must not make the whole date
+          read "Only 3 left". Same rule and honesty checks as a ticket, over the sums.
+        */
+        badge: availabilityBadgeFor(
+          {
+            available: onSaleStock.reduce((n, x) => n + x.available, 0),
+            capacity: onSaleStock.reduce((n, x) => n + x.capacity, 0),
+            sold: onSaleStock.reduce((n, x) => n + x.sold, 0),
+            onSale: onSaleStock.length > 0,
+            sessionSelling,
+          },
+          badgeSettings,
+        ),
+      };
+    };
+    const ticketViews = new Map(sessions.map((s) => [s.id, ticketViewOf(s)] as const));
 
     return {
       id: event.id,
@@ -656,6 +913,12 @@ export class PublicEventsService {
       description: event.description,
       refundPolicy: event.refundPolicy,
       feeMode: event.feeMode,
+      /*
+        'all_in' (a US event): every price on the page leads with the total including every
+        mandatory fee (`ticketTypes[].allInPriceMinor`), the breakdown secondary. 'itemised'
+        (India): the ticket price, fees itemised at checkout. Additive (#785).
+      */
+      priceDisplayMode,
       // So the buyer is told "Free" rather than "₹0.00", and the checkout can skip itself.
       isFree: event.isFree,
       attendanceMode: event.attendanceMode,
@@ -728,42 +991,9 @@ export class PublicEventsService {
           one in a seated theatre and one in a standing room.
         */
         seatBased: Boolean(s.screenId),
-        ticketTypes: s.ticketTypes.map((t) => {
-          const freeSeats = seatsFree.get(t.id);
-          const zone = t.seatZoneId
-            ? s.showZones.find((candidate) => candidate.zoneId === t.seatZoneId)
-            : null;
-          return {
-            id: t.id,
-            name: t.name,
-            priceMinor: t.priceMinor,
-            currency: t.currency,
-            maxPerOrder: t.maxPerOrder,
-            inventoryKind: t.seatZoneId ? ('ZONE' as const) : ('SEAT' as const),
-            /*
-              Whether this ticket type can be bought right now. The booking path refuses a type
-              outside its sales window ("is not currently on sale"), but this payload said
-              nothing about the window, so the page offered a closed tier with "10 left" and let
-              the buyer pick it, fill in their details and find out at the last step.
-            */
-            ...ticketSaleWindow(t.salesStartAt, t.salesEndAt),
-            // Zone capacity is authoritative in ShowZone. TicketInventory remains a reporting
-            // mirror and must never decide whether another GA ticket can be sold.
-            available: zone
-              ? Math.max(zone.capacity - zone.sold - zone.held, 0)
-              : freeSeats !== undefined
-                ? // Reserved seating: counted from the seats, so house, closed and hidden
-                  // seats are never advertised (`availableSeatsByTicketType`).
-                  freeSeats
-                : t.inventory
-                  ? availableUnits(
-                      t.inventory.quantityTotal,
-                      t.inventory.quantitySold,
-                      t.inventory.quantityHeld,
-                    )
-                  : 0,
-          };
-        }),
+        /** The most urgent badge among this date's tickets; null shows nothing. */
+        availabilityBadge: ticketViews.get(s.id)!.badge,
+        ticketTypes: ticketViews.get(s.id)!.ticketTypes,
       })),
     };
   }
@@ -822,6 +1052,8 @@ export class PublicEventsService {
       include: {
         // With its zone, for the same reason as the browse listing: the card's date is the venue's.
         venue: { select: { name: true, city: true, country: true, region: true, timezone: true } },
+        // Where the checkout prices an event whose venue has no country or region on file.
+        organization: { select: { registeredCountry: true, registeredRegion: true } },
         images: { select: EVENT_IMAGE_URL_SELECT, orderBy: eventImageOrder(), take: 1 },
         /*
           The same "still on" rule as the browse listing. This took each event's FIRST session
@@ -845,19 +1077,13 @@ export class PublicEventsService {
     // Advertised prices resolved before the map, so the organizer page quotes the same
     // number the browse listing does. Two surfaces showing different prices for the same
     // ticket is the exact failure the all-in rules exist to address.
-    const advertisedByEvent = new Map<string, number | null>(
+    const advertisedByEvent = new Map(
       await Promise.all(
         events.map(
           async (e) =>
             [
               e.id,
-              await this.advertised.forTicket(
-                e.sessions[0]?.ticketTypes[0]?.priceMinor ?? null,
-                e.feeMode as FeeMode,
-                e.sessions[0]?.ticketTypes[0]?.currency ?? 'INR',
-                { country: e.venue.country, region: e.venue.region },
-                { eventId: e.id, organizationId: e.organizationId },
-              ),
+              await this.cardPrice(e, e.sessions[0]?.ticketTypes[0]?.currency ?? 'INR'),
             ] as const,
         ),
       ),
@@ -897,8 +1123,17 @@ export class PublicEventsService {
         imagePath: coverImagePath(e.id, e.images),
         imageVariants: coverImageVariants(e.id, e.images),
         nextSessionAt: e.sessions[0]?.startsAt ?? null,
-        fromPriceMinor: advertisedByEvent.get(e.id) ?? null,
+        fromPriceMinor: advertisedByEvent.get(e.id)?.fromPriceMinor ?? null,
+        fromPriceIncludesFees: advertisedByEvent.get(e.id)?.fromPriceIncludesFees ?? false,
+        fromPriceWithheld: advertisedByEvent.get(e.id)?.fromPriceWithheld ?? false,
         currency: e.sessions[0]?.ticketTypes[0]?.currency ?? 'INR',
+        // As on the browse listing: whether that price includes every mandatory fee (#785).
+        priceDisplayMode:
+          advertisedByEvent.get(e.id)?.priceDisplayMode ??
+          this.advertised.modeFor(
+            e.sessions[0]?.ticketTypes[0]?.currency ?? 'INR',
+            e.venue.country,
+          ),
       })),
     };
   }

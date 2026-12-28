@@ -3,7 +3,9 @@ import { ConfigService } from '@nestjs/config';
 import type { Prisma } from '@prisma/client';
 import {
   BookingStatus,
+  maskPhoneNumber,
   NotificationType,
+  showCancellation,
   type GuestBookingClaim,
   type GuestBookingView,
   type GuestReceiptsView,
@@ -93,6 +95,8 @@ const VIEW_SELECT = {
   createdAt: true,
   buyerName: true,
   buyerEmail: true,
+  // Read only to be masked (`maskPhoneNumber`); the full number never reaches this view.
+  buyerPhone: true,
   // The money exactly as the booking snapshotted it. Nothing here is recomputed: a total that
   // is derived twice is a total that can disagree with the receipt and the card statement.
   subtotalMinor: true,
@@ -138,6 +142,9 @@ const VIEW_SELECT = {
     select: {
       title: true,
       slug: true,
+      // Whether it was cancelled, and when (`showCancellation`).
+      status: true,
+      cancelledAt: true,
       // What the organizer promised about refunds, so a buyer is told before paying.
       refundsEnabled: true,
       refundCutoffHours: true,
@@ -149,6 +156,9 @@ const VIEW_SELECT = {
   eventSession: {
     select: {
       startsAt: true,
+      // Whether the show still stands; see `showCancellation`.
+      endsAt: true,
+      status: true,
       screen: {
         select: {
           name: true,
@@ -158,6 +168,11 @@ const VIEW_SELECT = {
       },
     },
   },
+  // Only the status: where the money stands when the show is cancelled.
+  refunds: { select: { status: true } },
+  // Read for the refund state of a cancelled show (cash is handed back, not refunded online).
+  paymentMethod: true,
+  cashReturnedAt: true,
   tickets: {
     select: {
       id: true,
@@ -190,6 +205,7 @@ type BookingForView = {
   createdAt: Date;
   buyerName: string;
   buyerEmail: string;
+  buyerPhone: string | null;
   subtotalMinor: number;
   customerFeeMinor: number;
   taxMinor: number;
@@ -217,9 +233,14 @@ type BookingForView = {
     addOn: { name: string } | null;
     bundle: { name: string } | null;
   }[];
+  refunds: { status: string }[];
+  paymentMethod: string;
+  cashReturnedAt: Date | null;
   event: {
     title: string;
     slug: string;
+    status: string;
+    cancelledAt: Date | null;
     refundsEnabled: boolean;
     refundCutoffHours: number;
     refundPolicy: string | null;
@@ -227,6 +248,8 @@ type BookingForView = {
   };
   eventSession: {
     startsAt: Date;
+    endsAt: Date;
+    status: string;
     screen: { name: string; cinema: { name: string; timezone: string | null } | null } | null;
   } | null;
   tickets: {
@@ -308,6 +331,18 @@ export class GuestBookingService {
     bookingId: string,
     anonymousToken: string | undefined,
   ): Promise<GuestBookingView> {
+    return (await this.readBySession(bookingId, anonymousToken)).view;
+  }
+
+  /**
+   * `viewBySession` plus whether the booking is actually bound to this browser's session. An
+   * UNBOUND legacy booking opens on any well-formed token, so anything that is a secret beyond
+   * the ticket view itself (the online join link) is only handed out when `bound` is true.
+   */
+  async readBySession(
+    bookingId: string,
+    anonymousToken: string | undefined,
+  ): Promise<{ view: GuestBookingView; bound: boolean }> {
     if (!this.anon.isWellFormed(anonymousToken)) {
       throw new AppException(
         ErrorCodes.UNAUTHORIZED,
@@ -318,14 +353,15 @@ export class GuestBookingService {
     const booking = await this.loadGuestBooking({ id: bookingId });
     // `UNBOUND` is accepted here and refused on the claim; `null` is a token that contradicts a
     // binding the booking does carry, and that is refused everywhere.
-    if ((await this.sessions.verify(booking, anonymousToken)) === null) {
+    const proof = await this.sessions.verify(booking, anonymousToken);
+    if (proof === null) {
       throw new AppException(
         ErrorCodes.FORBIDDEN,
         'This booking was not started in this browser.',
         HttpStatus.FORBIDDEN,
       );
     }
-    return this.toView(booking, null);
+    return { view: await this.toView(booking, null), bound: proof === 'BOUND' };
   }
 
   /**
@@ -356,6 +392,24 @@ export class GuestBookingService {
       .catch(() => undefined);
 
     return this.toView(booking, access.expiresAt);
+  }
+
+  /**
+   * One decorated ticket on the booking an emailed access link opens, for the wallet-pass
+   * routes. The link is checked the same way as every other guest read (`liveAccess`), the
+   * booking must be a guest booking, and a ticket that is not on it is the same 404.
+   */
+  async ticketForAccessToken(rawToken: string, ticketId: string) {
+    const access = await this.liveAccess(rawToken);
+    const booking = await this.loadGuestBooking({ id: access.bookingId });
+    if (booking.status !== BookingStatus.CONFIRMED) throw this.linkOpensNothing();
+    const ticket = (await this.tickets.ticketsForGuestBooking(booking.id)).find(
+      (t) => t.id === ticketId,
+    );
+    if (!ticket) {
+      throw new AppException(ErrorCodes.NOT_FOUND, 'Ticket not found.', HttpStatus.NOT_FOUND);
+    }
+    return ticket;
   }
 
   /** The 404 every unopenable link gets, whatever is wrong with it. */
@@ -846,6 +900,13 @@ export class GuestBookingService {
       currency: booking.currency,
       holdExpiresAt: iso(booking.holdExpiresAt),
       latePayment: await latePaymentForBooking(this.prisma, booking.id),
+      // Set when the show (or the whole event) was cancelled; the same read as the account's.
+      showCancellation: showCancellation({
+        session: booking.eventSession,
+        event: booking.event,
+        booking,
+        refunds: booking.refunds ?? [],
+      }),
       event: {
         title: booking.event.title,
         slug: booking.event.slug,
@@ -860,7 +921,11 @@ export class GuestBookingService {
         cinemaName: screen?.cinema?.name ?? null,
         screenName: screen?.name ?? null,
       },
-      buyer: { name: booking.buyerName, emailMasked: maskEmail(booking.buyerEmail) },
+      buyer: {
+        name: booking.buyerName,
+        emailMasked: maskEmail(booking.buyerEmail),
+        phoneMasked: maskPhoneNumber(booking.buyerPhone),
+      },
       /*
         Read, never recalculated. `feesMinor` is the customer's own fee column — not the
         organizer's share and not the platform's revenue, neither of which is any of this

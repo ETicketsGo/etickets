@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import { FeeMode, TAX_CATEGORIES } from '@eticketsgo/shared-types';
+import {
+  AVAILABILITY_DISPLAY_MODES,
+  FEW_LEFT_THRESHOLD_RANGE,
+  FILLING_FAST_PERCENT_RANGE,
+  FeeMode,
+  TAX_CATEGORIES,
+} from '@eticketsgo/shared-types';
 
 /**
  * What a ticket is, for tax. One of a closed list so a typo cannot create a category no tax
@@ -77,6 +83,26 @@ export const eventArtistSchema = z.object({
 });
 export type EventArtist = z.infer<typeof eventArtistSchema>;
 
+/**
+ * Whether the event page says "Only N left" and/or "Filling fast", and when. The rule that
+ * reads these is `availabilityBadge` in shared-types.
+ */
+const availabilityShape = {
+  availabilityDisplay: z.enum(AVAILABILITY_DISPLAY_MODES),
+  fewLeftThreshold: z
+    .number()
+    .int()
+    .min(FEW_LEFT_THRESHOLD_RANGE.min)
+    .max(FEW_LEFT_THRESHOLD_RANGE.max),
+  fillingFastPercent: z
+    .number()
+    .int()
+    .min(FILLING_FAST_PERCENT_RANGE.min)
+    .max(FILLING_FAST_PERCENT_RANGE.max),
+};
+export const eventAvailabilitySchema = z.object(availabilityShape);
+export type EventAvailabilityInput = z.infer<typeof eventAvailabilitySchema>;
+
 export const createEventSchema = z.object({
   title: z.string().trim().min(3).max(180),
   category: z.string().trim().min(2).max(80),
@@ -133,6 +159,9 @@ export const createEventSchema = z.object({
   sellDuringEvent: z.boolean().optional(),
   /** With selling during the event on, stop this many minutes before the end. 0 = the end. */
   sellDuringEventStopMinutes: z.number().int().min(0).max(1_440).optional(),
+  availabilityDisplay: availabilityShape.availabilityDisplay.optional(),
+  fewLeftThreshold: availabilityShape.fewLeftThreshold.optional(),
+  fillingFastPercent: availabilityShape.fillingFastPercent.optional(),
   feeMode: z.nativeEnum(FeeMode).default(FeeMode.CUSTOMER_PAYS),
   /**
    * Nobody pays anything for this event.

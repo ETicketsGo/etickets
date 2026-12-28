@@ -349,6 +349,7 @@ test.describe('show pricing', () => {
           ],
           buyerName: 'Early Bird',
           buyerEmail: `early_${Date.now()}@e2e.test`,
+          buyerPhone: '+14155550132',
         },
       })
     ).json();
@@ -595,6 +596,7 @@ test.describe('show pricing', () => {
           items: [{ ticketTypeId: std.ticketTypeId, quantity: 1, seatIds: [seat.id] }],
           buyerName: 'Journey Buyer',
           buyerEmail: `journey_${Date.now()}@e2e.test`,
+          buyerPhone: '+14155550132',
         },
       })
     ).json();
@@ -647,6 +649,7 @@ test.describe('show pricing', () => {
           totalMinor: 500,
           buyerName: 'Tamper',
           buyerEmail: `tamper_${Date.now()}@e2e.test`,
+          buyerPhone: '+14155550132',
         },
       })
     ).json();

@@ -20,6 +20,9 @@ import {
   BrandButton,
   brandChipClasses,
   type SelectableSeat,
+  isAllInDisplay,
+  preQuoteTotalMinor,
+  seatMapPriceMinor,
 } from '@eticketsgo/web-kit';
 import { api, ApiRequestError, type SeatLayout, type SeatLayoutResponse } from '@/lib/api';
 import { useFormat } from '@/lib/format';
@@ -545,22 +548,23 @@ export function SeatSelectionPage() {
       if (guest.asGuest) {
         const buyer = guest.validate();
         if (!buyer) throw new Error('details');
-        return startGuestBooking({ ...order, buyerName: buyer.name, buyerEmail: buyer.email });
+        return startGuestBooking(
+          { ...order, buyerName: buyer.name, buyerEmail: buyer.email, buyerPhone: buyer.phone },
+          guest.choices(),
+        );
       }
-      const me = await api.me();
       /*
-        A signed-in account with no email address (a phone sign-in) buys with the name and
-        email it just gave. The name is saved to the profile, as the profile page would; the
-        email is used for these tickets and this receipt only - it is not written to the account
-        as if it had been verified. The server refuses a placeholder address either way.
+        A signed-in buyer is never asked for contact details (owner, 2026-12-24): the server
+        takes the name and email from the account. A phone-registered account without an email
+        still books; its tickets and receipt are in My Tickets, and it can add an email in the
+        profile.
       */
-      if (guest.needsContact || !me.email || !me.fullName?.trim()) {
-        const buyer = guest.validate();
-        if (!buyer) throw new Error('details');
-        if (!me.fullName?.trim()) await api.updateProfile(buyer.name).catch(() => undefined);
-        return api.createBooking({ ...order, buyerName: buyer.name, buyerEmail: buyer.email });
-      }
-      return api.createBooking({ ...order, buyerName: me.fullName, buyerEmail: me.email });
+      const me = await api.me();
+      return api.createBooking({
+        ...order,
+        ...(me.fullName?.trim() ? { buyerName: me.fullName.trim() } : {}),
+        ...(me.email ? { buyerEmail: me.email } : {}),
+      });
     },
     onSuccess: (booking) => {
       /*
@@ -612,7 +616,48 @@ export function SeatSelectionPage() {
   });
 
   const payDisabled = selected.length === 0 || book.isPending || isFetching || salesClosed;
-  const payableMinor = quote?.totalMinor ?? total;
+  /*
+    Before the quote arrives (or if it fails), a US show must not show the face subtotal as the
+    total: it is lower than the checkout will charge. The seats' all-in prices are summed
+    instead - each the one-ticket checkout total, which a bigger order never exceeds (#785). If
+    any seat has no all-in price (the API failed closed) there is no honest total yet: null,
+    and the pay bar shows no figure ("-") until the quote arrives.
+  */
+  const preQuoteTotal = preQuoteTotalMinor({
+    mode: layout?.priceDisplayMode,
+    tickets: Array.from(grouped.entries()).map(([catId, entry]) => {
+      const face = categoriesById.get(catId)?.priceMinor ?? 0;
+      return {
+        priceMinor: face,
+        allInPriceMinor: seatMapPriceMinor(face, layout),
+        quantity: entry.seatIds.length,
+      };
+    }),
+  });
+  const fallbackTotal = isAllInDisplay(layout?.priceDisplayMode)
+    ? preQuoteTotal
+    : (preQuoteTotal ?? total);
+  const payableMinor = quote?.totalMinor ?? fallbackTotal;
+  /**
+   * A face price as the map draws it: all-in, or - with no all-in figure - no number at all
+   * ("Price shown at checkout"; #785 phase 2 ruled out "$25.00 + fees").
+   */
+  const seatPrice = (minor: number, source: Parameters<typeof seatMapPriceMinor>[1]) => {
+    const shown = seatMapPriceMinor(minor, source);
+    return shown === null ? sf('event.priceAtCheckout') : money(shown, currency);
+  };
+  /*
+    A basket line's amount. Under a quote it is the face price x seats: the itemised breakdown
+    under the quoted total. Before the quote (or if it fails) a US show has no quoted total to
+    sit under, so the line is the seats' all-in price - or, with none, no number ("-").
+  */
+  const basketLine = (faceMinor: number, count: number) => {
+    if (quote || !isAllInDisplay(layout?.priceDisplayMode)) {
+      return money(faceMinor * count, currency, undefined, basketDigits);
+    }
+    const allInEach = seatMapPriceMinor(faceMinor, layout);
+    return allInEach === null ? '-' : money(allInEach * count, currency, undefined, basketDigits);
+  };
   /*
     One decision about decimals for the basket, the breakdown and the pay bar, so the seats'
     line and the breakdown print one figure one way: "Rs 500.00" above "Rs 500.00", never
@@ -624,6 +669,7 @@ export function SeatSelectionPage() {
         ([catId, entry]) => (categoriesById.get(catId)?.priceMinor ?? 0) * entry.seatIds.length,
       ),
       total,
+      ...(fallbackTotal === null ? [] : [fallbackTotal]),
       ...(quote
         ? [
             quote.subtotalMinor,
@@ -650,13 +696,25 @@ export function SeatSelectionPage() {
    */
   const startBooking = () => {
     if (salesClosed) return;
-    if ((guest.asGuest || guest.needsContact) && !guest.validate()) return;
+    if (guest.asGuest && !guest.validate()) return;
     setBookError(null);
     book.mutate();
   };
 
   // Heading levels: the show's title is the page's h1 when we know it; otherwise the map's is.
   const MapHeading = summary ? 'h2' : 'h1';
+
+  /*
+    A US show's map draws every price as its all-in total (#785): the API sends each face
+    price's one-ticket total, worked out by the checkout's calculator, and the map shows that
+    instead. An Indian show's map is unchanged. The basket's lines stay face prices: they are
+    the breakdown under the quoted total, which is the figure the buyer pays.
+  */
+  const allInNote = isAllInDisplay(layout?.priceDisplayMode) ? (
+    <p data-testid="all-in-note" className="mt-1 text-brand-meta text-brand-ink-2">
+      {sf('event.allInNote')}
+    </p>
+  ) : null;
 
   if (isLoading)
     return (
@@ -736,6 +794,7 @@ export function SeatSelectionPage() {
             {s('chooseArea')}
           </MapHeading>
           <p className="mt-2 text-brand-ui text-brand-ink-2">{s('chooseAreaLead')}</p>
+          {allInNote}
         </div>
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
           <div className={`${BRAND_PANEL} min-w-0 p-4 sm:p-6 lg:col-span-2`}>
@@ -744,7 +803,7 @@ export function SeatSelectionPage() {
               sections={layout.sections}
               landmarks={layout.landmarks}
               onSelect={chooseSection}
-              formatPrice={(minor) => money(minor, currency)}
+              formatPrice={(minor) => seatPrice(minor, layout)}
               pendingSectionId={isFetching ? sectionId : null}
             />
           </div>
@@ -813,6 +872,7 @@ export function SeatSelectionPage() {
                 >
                   {cameFromMap ? (layout.sections[0]?.name ?? s('selectSeats')) : s('selectSeats')}
                 </MapHeading>
+                {allInNote}
               </div>
               {selected.length > 0 ? (
                 <button type="button" onClick={() => setSelected([])} className={stageLink}>
@@ -886,7 +946,7 @@ export function SeatSelectionPage() {
                   selected={selectedSet}
                   stranded={stranded}
                   onTap={tap}
-                  formatMinor={(minor) => money(minor, currency)}
+                  formatMinor={(minor) => seatPrice(minor, layout)}
                   seatStatusLabel={seatStatusLabel}
                   kindLabel={(kind) => (SEAT_KIND_KEY[kind] ? s(SEAT_KIND_KEY[kind]) : null)}
                 />
@@ -914,7 +974,7 @@ export function SeatSelectionPage() {
                 sections={venue.sections}
                 landmarks={venue.landmarks}
                 onSelect={chooseSection}
-                formatPrice={(minor) => money(minor, currency)}
+                formatPrice={(minor) => seatPrice(minor, venue)}
                 activeSectionId={sectionId}
                 pendingSectionId={isFetching ? sectionId : null}
                 listWhenNarrow={false}
@@ -955,12 +1015,7 @@ export function SeatSelectionPage() {
                         ) : null}
                       </div>
                       <span className="whitespace-nowrap text-brand-ui tabular-nums text-brand-ink">
-                        {money(
-                          (cat?.priceMinor ?? 0) * unit.count,
-                          currency,
-                          undefined,
-                          basketDigits,
-                        )}
+                        {basketLine(cat?.priceMinor ?? 0, unit.count)}
                       </span>
                     </li>
                   ));
@@ -984,12 +1039,7 @@ export function SeatSelectionPage() {
                         </p>
                       </div>
                       <span className="whitespace-nowrap text-brand-ui tabular-nums text-brand-ink">
-                        {money(
-                          (cat?.priceMinor ?? 0) * (entry.seatIds.length - unitSeats),
-                          currency,
-                          undefined,
-                          basketDigits,
-                        )}
+                        {basketLine(cat?.priceMinor ?? 0, entry.seatIds.length - unitSeats)}
                       </span>
                     </li>,
                     ...unitLines,
@@ -1099,7 +1149,7 @@ export function SeatSelectionPage() {
               <PriceBreakdown
                 quote={quote}
                 loading={quoteQ.isFetching}
-                fallbackTotalMinor={total}
+                fallbackTotalMinor={fallbackTotal}
                 fallbackCurrency={currency}
                 totalLabel={sf('event.totalSeats', { count: selected.length })}
                 emptyNote={sf('event.priceAddSeat')}
@@ -1111,9 +1161,9 @@ export function SeatSelectionPage() {
               Name and email, for somebody with no account. Only once there is something to
               buy: an empty map does not need to ask who the buyer is.
             */}
-            {(guest.asGuest || guest.needsContact) && selected.length > 0 && (
+            {guest.asGuest && selected.length > 0 && (
               <div className="mt-5">
-                <GuestBuyerFields state={guest} variant={guest.asGuest ? 'guest' : 'account'} />
+                <GuestBuyerFields state={guest} organizerName={summary?.organizer?.name} />
               </div>
             )}
 
@@ -1151,7 +1201,10 @@ export function SeatSelectionPage() {
         <BookingBar
           count={selected.length}
           seats={selectedLabels.join(', ')}
-          amount={money(payableMinor, currency, undefined, basketDigits)}
+          amount={
+            // No honest figure yet (a US seat with no all-in price): no number until the quote.
+            payableMinor === null ? '-' : money(payableMinor, currency, undefined, basketDigits)
+          }
           pending={book.isPending}
           disabled={payDisabled}
           onPay={startBooking}

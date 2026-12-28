@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { z } from 'zod';
+import { t } from '@/i18n';
 import { canPresentTicket, ticketSchema, type Ticket } from '@/features/bookings/schema';
 
 /**
@@ -192,10 +193,10 @@ export async function clearAllTickets(): Promise<void> {
 /** "Synced 3 hours ago" — the label shown above offline tickets. */
 export function describeFreshness(syncedAt: number, now: number = Date.now()): string {
   const minutes = Math.max(0, Math.floor((now - syncedAt) / 60000));
-  if (minutes < 1) return 'Synced just now';
-  if (minutes < 60) return `Synced ${minutes} minute${minutes === 1 ? '' : 's'} ago`;
+  if (minutes < 1) return t('mobileBooking.offline.justNow');
+  if (minutes < 60) return t('mobileBooking.offline.minutes', { n: minutes });
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `Synced ${hours} hour${hours === 1 ? '' : 's'} ago`;
+  if (hours < 24) return t('mobileBooking.offline.hours', { n: hours });
   const days = Math.floor(hours / 24);
-  return `Synced ${days} day${days === 1 ? '' : 's'} ago`;
+  return t('mobileBooking.offline.days', { n: days });
 }

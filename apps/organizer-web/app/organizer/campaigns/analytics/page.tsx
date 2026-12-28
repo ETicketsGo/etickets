@@ -18,6 +18,8 @@ import {
   useToast,
 } from '@eticketsgo/web-kit';
 import { useOrg } from '@/components/org-context';
+import { ShareResultsCard } from '@/components/marketing/share-results-card';
+import { FollowerPushResultsCard } from '@/components/marketing/follower-push-results-card';
 import { PURPOSE_WORDS, campaignGate, percent } from '@/lib/campaigns';
 import {
   BarList,
@@ -106,6 +108,10 @@ export default function CampaignAnalyticsPage() {
       <div>
         {header}
         <CampaignGateNotice gate={gate} />
+        <div className="mt-6 space-y-6">
+          <FollowerPushResultsCard orgId={activeOrg.id} />
+          <ShareResultsCard orgId={activeOrg.id} />
+        </div>
       </div>
     );
   }
@@ -120,6 +126,10 @@ export default function CampaignAnalyticsPage() {
             hint: 'Upgrade your plan to see how your campaigns did.',
           }}
         />
+        <div className="mt-6 space-y-6">
+          <FollowerPushResultsCard orgId={activeOrg.id} />
+          <ShareResultsCard orgId={activeOrg.id} />
+        </div>
       </div>
     );
   }
@@ -316,6 +326,8 @@ export default function CampaignAnalyticsPage() {
           shown per currency and never added across currencies. We do not track opens.
         </p>
       </Card>
+      <FollowerPushResultsCard orgId={activeOrg.id} />
+      <ShareResultsCard orgId={activeOrg.id} />
     </div>
   );
 }

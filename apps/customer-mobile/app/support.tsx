@@ -3,6 +3,7 @@ import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
 import { Screen } from '@/components/screen';
 import { TopBar } from '@/components/top-bar';
+import { useT } from '@/i18n';
 import { Button, Card, Field, Text } from '@/ui';
 import { useAuth } from '@/hooks/use-auth';
 import { useOnline } from '@/hooks/use-online';
@@ -19,6 +20,7 @@ import Constants from 'expo-constants';
  * "which version are you on?" — and the user does not know.
  */
 export default function SupportScreen() {
+  const t = useT();
   const router = useRouter();
   const online = useOnline();
   const { user } = useAuth();
@@ -32,9 +34,10 @@ export default function SupportScreen() {
 
   const onSubmit = async () => {
     const next: Record<string, string> = {};
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) next.email = 'Enter a valid email.';
-    if (subject.trim().length < 3) next.subject = 'Add a short subject.';
-    if (message.trim().length < 10) next.message = 'Tell us a little more so we can help.';
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim()))
+      next.email = t('mobileAccount.support.emailInvalid');
+    if (subject.trim().length < 3) next.subject = t('mobileAccount.support.subjectShort');
+    if (message.trim().length < 10) next.message = t('mobileAccount.support.messageShort');
     setErrors(next);
     if (Object.keys(next).length > 0) return;
 
@@ -71,16 +74,20 @@ export default function SupportScreen() {
   return (
     <Screen padded={false}>
       <Stack.Screen options={{ headerShown: false }} />
-      <TopBar title="Help and contact" />
+      <TopBar title={t('mobileAccount.support.title')} />
 
       {sent ? (
         <View className="flex-1 justify-center px-5">
           <Card className="gap-2">
-            <Text variant="d3">Thanks, we have it</Text>
+            <Text variant="d3">{t('mobileAccount.support.thanks')}</Text>
             <Text variant="subhead" tone="muted">
-              We will reply to {email}. Most questions get an answer within a working day.
+              {t('mobileAccount.support.reply', { email })}
             </Text>
-            <Button label="Done" className="mt-2" onPress={() => router.back()} />
+            <Button
+              label={t('common.action.done')}
+              className="mt-2"
+              onPress={() => router.back()}
+            />
           </Card>
         </View>
       ) : (
@@ -93,12 +100,11 @@ export default function SupportScreen() {
             keyboardShouldPersistTaps="handled"
           >
             <Text variant="subhead" tone="muted">
-              Trouble with a booking, a ticket that will not scan, or a refund: tell us what
-              happened and we will pick it up.
+              {t('mobileAccount.support.lead')}
             </Text>
 
             <Field
-              label="Your email"
+              label={t('mobileAccount.support.yourEmail')}
               value={email}
               onChangeText={setEmail}
               error={errors.email}
@@ -109,14 +115,14 @@ export default function SupportScreen() {
               editable={!submitting}
             />
             <Field
-              label="Subject"
+              label={t('mobileAccount.support.subject')}
               value={subject}
               onChangeText={setSubject}
               error={errors.subject}
               editable={!submitting}
             />
             <Field
-              label="What happened?"
+              label={t('mobileAccount.support.whatHappened')}
               value={message}
               onChangeText={setMessage}
               error={errors.message}
@@ -132,7 +138,7 @@ export default function SupportScreen() {
             ) : null}
 
             <Button
-              label="Send"
+              label={t('mobileAccount.support.send')}
               size="lg"
               loading={submitting}
               disabled={!online}
@@ -140,7 +146,7 @@ export default function SupportScreen() {
             />
             {!online ? (
               <Text variant="footnote" tone="muted" className="text-center">
-                You need a connection to send this.
+                {t('mobileAccount.support.needConnection')}
               </Text>
             ) : null}
           </ScrollView>

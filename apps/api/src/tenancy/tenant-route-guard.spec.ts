@@ -31,7 +31,8 @@ const NO_CALLER_ALLOWED: Record<string, string> = {
   'AuthController.requestAttachCode': 'sends an OTP only; the account is used on verify',
   'WebPushController.vapidKey': 'the public VAPID key, the same for everybody',
   'TheaterOperationsController.layoutTemplates': 'a static catalogue of layout shapes',
-  'WalletPassController.providers': 'which wallet providers are configured; no data',
+  'ExitFeedbackController.options':
+    'whether the optional "why?" questions are switched on; no data',
 };
 
 /** Handlers that query Prisma directly with no `this.access` call, and why that is safe. */

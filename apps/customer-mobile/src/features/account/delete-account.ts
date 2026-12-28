@@ -2,6 +2,7 @@ import { AxiosError } from 'axios';
 import { apiClient } from '@/services/api-client';
 import { tokenStore } from '@/services/secure-store';
 import { clearAllTickets } from '@/services/ticket-cache';
+import { t } from '@/i18n';
 import { queryClient } from '@/application/query-client';
 
 export type DeleteAccountOutcome =
@@ -50,16 +51,14 @@ export async function deleteAccount(reason?: string): Promise<DeleteAccountOutco
         return {
           kind: 'blocked',
           message:
-            typeof body?.message === 'string'
-              ? body.message
-              : 'Your account cannot be deleted yet.',
+            typeof body?.message === 'string' ? body.message : t('mobileAccount.delete.blocked'),
         };
       }
     }
 
     return {
       kind: 'failed',
-      message: "We couldn't delete your account. Check your connection and try again.",
+      message: t('mobileAccount.delete.failed'),
     };
   }
 }
@@ -89,6 +88,11 @@ async function scrubDevice(): Promise<void> {
  */
 export const DELETE_CONFIRMATION_PHRASE = 'DELETE';
 
+/** The word the screen asks for in the language in use (DELETE, SUPPRIMER). */
+export const deletionConfirmationWord = () => t('storefront.profile.deleteConfirmWord');
+
+/** The English word always counts; so does the one the screen shows in the language in use. */
 export function isDeletionConfirmed(input: string): boolean {
-  return input.trim().toUpperCase() === DELETE_CONFIRMATION_PHRASE;
+  const typed = input.trim().toUpperCase();
+  return typed === DELETE_CONFIRMATION_PHRASE || typed === deletionConfirmationWord().toUpperCase();
 }

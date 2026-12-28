@@ -1,0 +1,173 @@
+{
+  "cart": {
+    "tickets": "{count, plural, one {# billet} other {# billets}}",
+    "addOns": "{count, plural, one {# option} other {# options}}",
+    "bundles": "{count, plural, one {# forfait} other {# forfaits}}"
+  },
+  "common": {
+    "tryAgain": "Veuillez réessayer.",
+    "offlineTryAgain": "Vous êtes hors ligne. Reconnectez-vous et réessayez."
+  },
+  "event": {
+    "age": "{age} ans et plus",
+    "chooseTicketsButton": "Choisir des billets",
+    "continue": "Continuer",
+    "joinOnlineToo": "Vous pouvez aussi y assister en ligne.",
+    "lineUp": "Programmation",
+    "loadErrorTitle": "Impossible de charger cet événement",
+    "loading": "Chargement de l'événement",
+    "notOnSaleBar": "Pas encore en vente",
+    "organizerLink": "{name}, organisateur. Ouvre sa page",
+    "refunds": "Remboursements",
+    "salesStart": "La vente commence le {when}",
+    "share": "Partager cet événement",
+    "ticketsLabel": "Billets {name}",
+    "unavailableMessage": "Il est peut-être terminé ou a été retiré.",
+    "unavailableTitle": "Cet événement n'est pas offert",
+    "where": "Où"
+  },
+  "movie": {
+    "a11yAvailable": "disponible",
+    "a11yFillingFast": "presque complet",
+    "a11ySoldOut": "complet",
+    "category": "Film",
+    "directedBy": "Réalisation :",
+    "loadErrorMessage": "Il n'est peut-être plus à l'affiche.",
+    "loadErrorTitle": "Impossible de charger ce film",
+    "loading": "Chargement du film",
+    "noScreeningsMessage": "{title} n'est pas en vente pour le moment. Revenez bientôt.",
+    "noScreeningsTitle": "Aucune séance prévue",
+    "screening": "Séance",
+    "showsErrorTitle": "Impossible de charger les séances",
+    "timeNote": "Les heures sont celles du cinéma, dans son fuseau horaire.",
+    "today": "Aujourd'hui",
+    "tomorrow": "Demain",
+    "trailerHint": "Ouvre la bande-annonce dans votre navigateur",
+    "with": "Avec"
+  },
+  "price": {
+    "beforeFees": "avant les frais",
+    "feesAndTaxesIncluded": "frais et taxes inclus",
+    "feesIncluded": "frais inclus",
+    "from": "À partir de {price}",
+    "fromAllIn": "À partir de {price}, frais inclus",
+    "fromPrefix": "À partir de ",
+    "inclFees": "{price}, frais inclus",
+    "inclFeesSuffix": ", frais inclus"
+  },
+  "rating": {
+    "linkLabel": "{summary}. Lire les notes et les avis",
+    "loadErrorMessage": "Veuillez réessayer.",
+    "loadErrorTitle": "Impossible de charger les notes de ce film.",
+    "starsOutOf5": "{rating} étoiles sur 5",
+    "votes": "{votes} {count, plural, one {vote} other {votes}}"
+  },
+  "seat": {
+    "area": {
+      "another": "Choisissez une autre zone. Les sièges déjà choisis restent dans votre panier.",
+      "hint": "Ouvre cette zone pour choisir des sièges",
+      "standing": "{name} - Places debout",
+      "title": "Choisissez votre zone",
+      "where": "Choisissez où vous voulez vous asseoir. Vous choisirez vos sièges exacts ensuite."
+    },
+    "blocked": {
+      "held": "Quelqu'un d'autre est en train de payer ce siège. Il pourrait se libérer si la personne ne termine pas.",
+      "notOnSale": "Ce siège n'est pas en vente pour ce spectacle.",
+      "partTaken": "Cette unité se vend en bloc, et une partie est déjà prise.",
+      "sold": "Ce siège est déjà vendu."
+    },
+    "cannotBook": "Ces sièges ne peuvent pas être réservés pour le moment.",
+    "changeArea": "Changer de zone ({count} zones)",
+    "conflict": {
+      "held": "{name} : retenu par un autre client",
+      "removed": "{name} : retiré de la vente",
+      "sold": "{name} : vendu",
+      "unavailable": "{name} : non disponible"
+    },
+    "conflictMessageMany": "{list}. Nous les avons retirés. Veuillez choisir à nouveau.",
+    "conflictMessageOne": "{list}. Nous l'avons retiré. Veuillez choisir à nouveau.",
+    "conflictTitleMany": "Des sièges viennent d'être pris",
+    "conflictTitleOne": "Un siège vient d'être pris",
+    "continueFailed": "Impossible de continuer",
+    "focal": {
+      "field": "Terrain",
+      "screen": "Écran",
+      "stage": "Scène"
+    },
+    "howMany": "Combien de billets?",
+    "legend": {
+      "held": "Retenu",
+      "priceZones": "Zones de prix",
+      "selected": "Choisi",
+      "sold": "Vendu",
+      "stateLabel": "Légende de l'état des sièges",
+      "zone": "{name} - {price}",
+      "zoneNotOnSale": "{name} - {price} (pas en vente)"
+    },
+    "limitMessage": "Vous pouvez choisir jusqu'à {max} sièges.",
+    "limitTitle": "Limite de sièges atteinte",
+    "list": {
+      "allSeats": "Tous les sièges",
+      "availableOnly": "Disponibles seulement",
+      "header": "{row} - {count, plural, one {# siège} other {# sièges}}",
+      "headerInSection": "{row} - {section} - {count, plural, one {# siège} other {# sièges}}",
+      "hintDeselect": "Touchez deux fois pour désélectionner ce siège",
+      "hintSelect": "Touchez deux fois pour sélectionner ce siège",
+      "none": "Aucun siège n'est disponible pour cette séance.",
+      "row": "Rangée {label}",
+      "seat": "Siège {name}",
+      "soldTogether": "{unit}, vendu en bloc",
+      "value": "{category} - {price}",
+      "valueSelected": "{category} - {price}, choisi"
+    },
+    "loadErrorTitle": "Impossible de charger le plan de salle",
+    "loading": "Chargement des sièges...",
+    "map": {
+      "label": "Plan de salle. Pincez pour zoomer, faites glisser avec deux doigts pour déplacer.",
+      "seat": "Siège {name}, {category}, {state}",
+      "seatFallback": "siège",
+      "zoomHint": "Touchez deux fois pour zoomer, ou utilisez la vue en liste."
+    },
+    "noneSelected": "Aucun siège choisi",
+    "offlineMessage": "Vous êtes hors ligne. La disponibilité des sièges nécessite une connexion.",
+    "recheckFailed": "Impossible de revérifier la disponibilité des sièges.",
+    "refresh": "Actualiser la disponibilité",
+    "refreshing": "Actualisation...",
+    "section": {
+      "notAvailable": "{name}, non disponible",
+      "placesAvailable": "{available} places sur {total} disponibles",
+      "seatsAvailable": "{available} sièges sur {total} disponibles",
+      "soldOut": "{name}, complet"
+    },
+    "selectedFree": "Sièges {names}",
+    "selectedWithNote": "Sièges {names}, {note}",
+    "state": {
+      "available": "disponible",
+      "held": "retenu par un autre client",
+      "selected": "choisi",
+      "sold": "vendu",
+      "unavailable": "non disponible"
+    },
+    "switchToList": "Passer à la vue en liste des sièges",
+    "switchToMap": "Passer au plan de salle",
+    "tapMany": "Touchez un siège et nous en choisirons {count} côte à côte.",
+    "tapOne": "Touchez un siège pour le choisir.",
+    "tapToAdd": "Touchez les sièges disponibles pour les ajouter à votre réservation.",
+    "unit": {
+      "booth": "Banquette",
+      "box": "Loge",
+      "table": "Table"
+    },
+    "unitSeat": "{unit}, siège {seat}",
+    "unitSummary": "{unit}, {n, plural, one {# siège} other {# sièges}}, vendu en bloc",
+    "upTo": "Jusqu'à {max} sièges par commande"
+  },
+  "status": {
+    "notOnSaleYet": "Les billets ne sont pas encore en vente pour cet événement."
+  },
+  "stepper": {
+    "decrease": "Réduire : {label}",
+    "increase": "Augmenter : {label}",
+    "valueText": "{value} sur un maximum de {max}"
+  }
+}

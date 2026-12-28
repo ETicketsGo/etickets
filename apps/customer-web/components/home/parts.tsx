@@ -14,6 +14,8 @@ import {
   type PublicEventCard,
   type PublicMovieCard,
   whenAlreadyFailed,
+  listingIncludesFees,
+  listingPriceWithheld,
 } from '@eticketsgo/web-kit';
 import { Link } from '@/i18n/navigation';
 import { ContentLabelBadge } from '../content-label-badge';
@@ -99,7 +101,7 @@ export function isTodayAt(iso: string | null, timeZone?: string | null): boolean
 }
 
 /**
- * "From Rs 999", "Free", or nothing.
+ * "From Rs 999", "Free", "See prices" (a US event with no honest all-in figure), or nothing.
  *
  * Nothing when the API has no price: "From -" reads as a page that failed to load. Always the
  * event's own currency; a group never mixes currencies, and its heading names the one it is in.
@@ -108,16 +110,35 @@ export function FromPrice({
   event,
   size = 'ui',
 }: {
-  event: Pick<PublicEventCard, 'fromPriceMinor' | 'currency'>;
+  event: Pick<
+    PublicEventCard,
+    | 'fromPriceMinor'
+    | 'currency'
+    | 'priceDisplayMode'
+    | 'fromPriceIncludesFees'
+    | 'fromPriceWithheld'
+  >;
   size?: 'ui' | 'figure';
 }) {
   const t = useTranslations('common.state');
   const { money } = useFormat();
-  if (event.fromPriceMinor == null) return null;
   const amount =
     size === 'figure'
       ? 'text-brand-figure-sm text-brand-ink'
       : 'text-brand-ui font-semibold text-brand-ink';
+  /*
+    A US card with no honest all-in figure shows no number at all (#785 phase 2): never the
+    ticket price alone, and never "$X + fees". The event stays bookable; its page and the
+    checkout show the total.
+  */
+  if (listingPriceWithheld(event)) {
+    return (
+      <span data-testid="price-withheld" className="text-brand-meta text-brand-ink-2">
+        {t('seePrices')}
+      </span>
+    );
+  }
+  if (event.fromPriceMinor == null) return null;
   if (event.fromPriceMinor === 0) return <span className={amount}>{t('free')}</span>;
   return (
     <span className="text-brand-meta text-brand-ink-3">
@@ -125,6 +146,13 @@ export function FromPrice({
       <span className={`whitespace-nowrap tabular-nums ${amount}`}>
         {money(event.fromPriceMinor, event.currency)}
       </span>
+      {/*
+        A US card's price is already the total with every mandatory fee in it (the API worked
+        it out, #785); the words say so. An Indian card is unchanged.
+      */}
+      {listingIncludesFees(event) ? (
+        <span data-testid="price-incl-fees"> {t('inclFees')}</span>
+      ) : null}
     </span>
   );
 }
@@ -138,7 +166,14 @@ export function PriceOrState({
   event,
   state,
 }: {
-  event: Pick<PublicEventCard, 'fromPriceMinor' | 'currency'>;
+  event: Pick<
+    PublicEventCard,
+    | 'fromPriceMinor'
+    | 'currency'
+    | 'priceDisplayMode'
+    | 'fromPriceIncludesFees'
+    | 'fromPriceWithheld'
+  >;
   state?: Buyability;
 }) {
   const common = useTranslations('common.state');
@@ -334,11 +369,15 @@ export function EventTile({
   event,
   showCity = false,
   state,
+  featured = false,
 }: {
   event: PublicEventCard;
   showCity?: boolean;
   state?: Buyability;
+  /** Labelled "Featured": the event was chosen for the rail, not found by the visitor's filters. */
+  featured?: boolean;
 }) {
+  const featuredLabel = useTranslations('home.sections')('featured');
   const place = useEventPlace();
   const when = useVenueWhen()(event.nextSessionAt, eventZone(event));
   const image = cardImage(event, 'card');
@@ -365,6 +404,11 @@ export function EventTile({
           {eventKind(event)}
           {showCity ? ` / ${place(event).city}` : ''}
         </span>
+        {featured && (
+          <span className="rounded-full bg-brand-marigold px-2 py-0.5 text-brand-ink">
+            {featuredLabel}
+          </span>
+        )}
         <ContentLabelBadge label={event.contentLabel} />
       </p>
       <h3 className="mt-1 line-clamp-2 font-brand-display text-brand-card text-brand-ink">

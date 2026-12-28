@@ -7,6 +7,7 @@ import {
 } from '@eticketsgo/shared-types';
 import { DEFAULT_LOCALE, isLocale, t, type Locale } from '@eticketsgo/i18n';
 import { sharePermission } from './share-permission';
+import { announcementText } from '../channels/transports/push-content';
 import { supportRequestText } from './support-request';
 
 /** The rendered pieces of a notification message. */
@@ -247,12 +248,126 @@ export function dateValue(locale: Locale, raw: string): string {
   });
 }
 
+/** One event's line of an organizer's daily sales summary, ready to print. */
+export interface SalesSummaryLine {
+  eventTitle: string;
+  /** "3 tickets sold, sales $120.00, refunds $20.00" in the reader's language and currency. */
+  detail: string;
+}
+
+/**
+ * The per-event lines of ORGANIZER_DAILY_SALES_SUMMARY. The payload carries minor units and a
+ * currency per line (an organization can sell in more than one), formatted here with the one
+ * shared money formatter. Anything malformed is skipped rather than printed.
+ */
+export function salesSummaryLines(locale: Locale, p: Payload): SalesSummaryLine[] {
+  const raw = Array.isArray(p.lines) ? p.lines : [];
+  const out: SalesSummaryLine[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const l = entry as Payload;
+    const tickets = Number(l.tickets) || 0;
+    const refunds = Number(l.refundsMinor) || 0;
+    const values = {
+      tickets:
+        tickets === 1
+          ? t(locale, 'emails.ORGANIZER_DAILY_SALES_SUMMARY.oneTicket')
+          : t(locale, 'emails.ORGANIZER_DAILY_SALES_SUMMARY.manyTickets', { count: tickets }),
+      sales: moneyValue(locale, l, 'grossMinor'),
+      refunds: moneyValue(locale, l, 'refundsMinor'),
+    };
+    out.push({
+      eventTitle: str(l, 'eventTitle', t(locale, 'emails.fragments.yourEvent')),
+      detail: t(
+        locale,
+        refunds > 0
+          ? 'emails.ORGANIZER_DAILY_SALES_SUMMARY.lineWithRefunds'
+          : 'emails.ORGANIZER_DAILY_SALES_SUMMARY.line',
+        values,
+      ),
+    });
+  }
+  return out;
+}
+
 /** A fragment, or nothing at all when the payload has no value for it. */
 function optional(locale: Locale, key: string, values: Record<string, unknown>): string {
   const only = Object.values(values)[0];
   return only === undefined || only === null || String(only).trim() === ''
     ? ''
     : t(locale, `emails.fragments.${key}`, values);
+}
+
+/** The lifecycle actions EVENT_LIFECYCLE_CHANGED carries; ARCHIVED when a payload does not say. */
+export const LIFECYCLE_ACTIONS = [
+  'CANCELLED',
+  'SHOW_CANCELLED',
+  'RESCHEDULED',
+  'ARCHIVED',
+  'PAUSED',
+] as const;
+export type LifecycleActionWord = (typeof LIFECYCLE_ACTIONS)[number];
+
+export function lifecycleActionOf(p: Payload): LifecycleActionWord {
+  const a = p.action;
+  return (LIFECYCLE_ACTIONS as readonly unknown[]).includes(a)
+    ? (a as LifecycleActionWord)
+    : 'ARCHIVED';
+}
+
+const EVENT_STATUS_WORDS = [
+  'DRAFT',
+  'UNDER_REVIEW',
+  'PUBLISHED',
+  'PAUSED',
+  'SOLD_OUT',
+  'CANCELLED',
+  'COMPLETED',
+  'ARCHIVED',
+];
+const ACTOR_ROLE_WORDS = [
+  'ORGANIZER_OWNER',
+  'ORGANIZER_MANAGER',
+  'CHECKIN_STAFF',
+  'ADMIN',
+  'SUPER_ADMIN',
+];
+
+/** An event status in words ("Published"), or the code made readable for one the catalogue lacks. */
+export function eventStatusWords(locale: Locale, status: string): string {
+  const code = status.trim();
+  if (EVENT_STATUS_WORDS.includes(code))
+    return t(locale, `emails.EVENT_LIFECYCLE_CHANGED.status.${code}`);
+  return code.toLowerCase().replace(/_/g, ' ');
+}
+
+/** "Asha Rao (organizer owner)": who acted, and in what role. */
+export function lifecycleActor(locale: Locale, p: Payload): string {
+  const name = str(p, 'actorName', t(locale, 'emails.fragments.anOrganizer'));
+  const code = str(p, 'actorRole');
+  const role = ACTOR_ROLE_WORDS.includes(code)
+    ? t(locale, `emails.EVENT_LIFECYCLE_CHANGED.role.${code}`)
+    : code.toLowerCase().replace(/_/g, ' ');
+  return role ? t(locale, 'emails.EVENT_LIFECYCLE_CHANGED.actor', { name, role }) : name;
+}
+
+/**
+ * The event's dates at the venue: "29 Sept 2026, 9:00 pm (IST)", or the first of them and how
+ * many more. From `schedule` (the first few dates) and `sessionCount` (all of them).
+ */
+export function lifecycleSchedule(locale: Locale, p: Payload): string {
+  const list = Array.isArray(p.schedule) ? (p.schedule as { startsAt?: unknown }[]) : [];
+  const count = Number(p.sessionCount ?? list.length) || 0;
+  const first = list[0]?.startsAt
+    ? whenValue(locale, { startsAt: list[0].startsAt, timeZone: p.timeZone })
+    : '';
+  if (!first)
+    return count === 0 && 'sessionCount' in p
+      ? t(locale, 'emails.EVENT_LIFECYCLE_CHANGED.noDates')
+      : '';
+  return count > 1
+    ? t(locale, 'emails.EVENT_LIFECYCLE_CHANGED.moreDates', { first, count: count - 1 })
+    : first;
 }
 
 const TRANSFER_FAILURE_CODES = [
@@ -638,6 +753,19 @@ const BUILDERS: Partial<Record<NotificationType, Builder>> = {
     };
   },
 
+  [NotificationType.ORGANIZATION_CHANGES_REQUESTED]: (l, p) => {
+    const organization = str(p, 'organizationName', t(l, 'emails.fragments.yourOrganization'));
+    return {
+      subject: t(l, 'emails.ORGANIZATION_CHANGES_REQUESTED.subject', { organization }),
+      body: t(l, 'emails.ORGANIZATION_CHANGES_REQUESTED.body', {
+        organization,
+        // Each item with what to change: "Your address: add your flat number." A request that
+        // names nothing would leave the organizer guessing, which is the chase this replaces.
+        corrections: str(p, 'corrections', ''),
+      }),
+    };
+  },
+
   [NotificationType.ORGANIZATION_REJECTED]: (l, p) => {
     const organization = str(p, 'organizationName', t(l, 'emails.fragments.yourOrganization'));
     return {
@@ -684,6 +812,33 @@ const BUILDERS: Partial<Record<NotificationType, Builder>> = {
     return {
       subject: t(l, 'emails.EVENT_NOT_SELLABLE.subject', { event }),
       body: t(l, 'emails.EVENT_NOT_SELLABLE.body', { event, reason: endSentence(reason) }),
+    };
+  },
+
+  /*
+    The platform team's copy of what an organizer did to an event they reviewed. One subject per
+    action, because a reviewer triages from the inbox; the body names who did it, in what role,
+    the status it left and the reason, in the venue's own time.
+  */
+  [NotificationType.EVENT_LIFECYCLE_CHANGED]: (l, p) => {
+    const action = lifecycleActionOf(p);
+    const event = str(p, 'eventTitle', t(l, 'emails.fragments.anEvent'));
+    const reason = str(p, 'reason').trim();
+    const at = (key: string) =>
+      str(p, key) ? whenValue(l, { startsAt: p[key], timeZone: p.timeZone }) : '';
+    return {
+      subject: t(l, `emails.EVENT_LIFECYCLE_CHANGED.subject_${action}`, { event }),
+      body: t(l, `emails.EVENT_LIFECYCLE_CHANGED.body_${action}`, {
+        actor: lifecycleActor(l, p),
+        organization: str(p, 'organizationName', t(l, 'emails.fragments.anOrganization')),
+        event,
+        from: eventStatusWords(l, str(p, 'previousStatus')),
+        to: eventStatusWords(l, str(p, 'newStatus')),
+        reason: reason ? t(l, 'emails.fragments.reason', { reason: cleanReason(reason) }) : '',
+        when: at('startsAt'),
+        was: at('previousStartsAt'),
+        now: at('startsAt'),
+      }),
     };
   },
 
@@ -879,6 +1034,31 @@ const BUILDERS: Partial<Record<NotificationType, Builder>> = {
     };
   },
 
+  /*
+    Who pays the processing fee on the refunds, and why: the organizer's fault (b), ETicketsGo
+    (c, or d with ETicketsGo chosen), or the organizer by the admin's choice (d). The buyers are
+    refunded in full in every case, and the body says so.
+  */
+  [NotificationType.EVENT_CANCELLED_BY_ADMIN]: (l, p) => {
+    const event = str(p, 'eventTitle', t(l, 'emails.fragments.yourEvent'));
+    const date = str(p, 'date');
+    const cost =
+      str(p, 'costBearer') === 'PLATFORM'
+        ? 'costPlatform'
+        : str(p, 'responsibility') === 'ADMIN_ORGANIZER_FAULT'
+          ? 'costOrganizerFault'
+          : 'costOrganizerOther';
+    return {
+      subject: t(l, 'emails.EVENT_CANCELLED_BY_ADMIN.subject', { event }),
+      body: t(l, 'emails.EVENT_CANCELLED_BY_ADMIN.body', {
+        event,
+        when: date ? t(l, 'emails.EVENT_CANCELLED_BY_ADMIN.when', { date }) : '',
+        reason: optional(l, 'reason', { reason: cleanReason(str(p, 'reason')) }),
+        cost: t(l, `emails.EVENT_CANCELLED_BY_ADMIN.${cost}`),
+      }),
+    };
+  },
+
   [NotificationType.EVENT_RESUMED_BY_ADMIN]: (l, p) => {
     const event = str(p, 'eventTitle', t(l, 'emails.fragments.yourEvent'));
     return {
@@ -980,6 +1160,64 @@ const BUILDERS: Partial<Record<NotificationType, Builder>> = {
       reference: str(p, 'reference'),
     }),
   }),
+
+  /*
+    "How was it?" The sentence names the event and, when known, the organizer; the five rating
+    links and the unsubscribe link are laid out by the email view, never put in the sentence.
+  */
+  [NotificationType.FEEDBACK_REQUEST]: (l, p) => {
+    const event = str(p, 'eventTitle', t(l, 'emails.fragments.yourEvent'));
+    const organizer = str(p, 'organizationName').trim();
+    return {
+      subject: t(l, 'emails.FEEDBACK_REQUEST.subject', { event }),
+      body: organizer
+        ? t(l, 'emails.FEEDBACK_REQUEST.bodyWithOrganizer', { event, organizer })
+        : t(l, 'emails.FEEDBACK_REQUEST.body', { event }),
+    };
+  },
+
+  /*
+    An administrator's own words to one person, already merged with their name by the sender
+    (retention/admin-message.service.ts). Nothing is added to the sentence: the layout carries the
+    branding, the footer says who wrote and why.
+  */
+  /*
+    "New from {organizer}": the fixed words from push-content.ts, never anything else. Push only;
+    the browser push reads subject and body, so they are the same two lines the phone shows.
+  */
+  [NotificationType.ORGANIZER_ANNOUNCEMENT]: (l, p) => {
+    const { title, body } = announcementText(p, l);
+    return { subject: title, body };
+  },
+
+  [NotificationType.ADMIN_MESSAGE]: (l, p) => ({
+    subject: str(p, 'subject', t(l, 'emails.ADMIN_MESSAGE.subject')),
+    body: str(p, 'body', t(l, 'emails.ADMIN_MESSAGE.body')),
+  }),
+
+  /*
+    Yesterday's sales. The subject names the day (the organization's own calendar day, sent as
+    YYYY-MM-DD); the sentence lists each event so the in-app inbox is complete without the email's
+    table.
+  */
+  [NotificationType.ORGANIZER_DAILY_SALES_SUMMARY]: (l, p) => {
+    const day = dateValue(l, str(p, 'day'));
+    const lines = salesSummaryLines(l, p)
+      .map((line) => `${line.eventTitle}: ${line.detail}`)
+      .join('; ');
+    return {
+      subject: t(l, 'emails.ORGANIZER_DAILY_SALES_SUMMARY.subject', { day }),
+      body: t(l, 'emails.ORGANIZER_DAILY_SALES_SUMMARY.body', {
+        day,
+        lines,
+        organization: str(
+          p,
+          'organizationName',
+          t(l, 'emails.ORGANIZER_DAILY_SALES_SUMMARY.yourOrganization'),
+        ),
+      }),
+    };
+  },
 
   [NotificationType.EVENT_REJECTED]: (l, p) => {
     const event = str(p, 'eventTitle', t(l, 'emails.fragments.yourEvent'));

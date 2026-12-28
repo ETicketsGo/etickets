@@ -88,6 +88,7 @@ export class PushChannel implements NotificationChannel {
           userId: msg.userId,
           permissionStatus: { not: 'denied' },
           provider: { not: 'apns' },
+          disabled: false,
         },
         select: { token: true },
       })

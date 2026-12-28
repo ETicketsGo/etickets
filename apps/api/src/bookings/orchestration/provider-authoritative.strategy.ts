@@ -450,6 +450,7 @@ export class ProviderAuthoritativeStrategy implements OnModuleInit {
           items: request.items,
           buyerName: request.buyerName ?? '',
           buyerEmail: request.buyerEmail ?? '',
+          buyerPhone: request.buyerPhone,
           couponCode: request.couponCode,
         } as never,
         request.idempotencyKey,

@@ -25,6 +25,9 @@ struct Endpoint<Response: Decodable & Sendable>: Sendable {
     var isAuthFlow = false
 }
 
+/// A success with no body (204), e.g. DELETE /users/me/saved-events/:id.
+struct NoContent: Decodable, Sendable {}
+
 /// The API's error body, produced by the global AllExceptionsFilter
 /// (apps/api/src/common/all-exceptions.filter.ts; `ApiError` in packages/shared-types).
 /// Validation failures carry `details.fields`: field name → messages (common/zod-validation.pipe.ts).
@@ -226,6 +229,8 @@ final class APIClient: Sendable {
     private func decode<Response>(_ endpoint: Endpoint<Response>, data: Data, http: HTTPURLResponse) throws -> Response {
         switch http.statusCode {
         case 200..<300:
+            // 204 and other empty successes, for endpoints that answer with nothing.
+            if data.isEmpty, let none = NoContent() as? Response { return none }
             if Response.self == HTMLDocument.self, let page = HTMLDocument(html: String(decoding: data, as: UTF8.self)) as? Response {
                 return page
             }

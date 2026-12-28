@@ -254,6 +254,12 @@ export const EVENT_POLICY: Partial<Record<NotificationType, EventPolicy>> = {
     urgency: 'IMPORTANT',
     guaranteed: [E, A],
   },
+  // Their event is cancelled and their payout may carry the processing fee: same weight.
+  [NotificationType.EVENT_CANCELLED_BY_ADMIN]: {
+    channels: [E, A],
+    urgency: 'IMPORTANT',
+    guaranteed: [E, A],
+  },
 
   /*
     The plan payment failed. Email and the console, like every other message about the
@@ -338,6 +344,47 @@ export const EVENT_POLICY: Partial<Record<NotificationType, EventPolicy>> = {
     channels: [E],
     urgency: 'ROUTINE',
     guaranteed: [E],
+  },
+  /*
+    "How was it?": email, and push for a signed-in buyer with a registered device. The rating
+    buttons and unsubscribe link only make sense in an email, so email stays the record and the
+    guaranteed channel; the push is a nudge that opens the event page. No SMS. The sender asks for
+    `email` (and `push` for an account) explicitly, so the inbox row the policy layer adds is
+    never written. The same opt-out and the same intent key gate both channels.
+  */
+  [NotificationType.FEEDBACK_REQUEST]: {
+    channels: [E, P],
+    urgency: 'ROUTINE',
+    guaranteed: [E],
+  },
+  /*
+    An administrator's personal message: email only. It is a written letter to one person, and
+    the sender asks for `email` explicitly, so no inbox row or push is added.
+  */
+  [NotificationType.ADMIN_MESSAGE]: {
+    channels: [E],
+    urgency: 'ROUTINE',
+    guaranteed: [E],
+  },
+  /*
+    Yesterday's sales, to the people who run the organization: email and the console inbox,
+    never push or SMS. Nothing is guaranteed: this is a courtesy summary and each person can
+    turn it off entirely (channel by channel) in their notification preferences. The sender asks
+    for `email` and `in_app` explicitly.
+  */
+  [NotificationType.ORGANIZER_DAILY_SALES_SUMMARY]: {
+    channels: [E, A],
+    urgency: 'ROUTINE',
+    guaranteed: [],
+  },
+  /*
+    "New from {organizer}": push only, nothing guaranteed, so the per-type switch in the app
+    turns it off completely. No email (organizer email has campaigns), no inbox row, no SMS.
+  */
+  [NotificationType.ORGANIZER_ANNOUNCEMENT]: {
+    channels: [P],
+    urgency: 'ROUTINE',
+    guaranteed: [],
   },
 };
 

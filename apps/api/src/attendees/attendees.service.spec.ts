@@ -335,4 +335,73 @@ describe('AttendeesService', () => {
       expect(JSON.stringify(res)).not.toContain('Fran Friend');
     });
   });
+
+  /*
+    A cancelled show's ticket stays ACTIVE until its refund runs, but admits nobody. Older app
+    versions and direct API calls must not be able to pass it on.
+  */
+  describe('a ticket for a cancelled show', () => {
+    const event = (over: Record<string, unknown> = {}) => ({
+      title: 'Kalki',
+      status: 'PUBLISHED',
+      cancelledAt: null,
+      ...over,
+    });
+    const cases: Array<[string, Record<string, unknown>]> = [
+      ['the show was cancelled', { status: 'CANCELLED', event: event() }],
+      ['the event was cancelled', { status: 'SCHEDULED', event: event({ status: 'CANCELLED' }) }],
+      [
+        'the cancelled event was later archived',
+        { status: 'SCHEDULED', event: event({ status: 'ARCHIVED', cancelledAt: new Date() }) },
+      ],
+    ];
+    const REFUSED = /show was cancelled, so its ticket cannot be assigned or transferred/i;
+
+    it.each(cases)('cannot be assigned when %s', async (_l, eventSession) => {
+      const { svc, prisma } = setup({ ticket: ticketRow({ eventSession }) });
+      await expect(svc.assign(OWNER, 'tk1', { name: 'x', email: 'x@e.test' })).rejects.toThrow(
+        REFUSED,
+      );
+      expect(prisma.ticket.update).not.toHaveBeenCalled();
+    });
+
+    it.each(cases)('cannot be invited or transferred when %s', async (_l, eventSession) => {
+      const { svc, state } = setup({ ticket: ticketRow({ eventSession }) });
+      await expect(svc.invite(OWNER, 'tk1', { email: 'r@e.test' } as never)).rejects.toThrow(
+        REFUSED,
+      );
+      await expect(svc.transfer(OWNER, 'tk1', { email: 'r@e.test' } as never)).rejects.toThrow(
+        REFUSED,
+      );
+      expect(state.inviteCreate).toBeUndefined();
+    });
+
+    it('cannot be taken over through a transfer link made before the cancellation', async () => {
+      const invite = {
+        id: 'inv1',
+        ticketId: 'tk1',
+        organizationId: 'org1',
+        kind: 'TRANSFER',
+        permission: 'TRANSFER',
+        status: 'PENDING',
+        email: 'rec@e.test',
+        expiresAt: new Date(Date.now() + 3_600_000),
+      };
+      const { svc, prisma, state } = setup({ invite });
+      (prisma.ticket.findUnique as jest.Mock).mockResolvedValue(
+        ticketRow({ eventSession: { status: 'CANCELLED', event: event() } }),
+      );
+      await expect(svc.accept(RECIPIENT, 'raw-token')).rejects.toThrow(REFUSED);
+      expect(state.ticketUpdate).toBeUndefined();
+    });
+
+    it('can still be assigned while the show goes ahead', async () => {
+      const { svc } = setup({
+        ticket: ticketRow({ eventSession: { status: 'SCHEDULED', event: event() } }),
+      });
+      await expect(
+        svc.assign(OWNER, 'tk1', { name: 'x', email: 'x@e.test' }),
+      ).resolves.toBeDefined();
+    });
+  });
 });

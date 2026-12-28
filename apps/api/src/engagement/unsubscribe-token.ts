@@ -31,7 +31,10 @@ export interface UnsubscribeClaims {
   scope: UnsubscribeScope;
   /** Required for scope `organizer`, absent for `global`. */
   organizationId: string | null;
-  /** MARKETING_EMAIL for global; an organizer purpose, or ALL, for organizer scope. */
+  /**
+   * MARKETING_EMAIL or FEEDBACK_REQUESTS for global; an organizer purpose, or ALL, for
+   * organizer scope.
+   */
   purpose: string;
 }
 
@@ -81,7 +84,12 @@ export function unsubscribeKey(config: Pick<ConfigService, 'get'>): Buffer {
 function validClaims(c: UnsubscribeClaims): boolean {
   if (!c.email || !c.email.includes('@')) return false;
   if (c.scope === 'global') {
-    return c.purpose === ConsentPurpose.MARKETING_EMAIL && !c.organizationId;
+    // Platform-wide: all ETicketsGo marketing, or only the "How was it?" emails.
+    return (
+      (c.purpose === ConsentPurpose.MARKETING_EMAIL ||
+        c.purpose === ConsentPurpose.FEEDBACK_REQUESTS) &&
+      !c.organizationId
+    );
   }
   if (c.scope === 'organizer') {
     return (

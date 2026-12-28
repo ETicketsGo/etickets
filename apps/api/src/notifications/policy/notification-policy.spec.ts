@@ -288,3 +288,42 @@ describe('the deferred channel', () => {
 function resolver_(opts: Parameters<typeof resolver>[0] = {}) {
   return resolver(opts);
 }
+
+describe('the "How was it?" request: email plus push for a signed-in buyer', () => {
+  const asked = ['email', 'push'];
+
+  it('sends on email and push, with email as the guaranteed record', async () => {
+    const { resolver: r } = resolver();
+    const out = await r.resolve({
+      type: NotificationType.FEEDBACK_REQUEST,
+      recipient: RECIPIENT,
+      requested: asked,
+      known,
+    });
+    expect(out.channels).toEqual(['email', 'push']);
+    expect(EVENT_POLICY[NotificationType.FEEDBACK_REQUEST]?.guaranteed).toEqual(['email']);
+  });
+
+  it('drops push, keeps email, when the buyer switched push off for this type', async () => {
+    const { resolver: r } = resolver({ disabled: ['push'] });
+    const out = await r.resolve({
+      type: NotificationType.FEEDBACK_REQUEST,
+      recipient: RECIPIENT,
+      requested: asked,
+      known,
+    });
+    expect(out.channels).toEqual(['email']);
+    expect(out.removed).toEqual([{ channel: 'push', reason: 'preference' }]);
+  });
+
+  it('a guest (email only, as the sweep asks) never gets a push or an inbox row', async () => {
+    const { resolver: r } = resolver();
+    const out = await r.resolve({
+      type: NotificationType.FEEDBACK_REQUEST,
+      recipient: { userId: null, email: 'guest@example.test' },
+      requested: ['email'],
+      known,
+    });
+    expect(out.channels).toEqual(['email']);
+  });
+});

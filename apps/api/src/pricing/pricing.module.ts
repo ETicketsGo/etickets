@@ -13,6 +13,7 @@ import { CinemaPricingPolicyService } from './cinema-policy/cinema-pricing-polic
 import { SaleEligibilityService } from './cinema-policy/sale-eligibility.service';
 import { PublicFeesService } from './public-fees.service';
 import { PublicFeesController } from './public-fees.controller';
+import { ProcessingFeeSettingsService } from './processing-fee-settings.service';
 
 @Module({
   imports: [TaxModule],
@@ -20,6 +21,7 @@ import { PublicFeesController } from './public-fees.controller';
   controllers: [PublicFeesController],
   providers: [
     PublicFeesService,
+    ProcessingFeeSettingsService, // the payment processing fee rate per market
     PricingService, // fee calculation (unchanged)
     FeePolicyResolver, // platform fee overrides and waivers, for live and advertised prices
     AdvertisedPriceService, // what a LISTING advertises, per PRICE_DISPLAY_MODE
@@ -32,6 +34,7 @@ import { PublicFeesController } from './public-fees.controller';
   ],
   exports: [
     PricingService,
+    ProcessingFeeSettingsService,
     FeePolicyResolver,
     PricingStrategiesService,
     AdvertisedPriceService,

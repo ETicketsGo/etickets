@@ -18,6 +18,8 @@ const REPLY_TO_TYPES: ReadonlySet<NotificationType> = new Set<NotificationType>(
   NotificationType.SUPPORT_REQUEST_RECEIVED,
   // Reply-To is the support mailbox, so a reply to "we have your message" reaches a person.
   NotificationType.SUPPORT_REQUEST_ACKNOWLEDGED,
+  // Reply-To is the support mailbox, so a person can answer an administrator's letter.
+  NotificationType.ADMIN_MESSAGE,
 ]);
 
 /**

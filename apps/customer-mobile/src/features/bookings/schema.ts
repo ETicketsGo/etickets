@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { paginationMetaSchema } from '@/features/discovery/schema';
+import { t } from '@/i18n';
 
 /**
  * Runtime contract for the customer's own bookings and tickets.
@@ -11,6 +12,20 @@ import { paginationMetaSchema } from '@/features/discovery/schema';
 
 /** Money on the wire is ALWAYS integer minor units. Never divide before formatting. */
 const minor = z.number().int();
+
+/**
+ * Set by the API when the show (or the whole event) was cancelled: `scope` is SHOW or EVENT,
+ * `refund` where the money stands (booking reads only). The booking stays CONFIRMED and its
+ * tickets ACTIVE until the refund runs, so this is the only sign of it.
+ *
+ * Optional, and never fatal: the PROD API before this change does not send it, and then the
+ * app behaves exactly as it did. Strings rather than enums so a value from a newer API does not
+ * fail the parse of the whole list; `.catch(null)` drops a malformed one.
+ */
+const showCancellationSchema = z
+  .object({ scope: z.string(), refund: z.string().nullish() })
+  .nullish()
+  .catch(null);
 
 export const bookingSchema = z.object({
   id: z.string(),
@@ -38,6 +53,7 @@ export const bookingSchema = z.object({
   event: z.object({ title: z.string(), slug: z.string() }),
   eventSession: z.object({ startsAt: z.string() }),
   _count: z.object({ tickets: z.number() }),
+  showCancellation: showCancellationSchema,
 });
 
 /**
@@ -58,21 +74,78 @@ export const bookingDetailSchema = bookingSchema.omit({ _count: true }).extend({
     attendanceMode: z.string().nullish(),
   }),
   payment: z.object({ status: z.string(), provider: z.string().nullish() }).nullish(),
-  tickets: z.array(z.object({ id: z.string() })).default([]),
+  tickets: z.array(z.object({ id: z.string(), status: z.string().nullish() })).default([]),
   /** What was ordered. Tickets are issued only once paid, so an unpaid booking has none. */
-  items: z.array(z.object({ kind: z.string().nullish(), quantity: z.number() })).nullish(),
+  items: z
+    .array(
+      z.object({
+        kind: z.string().nullish(),
+        quantity: z.number(),
+        label: z.string().nullish(),
+        ticketType: z.object({ name: z.string() }).nullish(),
+        /** Present on an add-on line (kind ADDON). */
+        addOn: z.object({ name: z.string(), type: z.string().nullish() }).nullish(),
+        bundle: z.object({ name: z.string() }).nullish(),
+      }),
+    )
+    .nullish(),
+  /**
+   * An online event's join link. The API sends it only to a holder who is still entitled
+   * (confirmed, or partly refunded with a ticket left). Anything but https is dropped here too.
+   */
+  onlineAccess: z
+    .object({
+      joinUrl: z.string().refine((u) => u.startsWith('https://'), 'https only'),
+      instructions: z.string().nullish(),
+    })
+    .nullish()
+    .catch(null),
 });
 
 /**
  * How many tickets a booking is for. Counted from what was ORDERED: an unpaid booking said
  * "Tickets 0" because tickets are issued only after payment (seen on QA, 2026-10-24). Add-ons
- * are not tickets. Falls back to the issued tickets when the order lines are not sent.
+ * are not tickets; a bundle's
+ * ticket lines are. Falls back to the issued tickets when the order lines are not sent.
  */
 export function ticketCount(booking: Pick<BookingDetail, 'items' | 'tickets'>): number {
   const ordered = (booking.items ?? [])
-    .filter((i) => (i.kind ?? 'TICKET') === 'TICKET')
+    // A bundle's tickets are stored as kind BUNDLE lines that carry a ticket type.
+    .filter((i) => {
+      const kind = i.kind ?? 'TICKET';
+      return kind === 'TICKET' || (kind === 'BUNDLE' && !!i.ticketType);
+    })
     .reduce((sum, i) => sum + i.quantity, 0);
   return ordered > 0 ? ordered : booking.tickets.length;
+}
+
+/** What a line of the order is called: its own label, else whatever it is an instance of. */
+export function orderItemName(item: NonNullable<BookingDetail['items']>[number]): string {
+  return item.label ?? item.ticketType?.name ?? item.addOn?.name ?? item.bundle?.name ?? '';
+}
+
+/** The add-ons on a booking, by name and quantity: what the confirmation lists beside the tickets. */
+export function addOnItems(
+  booking: Pick<BookingDetail, 'items'>,
+): { name: string; quantity: number }[] {
+  return (booking.items ?? [])
+    .filter((i) => (i.kind ?? '').toUpperCase() === 'ADDON' || (!i.kind && i.addOn))
+    .map((i) => ({
+      name: orderItemName(i) || t('mobileBooking.checkout.addOn'),
+      quantity: i.quantity,
+    }));
+}
+
+/** The bundles on a booking, by name and quantity, as the website's confirmation lists them. */
+export function bundleItems(
+  booking: Pick<BookingDetail, 'items'>,
+): { name: string; quantity: number }[] {
+  return (booking.items ?? [])
+    .filter((i) => (i.kind ?? '').toUpperCase() === 'BUNDLE' || (!i.kind && i.bundle))
+    .map((i) => ({
+      name: orderItemName(i) || t('mobileBooking.checkout.bundle'),
+      quantity: i.quantity,
+    }));
 }
 
 /**
@@ -85,15 +158,17 @@ export function ticketCount(booking: Pick<BookingDetail, 'items' | 'tickets'>): 
  */
 export function amountLabel(
   booking: Pick<BookingDetail, 'status' | 'payment' | 'totalMinor'>,
-): 'Paid' | 'Total' {
-  if (booking.totalMinor <= 0) return 'Total';
+): string {
+  const paid = t('mobileBooking.amount.paid');
+  const total = t('mobileBooking.amount.total');
+  if (booking.totalMinor <= 0) return total;
   const moved = ['SUCCEEDED', 'REFUNDED', 'PARTIALLY_REFUNDED'];
   if (booking.payment) {
-    return moved.includes(booking.payment.status.toUpperCase()) ? 'Paid' : 'Total';
+    return moved.includes(booking.payment.status.toUpperCase()) ? paid : total;
   }
   return ['CONFIRMED', 'REFUNDED', 'PARTIALLY_REFUNDED'].includes(booking.status.toUpperCase())
-    ? 'Paid'
-    : 'Total';
+    ? paid
+    : total;
 }
 
 export const bookingPageSchema = z.object({
@@ -154,6 +229,14 @@ export const ticketSchema = z.object({
   attendeeName: z.string().nullable(),
   ownedByViewer: z.boolean(),
   assignedToViewer: z.boolean(),
+  /**
+   * The ticket has been transferred to someone else (an accepted transfer link). The giver still
+   * sees it, as "Transferred", and the API withholds its code from them. Optional: an older API
+   * did not send it.
+   */
+  transferred: z.boolean().nullish(),
+  /** Set when the show (or its event) was cancelled; the API then sends no code. Optional. */
+  showCancellation: showCancellationSchema,
 });
 
 export type Booking = z.infer<typeof bookingSchema>;
@@ -230,19 +313,19 @@ export function canPresentTicket(ticket: { qrToken?: string | null }): boolean {
 export function bookingStatusLabel(status: string): string {
   switch (status.toUpperCase()) {
     case 'CONFIRMED':
-      return 'Confirmed';
+      return t('common.status.CONFIRMED');
     case 'PENDING_PAYMENT':
-      return 'Waiting for payment';
+      return t('mobileBooking.status.PENDING_PAYMENT');
     case 'PARTIALLY_REFUNDED':
-      return 'Partly refunded';
+      return t('mobileBooking.status.PARTIALLY_REFUNDED');
     case 'REFUNDED':
-      return 'Refunded';
+      return t('common.status.REFUNDED');
     case 'CANCELLED':
-      return 'Cancelled';
+      return t('common.status.CANCELLED');
     case 'EXPIRED':
-      return 'Expired';
+      return t('common.status.EXPIRED');
     case 'DISPUTED':
-      return 'Payment disputed';
+      return t('mobileBooking.status.DISPUTED');
     default:
       return status;
   }
@@ -264,20 +347,43 @@ export function ticketState(status: string): {
 } {
   switch (status.toUpperCase()) {
     case 'ACTIVE':
-      return { label: 'Valid', tone: 'success', showCode: true };
+      return { label: t('mobileBooking.ticket.valid'), tone: 'success', showCode: true };
     case 'CHECKED_IN':
-      return { label: 'Checked in', tone: 'neutral', showCode: false };
+      return { label: t('common.ticketStatus.CHECKED_IN'), tone: 'neutral', showCode: false };
     case 'TRANSFERRED':
-      return { label: 'Transferred', tone: 'neutral', showCode: false };
+      return { label: t('common.ticketStatus.TRANSFERRED'), tone: 'neutral', showCode: false };
     case 'CANCELLED':
-      return { label: 'Cancelled', tone: 'error', showCode: false };
+      return { label: t('common.ticketStatus.CANCELLED'), tone: 'error', showCode: false };
     case 'REFUNDED':
-      return { label: 'Refunded', tone: 'error', showCode: false };
+      return { label: t('common.ticketStatus.REFUNDED'), tone: 'error', showCode: false };
     case 'VOID':
-      return { label: 'Void', tone: 'error', showCode: false };
+      return { label: t('common.ticketStatus.VOID'), tone: 'error', showCode: false };
     default:
       // A status this build does not know. Show it as itself and do not offer a code
       // the gate may refuse.
       return { label: status, tone: 'neutral', showCode: false };
   }
+}
+
+/**
+ * What the screens say about a cancelled show, or null when it goes ahead (or the API did not
+ * say: an older server). Two separate facts, as the website shows them: the show was cancelled
+ * and the ticket cannot be used, and - on a booking - where the refund stands.
+ */
+export function cancelledShow(subject: {
+  showCancellation?: { scope: string; refund?: string | null } | null;
+}): { title: string; noEntry: string; refund: string | null } | null {
+  const c = subject.showCancellation;
+  if (!c) return null;
+  const scope = c.scope.toUpperCase() === 'EVENT' ? 'EVENT' : 'SHOW';
+  const refund = c.refund ? c.refund.toUpperCase() : null;
+  const known = ['NOT_STARTED', 'REQUESTED', 'IN_PROGRESS', 'REFUNDED', 'NOT_DUE'];
+  return {
+    title: t(`common.showCancellation.${scope}`),
+    noEntry: t('common.showCancellation.noEntry'),
+    refund:
+      refund && known.includes(refund)
+        ? `${t('common.showCancellation.refundLabel')}: ${t(`common.showCancellation.refund.${refund}`)}`
+        : null,
+  };
 }

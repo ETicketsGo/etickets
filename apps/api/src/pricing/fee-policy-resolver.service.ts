@@ -37,6 +37,18 @@ export class FeePolicyResolver {
   }
 
   /**
+   * Every ACTIVE policy, newest first: for a listing that prices many events at once and picks
+   * each one's policy with `selectFeePolicy` (the same precedence `resolve` applies), instead of
+   * one query per card.
+   */
+  async allActive(): Promise<FeePolicyRow[]> {
+    return this.prisma.platformFeePolicy.findMany({
+      where: { status: 'ACTIVE' },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  /**
    * A policy by id, whatever its status now - for re-pricing a booking under the terms it was
    * snapshotted with. Terms never change after creation, so this is what the booking meant.
    */

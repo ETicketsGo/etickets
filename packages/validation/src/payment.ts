@@ -40,6 +40,22 @@ export const razorpayLinkAccountSchema = z.object({
 });
 export type RazorpayLinkAccountInput = z.infer<typeof razorpayLinkAccountSchema>;
 
+/**
+ * The one form an India organizer fills in for automatic payouts. Everything else (legal name,
+ * legal form, address, contacts, GSTIN/PAN, bank account) is read from what they already saved;
+ * the API checks PAN formats and which fields their legal form needs.
+ */
+export const razorpayLinkedAccountFormSchema = z.object({
+  category: z.string().trim().min(2).max(60),
+  subcategory: z.string().trim().min(2).max(80),
+  businessPan: z.string().trim().max(12).nullish(),
+  stakeholderName: z.string().trim().min(2, 'Enter the name as it is on the PAN card.').max(255),
+  stakeholderEmail: z.string().trim().email('Enter a valid email.').max(255),
+  stakeholderPan: z.string().trim().max(12).nullish(),
+  acceptTerms: z.boolean(),
+});
+export type RazorpayLinkedAccountFormInput = z.infer<typeof razorpayLinkedAccountFormSchema>;
+
 // ─── Admin settlement actions ───
 
 // Approve carries no body beyond the id path param.

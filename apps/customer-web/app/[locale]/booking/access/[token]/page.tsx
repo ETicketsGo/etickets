@@ -21,6 +21,7 @@ import { GuestBookingSummary, GuestTickets } from '@/components/guest-booking-vi
 import { GuestClaimCard, GuestInvoiceCard, GuestRefundCard } from '@/components/guest-self-service';
 import { guestTokenFor, isGuestBooking } from '@/lib/guest-session';
 import { useMounted } from '@/lib/use-mounted';
+import { OnlineJoinPanel } from '@/components/online-join-panel';
 
 /**
  * The page an emailed booking link opens.
@@ -113,6 +114,9 @@ export default function BookingAccessPage() {
 
         <GuestBookingSummary view={view} />
 
+        {/* The join link of an online event; the link proved this reader holds the booking. */}
+        <OnlineJoinPanel access={view.onlineAccess} />
+
         {confirmed ? (
           <>
             <GuestTickets view={view} printHref={`/booking/access/${token}/print`} />
@@ -126,11 +130,17 @@ export default function BookingAccessPage() {
             of until the page offered it.
           */}
             <GuestInvoiceCard token={token} emailMasked={view.buyer.emailMasked} />
-            <GuestRefundCard
-              token={token}
-              emailMasked={view.buyer.emailMasked}
-              paid={view.totals.totalMinor > 0}
-            />
+            {/*
+              A cancelled show's refund is opened for the buyer; the summary above says where it
+              stands. Offering to ask for one beside it invited a second request.
+            */}
+            {!view.showCancellation && (
+              <GuestRefundCard
+                token={token}
+                emailMasked={view.buyer.emailMasked}
+                paid={view.totals.totalMinor > 0}
+              />
+            )}
             {/*
             The access token proves the claim here. This booking's own anonymous session goes
             with it when this browser is the one that bought it, which costs nothing and is what

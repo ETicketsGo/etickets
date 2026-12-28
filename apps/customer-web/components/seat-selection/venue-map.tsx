@@ -14,6 +14,7 @@ export type StoreVenueMapProps = Omit<VenueMapProps, 'labels' | 'appearance'>;
  */
 export function StoreVenueMap(props: StoreVenueMapProps) {
   const s = useTranslations('storefront.seats');
+  const noPrice = useTranslations('storefront.event')('priceAtCheckout');
   return (
     <VenueMap
       appearance="stage"
@@ -43,7 +44,8 @@ export function StoreVenueMap(props: StoreVenueMapProps) {
           OTHER: s('landmarkOther'),
         },
         listLead: s('venueListLead'),
-        priceFrom: (price) => s('venuePriceFrom', { price }),
+        // A price with no all-in figure is the words "Price shown at checkout": no "From".
+        priceFrom: (price) => (price === noPrice ? price : s('venuePriceFrom', { price })),
         unplacedLead: s('venueUnplacedLead'),
         describe: ({ name, soldOut, available, total, standing, price }) =>
           soldOut

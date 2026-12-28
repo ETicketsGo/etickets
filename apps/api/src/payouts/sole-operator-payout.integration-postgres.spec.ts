@@ -13,8 +13,8 @@ import { PrismaService } from '../prisma/prisma.service';
  * Founder-operated payouts: the one exception to "the verifier may not pay"
  * (docs/go-live/FOUNDER-OPERATED-CONTROLS.md), with SOLE_OPERATOR_MODE=on.
  *
- * Real HTTP, real signed tokens, the real guards, a real database. The 48-hour wait is
- * simulated by moving `verifiedAt` back in the database; every other step goes through the API.
+ * Real HTTP, real signed tokens, the real guards, a real database. There is no waiting period
+ * (owner policy 2026-12-15); every step goes through the API.
  * MFA step-up is dormant on APP_ENV=LOCAL and is proven on QA instead.
  */
 
@@ -235,7 +235,7 @@ describe('integration-real-postgres: sole-operator payouts', () => {
       reason: 'This is not our account',
     });
   };
-  /** The 48 hours, simulated: verification moved back in time. Nothing else changes. */
+  /** Verification moved back in time. Kept so the older scenarios read as before; no rule needs it now. */
   const age = async (o: Org) => {
     const acc = await account(o);
     await prisma.organizerPayoutAccount.update({
@@ -248,76 +248,44 @@ describe('integration-real-postgres: sole-operator payouts', () => {
     over: Partial<{
       reference: string;
       amountConfirmedMinor: number;
-      soleOperatorAttestation: boolean;
     }> = {},
     actor: Actor = 'founder',
   ) =>
     call(actor, 'POST', `/admin/payouts/${id}/pay`, {
       reference: 'UTR-SOLO-1',
       amountConfirmedMinor: 10_000,
-      soleOperatorAttestation: true,
       ...over,
     });
 
-  it('o1: refused until the organizer confirms and 48 hours pass; then paid, marked, audited', async () => {
+  it('o1: paid straight after verification with evidence (no wait, no organizer re-confirmation); marked, audited', async () => {
     if (skip()) return;
     expect((await save('o1', NUMBER_1)).status).toBe(201);
     expect((await verify('founder', 'o1')).status).toBe(201);
     const acc = await account('o1');
     expect(acc.verifiedByUserId).toBe(ids.founder);
     expect(acc.verificationMethod).toBe('PENNY_DROP');
+    expect(acc.ownerConfirmedAt).toBeNull();
     const p = await newPayout('o1');
 
-    // No organizer confirmation, and the 48 hours have not passed.
-    let res = await soloPay(p.id);
-    expect(res.status).toBe(403);
-    expect(res.body.code).toBe('SEPARATION_OF_DUTIES');
-    expect(res.body.details.rule).toBe('VERIFIER_CANNOT_PAY');
-    expect(res.body.details.soleOperator.available).toBe(true);
-    expect(res.body.details.soleOperator.unmet).toEqual(
-      expect.arrayContaining(['NOT_CONFIRMED_BY_ORGANIZER', 'WAITING_PERIOD']),
-    );
-
-    // The list says so before anyone clicks: held for the founder, with the reasons.
-    let row = (await call('founder', 'GET', '/admin/payouts')).body.find(
-      (x: { id: string }) => x.id === p.id,
-    );
-    expect(row.hold.code).toBe('VERIFIER_CANNOT_PAY');
-    expect(row.hold.unmet).toEqual(['NOT_CONFIRMED_BY_ORGANIZER', 'WAITING_PERIOD']);
-    // Anyone who did not verify it sees it payable.
-    row = (await call('payerB', 'GET', '/admin/payouts')).body.find(
-      (x: { id: string }) => x.id === p.id,
-    );
-    expect(row.hold).toBeNull();
-
-    // The organizer cannot confirm with the wrong number; staff cannot confirm at all.
-    expect((await confirm('o1', NUMBER_2)).status).toBe(400);
-    expect((await confirm('o1', NUMBER_1, 'founder')).status).toBe(403);
-    expect((await confirm('o1', NUMBER_1, 'owner2')).status).toBe(403);
-    expect((await confirm('o1', NUMBER_1)).status).toBe(201);
-    expect((await account('o1')).ownerConfirmedVersion).toBe(acc.version);
-
-    // Confirmed, but inside the 48 hours.
-    res = await soloPay(p.id);
-    expect(res.status).toBe(403);
-    expect(res.body.details.soleOperator.unmet).toEqual(['WAITING_PERIOD']);
-
-    await age('o1');
-    // Missing bank reference, missing attestation, wrong amount: each refused, nothing paid.
-    res = await soloPay(p.id, { reference: '' });
+    // Owner policy 2026-12-15: verified a moment ago and never re-confirmed by the organizer,
+    // and still payable by the founder. Only the bank reference and the exact amount are asked.
+    let res = await soloPay(p.id, { reference: '' });
     expect(res.status).toBe(403);
     expect(res.body.details.soleOperator.unmet).toEqual(['BANK_REFERENCE_REQUIRED']);
-    res = await soloPay(p.id, { soleOperatorAttestation: false });
-    expect(res.body.details.soleOperator.unmet).toEqual(['ATTESTATION_REQUIRED']);
     res = await call('founder', 'POST', `/admin/payouts/${p.id}/pay`, {
       reference: 'UTR-SOLO-1',
-      soleOperatorAttestation: true,
     });
     expect(res.body.details.soleOperator.unmet).toEqual(['AMOUNT_NOT_CONFIRMED']);
     res = await soloPay(p.id, { amountConfirmedMinor: 9_999 });
     expect(res.status).toBe(400);
     expect(res.body.details.reason).toBe('AMOUNT_MISMATCH');
     expect((await payoutRow(p.id)).status).toBe('PENDING');
+
+    // Anyone who did not verify it sees it payable too.
+    let row = (await call('payerB', 'GET', '/admin/payouts')).body.find(
+      (x: { id: string }) => x.id === p.id,
+    );
+    expect(row.hold).toBeNull();
 
     // Everything known before the dialog is met: the founder's row offers Mark paid.
     row = (await call('founder', 'GET', '/admin/payouts')).body.find(
@@ -351,11 +319,10 @@ describe('integration-real-postgres: sole-operator payouts', () => {
     expect(list.body.find((x: { id: string }) => x.id === p.id).soleOperator).toBe(true);
   });
 
-  it('o1: a change of bank details clears confirmation and restarts verification and the wait', async () => {
+  it('o1: a change of bank details needs a fresh verification before anything is paid', async () => {
     if (skip()) return;
     expect((await save('o1', NUMBER_2)).status).toBe(201);
-    let acc = await account('o1');
-    expect(acc.ownerConfirmedAt).toBeNull();
+    const acc = await account('o1');
     expect(acc.verifiedAt).toBeNull();
     expect(acc.verificationMethod).toBeNull();
     const p = await newPayout('o1');
@@ -364,22 +331,15 @@ describe('integration-real-postgres: sole-operator payouts', () => {
     expect(res.status).toBe(409);
     expect(res.body.details.hold).toBe('DESTINATION_PENDING_VERIFICATION');
 
+    // Verified again, with evidence: payable by the founder at once (no wait, no re-confirmation).
     expect((await verify('founder', 'o1')).status).toBe(201);
-    await age('o1');
-    res = await soloPay(p.id);
-    expect(res.status).toBe(403);
-    expect(res.body.details.soleOperator.unmet).toEqual(['NOT_CONFIRMED_BY_ORGANIZER']);
-    // The old number no longer confirms anything.
-    expect((await confirm('o1', NUMBER_1)).status).toBe(400);
-    expect((await confirm('o1', NUMBER_2)).status).toBe(201);
-    // A fresh verification restarts the 48 hours: simulate it by setting verifiedAt to now.
-    acc = await account('o1');
-    await prisma.organizerPayoutAccount.update({
-      where: { id: acc.id },
-      data: { verifiedAt: new Date() },
-    });
-    res = await soloPay(p.id);
-    expect(res.body.details.soleOperator.unmet).toEqual(['WAITING_PERIOD']);
+    const row = (await call('founder', 'GET', '/admin/payouts')).body.find(
+      (x: { id: string }) => x.id === p.id,
+    );
+    expect(row.hold).toBeNull();
+    // A wrong amount is still refused.
+    res = await soloPay(p.id, { amountConfirmedMinor: 1 });
+    expect(res.status).toBe(400);
     expect((await payoutRow(p.id)).status).toBe('PENDING');
   });
 

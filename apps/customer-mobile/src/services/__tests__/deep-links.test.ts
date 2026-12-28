@@ -240,3 +240,70 @@ describe('targetPath (the screen a link opens, for "already showing")', () => {
     expect(targetPath({ kind: 'register' })).toBeNull();
   });
 });
+
+describe('web city pages', () => {
+  it('opens Explore for /events/<country>/<city> instead of reading the country as a slug', () => {
+    expect(resolveDeepLink('https://qa.eticketsgo.com/events/in/new-delhi', HOST)).toEqual({
+      status: 'ok',
+      target: { kind: 'search', query: 'new delhi', country: 'IN' },
+      requiresAuth: false,
+    });
+    expect(resolveDeepLink('https://qa.eticketsgo.com/events/us/austin', HOST)).toMatchObject({
+      target: { kind: 'search', query: 'austin', country: 'US' },
+    });
+  });
+
+  it('a plain search link does not change the location', () => {
+    const r = resolveDeepLink('https://qa.eticketsgo.com/search?q=comedy', HOST);
+    expect(r).toMatchObject({ status: 'ok', target: { kind: 'search', query: 'comedy' } });
+    expect(r.status === 'ok' && r.target.kind === 'search' && r.target.country).toBeFalsy();
+  });
+
+  it('opens Explore for a bare country page', () => {
+    expect(resolveDeepLink('https://qa.eticketsgo.com/events/ca', HOST)).toMatchObject({
+      status: 'ok',
+      target: { kind: 'search' },
+    });
+  });
+
+  it('still opens a normal event slug', () => {
+    expect(resolveDeepLink('https://qa.eticketsgo.com/events/spring-gala', HOST)).toMatchObject({
+      target: { kind: 'event', slug: 'spring-gala' },
+    });
+  });
+});
+
+describe('organizer pages', () => {
+  const ID = 'cmwkxpxax006wqjw7sloqb3me';
+
+  it('opens an organizer from the web link and the app link', () => {
+    for (const url of [
+      `https://${HOST}/organizers/${ID}`,
+      `etickets://organizers/${ID}`,
+      `etickets://organizer/${ID}`,
+    ]) {
+      expect(resolveDeepLink(url, HOST)).toMatchObject({
+        status: 'ok',
+        target: { kind: 'organizer', organizerId: ID },
+        requiresAuth: false,
+      });
+    }
+  });
+
+  it('maps to the organizer screen and its path', () => {
+    const target = { kind: 'organizer', organizerId: ID } as const;
+    expect(targetToHref(target)).toEqual({ pathname: '/organizer/[id]', params: { id: ID } });
+    expect(targetPath(target)).toBe(`/organizer/${ID}`);
+  });
+
+  it('refuses an id that is not one of ours, and falls back to Home', () => {
+    for (const bad of ['..%2F..%2Fx', 'a', 'x y z 1234', '<script>']) {
+      const r = resolveDeepLink(`https://${HOST}/organizers/${bad}`, HOST);
+      expect(r.status).not.toBe('ok');
+    }
+    expect(resolveDeepLink(`https://${HOST}/organizers`, HOST)).toMatchObject({
+      status: 'unknown',
+      target: { kind: 'home' },
+    });
+  });
+});

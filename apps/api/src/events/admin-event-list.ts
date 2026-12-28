@@ -77,6 +77,10 @@ export interface AdminEventFilters extends GroupScope {
   from?: string;
   /** `YYYY-MM-DD`, UTC, inclusive: at least one show starts on or before this day. */
   to?: string;
+  /** `'true'`: only events a super admin flagged as a test ("Test events" filter). */
+  test?: 'true' | 'false';
+  /** Count ARCHIVED rows too when no status is chosen (the tab counts only). */
+  includeArchived?: boolean;
 }
 
 export interface AdminEventListQuery extends AdminEventFilters {
@@ -97,6 +101,8 @@ const filterFields = {
   city: z.string().trim().max(120).optional(),
   from: dayField,
   to: dayField,
+  // "Test events": `test=true` keeps only events a super admin flagged as a test.
+  test: z.enum(['true', 'false']).optional(),
 };
 
 /*
@@ -205,6 +211,8 @@ export function adminEventWhere(filters: AdminEventFilters): { sql: string; para
         city: filters.city,
         from: filters.from,
         to: filters.to,
+        test: filters.test,
+        includeArchived: filters.includeArchived,
       },
       params,
     ),
@@ -248,7 +256,7 @@ export function adminEventStatusCountSql(filters: AdminEventFilters): {
   sql: string;
   params: unknown[];
 } {
-  const where = adminEventWhere({ ...filters, status: undefined });
+  const where = adminEventWhere({ ...filters, status: undefined, includeArchived: true });
   return {
     sql: `SELECT e.status::text AS status, COUNT(*)::bigint AS count FROM ${EVENT_FROM}${where.sql} GROUP BY 1`,
     params: where.params,
@@ -268,7 +276,8 @@ export function assembleStatusCounts(rows: { status: string; count: bigint | num
   for (const r of rows) {
     const n = Number(r.count);
     if (r.status in counts) counts[r.status as EventStatus] = n;
-    total += n;
+    // "All" is the operational list, which leaves archived events out; their tab has its own number.
+    if (r.status !== EventStatus.ARCHIVED) total += n;
   }
   return { counts, total };
 }

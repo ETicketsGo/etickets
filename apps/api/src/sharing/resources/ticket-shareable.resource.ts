@@ -1,4 +1,9 @@
-import { ResourceType, SharePermission, TicketStatus } from '@eticketsgo/shared-types';
+import {
+  ResourceType,
+  SharePermission,
+  TicketStatus,
+  showRefusesEntry,
+} from '@eticketsgo/shared-types';
 import { showTimezone } from '../../spaces/space-owner';
 import type { QrService } from '../../tickets/qr.service';
 import { currentHolderUserId } from '../../tickets/ticket-holder';
@@ -22,6 +27,8 @@ export interface ShareableTicketRow {
   eventSession: {
     startsAt: Date;
     endsAt: Date;
+    /** Whether the show still stands. Optional only for older callers and fixtures. */
+    status?: string | null;
     screen: {
       name: string;
       venue?: { timezone?: string | null; country?: string | null } | null;
@@ -30,6 +37,8 @@ export interface ShareableTicketRow {
     event: {
       title: string;
       experienceType: string;
+      status?: string | null;
+      cancelledAt?: Date | null;
       venue: { name: string; timezone?: string | null; country?: string | null } | null;
     };
   };
@@ -70,8 +79,23 @@ export class TicketShareableResource implements ShareableResource {
     return this.row.eventSession.endsAt;
   }
 
+  /*
+    A ticket for a cancelled show (or a session of a cancelled event) is not live, whatever its
+    own status says: it stays ACTIVE until the refund runs, but the gate refuses it. So no guest
+    link shows its QR - including links made before the cancellation - and it cannot be
+    transferred. Same rule as the gate (`showRefusesEntry`).
+  */
+  private showOff() {
+    const { eventSession } = this.row;
+    return showRefusesEntry({
+      sessionStatus: eventSession.status,
+      eventStatus: eventSession.event.status,
+      eventCancelledAt: eventSession.event.cancelledAt,
+    });
+  }
+
   private isLive() {
-    return this.row.status === TicketStatus.ACTIVE;
+    return this.row.status === TicketStatus.ACTIVE && !this.showOff();
   }
 
   canShowLiveQr(permission: SharePermission): boolean {
@@ -105,7 +129,9 @@ export class TicketShareableResource implements ShareableResource {
       resourceType: this.resourceType,
       title: event.title,
       subtitle: this.row.ticketType.name,
-      status: this.row.status,
+      // A cancelled show's ticket reads as cancelled on the shared page too.
+      status:
+        this.showOff() && this.row.status === TicketStatus.ACTIVE ? 'CANCELLED' : this.row.status,
       reference: this.row.booking.reference,
       ticketType: this.row.ticketType.name,
       attendeeName: this.row.holderName,

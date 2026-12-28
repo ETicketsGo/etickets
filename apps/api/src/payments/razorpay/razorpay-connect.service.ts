@@ -9,9 +9,9 @@ import type { RequestUser } from '../../common/decorators';
 import { PaymentProviderResolver } from '../provider/payment-provider.resolver';
 import { payoutCountryFor } from '../connect/payout-country';
 import { razorpayLinkFailure, razorpayNotConfigured } from './razorpay-link-failure';
+import { optInVerifiedAccounts } from '../settlement/automatic-opt-in';
 
 const PROVIDER = 'razorpay';
-const MANAGE_ROLES = [Role.ORGANIZER_OWNER];
 const VIEW_ROLES = [Role.ORGANIZER_OWNER, Role.ORGANIZER_MANAGER];
 
 export interface RazorpayAccountStatus {
@@ -31,10 +31,9 @@ export interface RazorpayAccountStatus {
 }
 
 /**
- * Organizer India (Razorpay Route) payment account. Razorpay Linked Account creation +
- * KYC is a Razorpay Dashboard/partner flow (not fully API-onboardable for this account
- * configuration), so the organizer LINKS a dashboard-created linked-account id here and we
- * sync its activation state. Reuses OrganizerPaymentAccount (provider='razorpay'). Route
+ * Organizer India (Razorpay Route) payment account status, and the Super Admin override that
+ * connects an existing linked-account id. Creating the account from the organizer's details is
+ * RazorpayLinkedAccountService. Reuses OrganizerPaymentAccount (provider='razorpay'). Route
  * being enabled is required before any payout can actually execute (see SettlementService).
  */
 @Injectable()
@@ -53,13 +52,30 @@ export class RazorpayConnectService {
     return this.config.get<boolean>('RAZORPAY_ROUTE_ENABLED') ?? false;
   }
 
-  /** Link a Razorpay Linked Account id (created via the Razorpay dashboard) + sync status. */
+  /**
+   * SUPER ADMIN OVERRIDE: connect a Razorpay linked account that already exists (made in the
+   * Razorpay dashboard) + sync its status. Organizers no longer type account ids (2026-12): their
+   * account is created through the API from the Payouts page form
+   * (RazorpayLinkedAccountService). This stays for the odd account made by hand.
+   */
   async linkAccount(
     user: RequestUser,
     organizationId: string,
     linkedAccountId: string,
   ): Promise<RazorpayAccountStatus> {
-    await this.access.assertMember(user, organizationId, MANAGE_ROLES);
+    // Super Admin action (not a self-approval): the role and status are read from the database,
+    // never from the token. Recent MFA is enforced on the admin route.
+    const actor = await this.prisma.user.findUnique({
+      where: { id: user.id },
+      select: { roles: true, status: true },
+    });
+    if (!(actor && actor.status === 'ACTIVE' && actor.roles.includes(Role.SUPER_ADMIN))) {
+      throw new AppException(
+        ErrorCodes.FORBIDDEN,
+        'Only an active Super Admin can connect a Razorpay account id.',
+        HttpStatus.FORBIDDEN,
+      );
+    }
     /*
       Razorpay Route pays out to Indian organizations only. Without this a US organization,
       or one with no country recorded, reached Razorpay and was refused there (as a 500).
@@ -92,6 +108,7 @@ export class RazorpayConnectService {
           provider: PROVIDER,
           providerAccountId: linkedAccountId,
           accountType: 'route_linked',
+          accountSource: 'ADMIN',
           onboardingStatus: snapshot.onboardingStatus,
           detailsSubmitted: snapshot.detailsSubmitted,
           chargesEnabled: snapshot.chargesEnabled,
@@ -102,6 +119,12 @@ export class RazorpayConnectService {
         },
         update: {
           providerAccountId: linkedAccountId,
+          accountSource: 'ADMIN',
+          // Any API onboarding belonged to the previous account.
+          routeStakeholderId: null,
+          routeProductId: null,
+          routeActivationStatus: null,
+          routeLastError: null,
           onboardingStatus: snapshot.onboardingStatus,
           detailsSubmitted: snapshot.detailsSubmitted,
           chargesEnabled: snapshot.chargesEnabled,
@@ -116,8 +139,11 @@ export class RazorpayConnectService {
       action: 'RAZORPAY_ACCOUNT_LINKED',
       entityType: 'OrganizerPaymentAccount',
       entityId: account.id,
-      metadata: { linkedAccountId },
+      metadata: { linkedAccountId, source: 'ADMIN' },
     });
+    await optInVerifiedAccounts(this.prisma, this.config, this.audit, { organizationId }).catch(
+      () => undefined,
+    );
     return this.toStatus(account);
   }
 

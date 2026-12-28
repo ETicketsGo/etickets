@@ -1,0 +1,110 @@
+{
+  "tabs": {
+    "explore": "Explorer les événements",
+    "tickets": "Mes billets",
+    "account": "Compte et paramètres",
+    "homeLabel": "Accueil"
+  },
+  "states": {
+    "loadingAccount": "Chargement de votre compte...",
+    "errorTitle": "Une erreur s'est produite",
+    "errorMessage": "Veuillez réessayer.",
+    "offlineTitle": "Vous êtes hors ligne",
+    "offlineMessage": "Vérifiez votre connexion et réessayez.",
+    "retry": "Réessayer",
+    "offlineBanner": "Vous êtes hors ligne. Affichage de ce qui est enregistré sur ce téléphone."
+  },
+  "boundary": {
+    "title": "L'application a rencontré un problème",
+    "message": "Nous l'avons consigné. Réessayez."
+  },
+  "notFound": {
+    "title": "Cette page est introuvable",
+    "message": "Le lien est peut-être périmé, ou l'événement est peut-être terminé.",
+    "home": "Aller à l'accueil"
+  },
+  "update": {
+    "blockedTitle": "Veuillez mettre à jour l'application",
+    "blockedMessage": "Cette version de l'application est trop ancienne pour continuer à fonctionner. Mettez-la à jour pour poursuivre.",
+    "update": "Mettre à jour",
+    "optionalTitle": "Une nouvelle version est disponible",
+    "optionalMessage": "Mettez à jour pour obtenir les derniers correctifs et améliorations.",
+    "notNow": "Plus tard"
+  },
+  "gate": {
+    "signIn": "Se connecter",
+    "create": "Créer un compte",
+    "ticketsTitle": "Vos billets sont ici",
+    "ticketsMessage": "Connectez-vous pour voir vos réservations et présenter votre billet à l'entrée."
+  },
+  "header": {
+    "searchLabel": "Rechercher des événements, des films, des salles et des artistes",
+    "searchHint": "Ouvre Explorer",
+    "back": "Retour"
+  },
+  "input": {
+    "hide": "Masquer : {label}",
+    "show": "Afficher : {label}"
+  },
+  "search": {
+    "title": "Explorer",
+    "field": "Rechercher",
+    "placeholder": "Événements, films, salles et artistes",
+    "filterLabel": "Filtrer par catégorie",
+    "all": "Tout",
+    "unavailableTitle": "La recherche est indisponible",
+    "unavailableMessage": "Nous n'avons pas pu joindre le serveur. Réessayez dans un instant.",
+    "count": "{count, plural, one {# événement} other {# événements}}",
+    "emptyTitle": "Aucun événement trouvé",
+    "emptyFiltered": "Essayez une autre recherche ou retirez les filtres.",
+    "emptyCity": "Rien n'est en vente à {place} pour le moment.",
+    "emptyCountry": "Rien n'est en vente pour le moment : {place}.",
+    "emptyAll": "Rien n'est encore en vente. Revenez bientôt."
+  },
+  "tickets": {
+    "title": "Vos billets",
+    "subtitle": "Enregistrés sur ce téléphone, ils s'ouvrent sans connexion."
+  },
+  "profile": {
+    "title": "Votre compte",
+    "guestTitle": "Vous naviguez en tant qu'invité",
+    "guestMessage": "Connectez-vous pour garder vos billets au même endroit, sur tous vos appareils.",
+    "signOutTitle": "Se déconnecter ?",
+    "signOutMessage": "Vous pourrez vous reconnecter à tout moment.",
+    "preferences": "Préférences",
+    "location": "Emplacement",
+    "language": "Langue",
+    "timeZone": "Fuseau horaire",
+    "notifications": "Notifications",
+    "notificationSettings": "Paramètres de notification",
+    "notificationHint": "Choisissez comment nous vous joignons au sujet de vos réservations et des représentations",
+    "profileSection": "Profil",
+    "editProfile": "Modifier le profil",
+    "editProfileHint": "Modifiez votre nom, votre numéro de mobile et votre pays",
+    "saved": "Enregistrés",
+    "savedEvents": "Événements enregistrés",
+    "savedHint": "Les événements que vous avez enregistrés",
+    "following": "Abonnements",
+    "followingHint": "Les organisateurs que vous suivez",
+    "legal": "Mentions légales",
+    "opensBrowser": "S'ouvre dans votre navigateur",
+    "support": "Assistance",
+    "help": "Aide et contact",
+    "helpHint": "Ouvre le formulaire d'assistance",
+    "selling": "Vente",
+    "becomeOrganizer": "Devenir organisateur",
+    "becomeOrganizerHint": "Créez une organisation pour vendre des billets",
+    "account": "Compte",
+    "downloadData": "Télécharger mes données",
+    "downloadDataHint": "Ouvre votre compte sur le site Web, où vous pouvez télécharger vos données",
+    "deleteAccount": "Supprimer le compte",
+    "deleteAccountHint": "Supprime définitivement votre compte",
+    "build": "Version {env}"
+  },
+  "language": {
+    "title": "Langue",
+    "auto": "Automatique",
+    "autoHint": "Suit la langue de votre téléphone",
+    "current": "Langue actuelle : {language}"
+  }
+}

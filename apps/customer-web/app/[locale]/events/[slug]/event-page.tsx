@@ -26,6 +26,12 @@ import {
   errorMessage,
   venueAddressLine,
   venueMapQuery,
+  allInFeesMinor,
+  cardPriceFromTicket,
+  headlinePriceMinor,
+  isAllInDisplay,
+  preQuoteTotalMinor,
+  ticketIncludesFees,
 } from '@eticketsgo/web-kit';
 import { api, ApiRequestError } from '@/lib/api';
 import { useFormat } from '@/lib/format';
@@ -85,6 +91,7 @@ import {
   BRAND_EYEBROW,
   BRAND_LINK,
   QuantityStepper,
+  AvailabilityBadgePill,
   TicketAvailability,
   useVenueWhen,
 } from '@/components/booking-brand';
@@ -351,7 +358,11 @@ export function EventDetailPage() {
     const fees = quoteQ.data?.fees;
     return moneyFractionDigits(
       [
-        ...(session?.ticketTypes ?? []).map((t) => t.priceMinor),
+        ...(session?.ticketTypes ?? []).flatMap((t) =>
+          typeof t.allInPriceMinor === 'number'
+            ? [t.priceMinor, t.allInPriceMinor]
+            : [t.priceMinor],
+        ),
         ...addOns.map((a) => a.priceMinor),
         ...bundles.flatMap((b) => [b.priceFromMinor, b.savingsMinor]),
         subtotal,
@@ -390,8 +401,11 @@ export function EventDetailPage() {
       },
       organizer: event.organizer.name,
       nextSessionAt: event.sessions[0]?.startsAt ?? null,
-      fromPriceMinor: event.sessions[0]?.ticketTypes[0]?.priceMinor ?? null,
+      // The price the card would show: all-in or withheld for a US event (#785), as the
+      // browse card does; never a face price a US card could show.
+      ...cardPriceFromTicket(event.sessions[0]?.ticketTypes[0], event.priceDisplayMode),
       currency: event.sessions[0]?.ticketTypes[0]?.currency ?? 'INR',
+      priceDisplayMode: event.priceDisplayMode ?? 'itemised',
       imagePath: event.imagePath ?? null,
       imageVariants: event.imageVariants ?? null,
     });
@@ -453,26 +467,28 @@ export function EventDetailPage() {
       if (guest.asGuest) {
         const buyer = guest.validate();
         if (!buyer) throw new Error('details');
-        return startGuestBooking({
-          ...order,
-          buyerName: buyer.name,
-          buyerEmail: buyer.email,
-        });
+        return startGuestBooking(
+          {
+            ...order,
+            buyerName: buyer.name,
+            buyerEmail: buyer.email,
+            buyerPhone: buyer.phone,
+          },
+          guest.choices(),
+        );
       }
-      const me = await api.me();
       /*
-        A signed-in account with no email address (a phone sign-in) buys with the name and
-        email it just gave. The name is saved to the profile, as the profile page would; the
-        email is used for these tickets and this receipt only - it is not written to the account
-        as if it had been verified. The server refuses a placeholder address either way.
+        A signed-in buyer is never asked for contact details (owner, 2026-12-24): the server
+        takes the name and email from the account. A phone-registered account without an email
+        still books; its tickets and receipt are in My Tickets, and it can add an email in the
+        profile.
       */
-      if (guest.needsContact || !me.email || !me.fullName?.trim()) {
-        const buyer = guest.validate();
-        if (!buyer) throw new Error('details');
-        if (!me.fullName?.trim()) await api.updateProfile(buyer.name).catch(() => undefined);
-        return api.createBooking({ ...order, buyerName: buyer.name, buyerEmail: buyer.email });
-      }
-      return api.createBooking({ ...order, buyerName: me.fullName, buyerEmail: me.email });
+      const me = await api.me();
+      return api.createBooking({
+        ...order,
+        ...(me.fullName?.trim() ? { buyerName: me.fullName.trim() } : {}),
+        ...(me.email ? { buyerEmail: me.email } : {}),
+      });
     },
     onSuccess: (booking) => router.push(nextStepAfterBooking(booking)),
     onError: (e) => {
@@ -494,7 +510,7 @@ export function EventDetailPage() {
   const startBooking = (cash: boolean) => {
     setError(null);
     setPayWithCash(cash);
-    if ((guest.asGuest || guest.needsContact) && !guest.validate()) return;
+    if (guest.asGuest && !guest.validate()) return;
     book.mutate();
   };
 
@@ -650,10 +666,80 @@ export function EventDetailPage() {
     (low, t) => (low === null || t.priceMinor < low.priceMinor ? t : low),
     null,
   );
+  /*
+    ── ALL-IN IN THE US (#785, FTC 16 CFR 464) ───────────────────────────────────────
+    A US event's every ticket price leads with its total: the face price plus every fee each
+    online buyer must pay, worked out by the API with the checkout's calculator. The face
+    price and the fees follow as a smaller line. An Indian event is shown exactly as before.
+  */
+  const allIn = isAllInDisplay(event.priceDisplayMode) && !event.isFree;
+  const headline = (t: { priceMinor: number; allInPriceMinor?: number | null }) =>
+    headlinePriceMinor(t, allIn ? event.priceDisplayMode : 'itemised');
+  /** Whether the API gave no all-in price for this ticket: no number is shown (fail closed). */
+  const lacksAllIn = (t: { priceMinor: number; allInPriceMinor?: number | null }) =>
+    allIn && !ticketIncludesFees(t, event.priceDisplayMode);
+  /**
+   * One ticket's price as shown: all-in, or - failing closed - no number at all ("Price shown
+   * at checkout"; #785 phase 2 ruled out "$25.00 + fees"). The ticket stays bookable: the
+   * quote below prices it, with every fee, as soon as it is chosen.
+   */
+  const ticketPrice = (
+    t: { priceMinor: number; allInPriceMinor?: number | null; currency: string },
+    digits?: number,
+  ) =>
+    lacksAllIn(t) ? sf('event.priceAtCheckout') : money(headline(t), t.currency, undefined, digits);
+  /** "$25.00 ticket + $2.03 fees" under a US ticket's all-in price; nothing elsewhere. */
+  const allInBreakdown = (t: {
+    priceMinor: number;
+    allInPriceMinor?: number | null;
+    currency: string;
+  }) => {
+    const fees = allIn ? allInFeesMinor(t) : null;
+    if (fees === null) return null;
+    return (
+      <span data-testid="all-in-breakdown" className="block text-brand-meta text-brand-ink-3">
+        {sf('event.allInBreakdown', {
+          price: money(t.priceMinor, t.currency, undefined, cardFractionDigits),
+          fees: money(fees, t.currency, undefined, cardFractionDigits),
+        })}
+      </span>
+    );
+  };
+  /*
+    The total shown before the quote arrives (or if it fails). In an all-in market it must not
+    be the face subtotal - that is lower than the checkout will charge - so it is the sum of the
+    tickets' all-in prices (each the one-ticket checkout total; a bigger order pays at most
+    that), and no figure at all while the cart holds add-ons or bundles, which have none.
+  */
+  const cartTickets = (session?.ticketTypes ?? []).map((t) => ({
+    priceMinor: t.priceMinor,
+    allInPriceMinor: t.allInPriceMinor,
+    quantity: qty[t.id] ?? 0,
+  }));
+  const shownMode = allIn ? event.priceDisplayMode : 'itemised';
+  const fallbackTicketsTotal = preQuoteTotalMinor({ mode: shownMode, tickets: cartTickets });
+  const fallbackCartTotal = preQuoteTotalMinor({
+    mode: shownMode,
+    tickets: cartTickets,
+    extrasMinor: addOnSubtotal + bundleSubtotal,
+  });
+  /**
+   * An add-on's or bundle's price. It has no all-in figure, so where ticket prices are all-in it
+   * shows no number (#785 phase 2): the quote prices it, with every fee, once it is added.
+   */
+  const extraPrice = (minor: number, currency: string) =>
+    allIn && minor > 0
+      ? sf('event.priceAtCheckout')
+      : money(minor, currency, undefined, cardFractionDigits);
+  /*
+    The "From" figure: the cheapest ticket's all-in price. If that ticket has none, no "From"
+    figure at all - a dearer ticket's all-in price is not the lowest price, and the face price
+    is below what the checkout charges.
+  */
   const fromText = event.isFree
     ? tx('state.free')
-    : cheapest
-      ? money(cheapest.priceMinor, cheapest.currency)
+    : cheapest && !lacksAllIn(cheapest)
+      ? ticketPrice(cheapest)
       : null;
   // Dates still on sale: to come, or running for an event that sells while it runs.
   const futureSessions = event.sessions.filter((s) => sessionOnSale(s));
@@ -676,17 +762,19 @@ export function EventDetailPage() {
       return {
         id: t.id,
         name: t.name,
-        price: event.isFree
-          ? tx('state.free')
-          : money(t.priceMinor, t.currency, undefined, cardFractionDigits),
+        price: event.isFree ? tx('state.free') : ticketPrice(t, cardFractionDigits),
         meta: (
-          <TicketAvailability
-            available={t.available}
-            saleState={t.saleState}
-            salesStartAt={t.salesStartAt}
-            zone={zone}
-            tone="caps"
-          />
+          <>
+            <TicketAvailability
+              available={t.available}
+              badge={t.availabilityBadge}
+              showCount={t.showCount}
+              saleState={t.saleState}
+              salesStartAt={t.salesStartAt}
+              zone={zone}
+            />
+            {allInBreakdown(t)}
+          </>
         ),
         unavailable,
         max: unavailable ? 0 : Math.min(t.maxPerOrder, t.available),
@@ -802,7 +890,7 @@ export function EventDetailPage() {
           </p>
           <h1
             id="event-title"
-            className="mx-auto mt-4 max-w-4xl text-balance font-brand-display text-brand-d1 text-brand-ink lg:text-brand-hero"
+            className="mx-auto mt-4 max-w-4xl break-words text-balance font-brand-display text-brand-d1 text-brand-ink"
           >
             {event.title}
           </h1>
@@ -826,7 +914,7 @@ export function EventDetailPage() {
                 {event.isFree ? (
                   <span className="text-brand-figure-sm text-brand-ink">{fromText}</span>
                 ) : (
-                  sf.rich('event.fromPrice', {
+                  sf.rich(allIn ? 'event.fromPriceAllIn' : 'event.fromPrice', {
                     price: fromText,
                     strong: (chunks) => (
                       <span className="text-brand-figure-sm tabular-nums text-brand-ink">
@@ -1004,8 +1092,8 @@ export function EventDetailPage() {
         {/*
           ── THE STORY, AND THE RESERVATION BESIDE IT ─────────────────────────────────────
           From `lg` the card is the right column and stays in view while the story scrolls past.
-          On one column it comes after the story, as the owner's phone design has it; the
-          "Book tickets" link in the header and the sticky bar keep it one tap away.
+          On one column (phones) it comes FIRST, right under the photo and title, so a buyer
+          chooses tickets without scrolling past the whole story (owner, 2026-12-24).
         */}
         <div className="mt-10 grid grid-cols-1 gap-12 lg:mt-12 lg:grid-cols-[minmax(0,1fr)_22.5rem] lg:gap-14">
           <div className="min-w-0 space-y-14 lg:col-start-1 lg:row-start-1">
@@ -1297,7 +1385,7 @@ export function EventDetailPage() {
             enforces is the one the page always had - which date, which tickets, the quoted
             price, who it is for, then one ink button that does what "Continue to payment" did.
           */}
-          <div className="lg:sticky lg:top-24 lg:col-start-2 lg:row-start-1 lg:h-fit">
+          <div className="order-first lg:sticky lg:top-24 lg:order-none lg:col-start-2 lg:row-start-1 lg:h-fit">
             {event.ended ? (
               /*
                 ── AN EVENT THAT HAS ENDED ─────────────────────────────────────────────────
@@ -1352,6 +1440,17 @@ export function EventDetailPage() {
                   <p className="mt-1 text-center text-brand-meta text-brand-ink-2">
                     {shownWhen.day}, {shownWhen.time}
                     {shownWhen.zone ? ` ${shownWhen.zone}` : ''} - {place(event).full}
+                  </p>
+                ) : null}
+                {allIn ? (
+                  // Said once, above every price in the card: each one is the total (#785).
+                  <p
+                    data-testid="all-in-note"
+                    className="mt-2 text-center text-brand-meta text-brand-ink-2"
+                  >
+                    {addOns.length + bundles.length > 0
+                      ? sf('event.allInNoteExtras')
+                      : sf('event.allInNote')}
                   </p>
                 ) : null}
 
@@ -1432,12 +1531,18 @@ export function EventDetailPage() {
                                     })}
                                   </span>
                                 </span>
-                                <span
-                                  className={`shrink-0 text-brand-meta ${
-                                    soldOut || blocked ? 'text-brand-ink-3' : 'text-brand-ink-2'
-                                  }`}
-                                >
-                                  {active ? sf('event.sessionSelected') : status}
+                                <span className="flex shrink-0 flex-col items-end gap-1">
+                                  <span
+                                    className={`text-brand-meta ${
+                                      soldOut || blocked ? 'text-brand-ink-3' : 'text-brand-ink-2'
+                                    }`}
+                                  >
+                                    {active ? sf('event.sessionSelected') : status}
+                                  </span>
+                                  {/* The date's most urgent badge, never on a closed or sold-out one. */}
+                                  {soldOut || blocked ? null : (
+                                    <AvailabilityBadgePill badge={s.availabilityBadge} />
+                                  )}
                                 </span>
                               </label>
                             </li>
@@ -1532,20 +1637,19 @@ export function EventDetailPage() {
                               .map((t) => ({
                                 id: t.id,
                                 name: t.name,
-                                price: money(
-                                  t.priceMinor,
-                                  t.currency,
-                                  undefined,
-                                  cardFractionDigits,
-                                ),
+                                price: ticketPrice(t, cardFractionDigits),
                                 meta: (
-                                  <TicketAvailability
-                                    available={t.available}
-                                    saleState={t.saleState}
-                                    salesStartAt={t.salesStartAt}
-                                    zone={zone}
-                                    tone="caps"
-                                  />
+                                  <>
+                                    <TicketAvailability
+                                      available={t.available}
+                                      badge={t.availabilityBadge}
+                                      showCount={t.showCount}
+                                      saleState={t.saleState}
+                                      salesStartAt={t.salesStartAt}
+                                      zone={zone}
+                                    />
+                                    {allInBreakdown(t)}
+                                  </>
                                 ),
                               }))}
                           />
@@ -1574,14 +1678,14 @@ export function EventDetailPage() {
                             free={event.isFree}
                             quote={quoteQ.data?.fees}
                             loading={quoteQ.isFetching}
-                            fallbackTotalMinor={ticketSubtotal}
+                            fallbackTotalMinor={fallbackTicketsTotal}
                             fallbackCurrency={zoneTicketTypes[0]?.currency}
                             fractionDigits={cardFractionDigits}
                           />
-                          {(guest.asGuest || guest.needsContact) && (
+                          {guest.asGuest && (
                             <GuestBuyerFields
                               state={guest}
-                              variant={guest.asGuest ? 'guest' : 'account'}
+                              organizerName={event.isFree ? null : event.organizer.name}
                             />
                           )}
                           {error && (
@@ -1635,7 +1739,8 @@ export function EventDetailPage() {
                                   {tx('state.soldOut')}
                                 </BrandStatusPill>
                               ) : null,
-                              price: money(a.priceMinor, a.currency, undefined, cardFractionDigits),
+                              // No all-in figure for an add-on: said plainly in a US cart (#785).
+                              price: extraPrice(a.priceMinor, a.currency),
                               value: addOnQty[a.id] ?? 0,
                               max: Math.max(
                                 0,
@@ -1660,8 +1765,10 @@ export function EventDetailPage() {
                             ticketRow({
                               id: bundle.id,
                               name: bundle.name,
+                              // A saving worked out on prices before fees is not shown where
+                              // prices are all-in: the bundle has no all-in figure (#785).
                               meta:
-                                bundle.savingsMinor > 0 ? (
+                                bundle.savingsMinor > 0 && !allIn ? (
                                   <BrandStatusPill status="positive">
                                     {sf('event.bundleSave', {
                                       amount: money(
@@ -1683,12 +1790,7 @@ export function EventDetailPage() {
                                     })}
                                   </p>
                                 ) : null,
-                              price: money(
-                                bundle.priceFromMinor,
-                                bundle.currency,
-                                undefined,
-                                cardFractionDigits,
-                              ),
+                              price: extraPrice(bundle.priceFromMinor, bundle.currency),
                               value: bundleQty[bundle.id] ?? 0,
                               max: bundle.maxPerOrder,
                               disabled: false,
@@ -1727,7 +1829,7 @@ export function EventDetailPage() {
                           free={event.isFree}
                           quote={quoteQ.data?.fees}
                           loading={quoteQ.isFetching}
-                          fallbackTotalMinor={subtotal}
+                          fallbackTotalMinor={fallbackCartTotal}
                           /*
                           What the tickets on this page are priced in, so the total before any
                           quote matches the prices above it. Without this the breakdown had no
@@ -1748,11 +1850,11 @@ export function EventDetailPage() {
                     button, which is the order the buyer reads: what it costs, who it is for,
                     then pay.
                   */}
-                    {!dateSoldOut && (guest.asGuest || guest.needsContact) && (
+                    {!dateSoldOut && guest.asGuest && (
                       <div className="mt-6">
                         <GuestBuyerFields
                           state={guest}
-                          variant={guest.asGuest ? 'guest' : 'account'}
+                          organizerName={event.isFree ? null : event.organizer.name}
                         />
                       </div>
                     )}

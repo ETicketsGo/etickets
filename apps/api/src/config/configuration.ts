@@ -98,7 +98,7 @@ const envSchema = z.object({
   /*
     Founder-operated payouts (docs/go-live/FOUNDER-OPERATED-CONTROLS.md). Off unless exactly
     "on". When on, a SUPER_ADMIN who verified a bank account may still record a payout into it
-    paid, but only with the organizer's own confirmation, 48 hours, evidence and an attestation.
+    paid once the verification evidence is on record (owner policy 2026-12-15: no wait).
     Every other separation-of-duties rule is unchanged.
   */
   SOLE_OPERATOR_MODE: z.enum(['on', 'off']).optional(),
@@ -235,6 +235,14 @@ const envSchema = z.object({
     BookingsService.couponsDisabled). On by default so nothing changes where it is not set.
   */
   COUPONS_ENABLED: z.enum(['true', 'false']).default('true'),
+  /*
+    Organizer payment model requests ("How you get paid" on the Payouts page, and the Super Admin
+    queue). Records a request and a decision only - no money code reads it (see
+    docs/finance/DIRECT-ORGANIZER-PAYMENTS.md). Off unless 'true'.
+  */
+  ORGANIZER_PAYMENT_MODEL_REQUESTS_ENABLED: z.enum(['true', 'false']).default('false'),
+  /** Completed events an organizer needs before asking for a different payment model. */
+  ORGANIZER_PAYMENT_MODEL_MIN_COMPLETED_EVENTS: z.coerce.number().int().min(0).max(1000).default(3),
   BOOKING_HOLD_MINUTES: z.coerce.number().int().min(1).max(60).default(10),
   /*
     ── WHAT HAPPENS TO MONEY THAT ARRIVES AFTER ITS BOOKING ENDED ─────────────────────
@@ -811,6 +819,15 @@ const envSchema = z.object({
   // Settlement reserve withheld from each organizer transfer, in basis points
   // (100 = 1%). Configurable per deployment; 0 = no reserve. NEVER hardcoded.
   STRIPE_SETTLEMENT_RESERVE_BPS: z.coerce.number().int().min(0).max(10000).default(0),
+  // Signing secret of the Stripe CONNECT webhook endpoint (organizer bank payouts). Optional.
+  STRIPE_CONNECT_WEBHOOK_SECRET: z.string().optional(),
+  // Platform earnings sweep (docs/finance/AUTOMATED-PAYOUTS.md section 8). Default OFF.
+  PLATFORM_EARNINGS_SWEEP_ENABLED: z.string().optional(),
+  PLATFORM_SWEEP_RESERVE_BPS: z.coerce.number().int().min(0).max(10000).default(500),
+  PLATFORM_SWEEP_RESERVE_FIXED_MINOR: z.coerce.number().int().min(0).default(0),
+  PLATFORM_SWEEP_MIN_PAYOUT_MINOR: z.coerce.number().int().min(1).default(100),
+  // A Stripe webhook event still unhandled after this many minutes holds the earnings sweep.
+  PLATFORM_SWEEP_WEBHOOK_STALE_MINUTES: z.coerce.number().int().min(1).default(30),
 
   STORAGE_DRIVER: z.string().default('local'),
   STORAGE_LOCAL_DIR: z.string().default('.storage'),
@@ -1333,6 +1350,34 @@ const envSchema = z.object({
     to message somebody.
   */
   NOTIFICATION_REMINDER_LEAD_HOURS: z.coerce.number().default(24),
+  /*
+    Retention and feedback, phase 1. Every switch is OFF unless set to exactly "true".
+      FEEDBACK_REQUESTS_ENABLED            the worker emails "How was it?" after events.
+      ORGANIZER_FEEDBACK_VIEW_ENABLED      organizers see ratings and anonymous comments.
+      ORGANIZER_PLATFORM_FEEDBACK_ENABLED  organizers are asked how ETicketsGo is working.
+    The two numbers bound WHEN a request goes: this many hours after the event's last show, and
+    never for a show that ended longer ago than the second (so switching it on does not email
+    about every event that ever finished).
+  */
+  FEEDBACK_REQUESTS_ENABLED: z.string().optional(),
+  /** The worker emails each organization's owners and managers yesterday's sales. Exactly "true" turns it on. */
+  ORGANIZER_DAILY_SALES_SUMMARY_ENABLED: z.string().optional(),
+  /** "Tell your followers" push announcements. Exactly "true" turns them on; unset is off. */
+  FOLLOWER_PUSH_ANNOUNCEMENTS_ENABLED: z.string().optional(),
+  ORGANIZER_FEEDBACK_VIEW_ENABLED: z.string().optional(),
+  ORGANIZER_PLATFORM_FEEDBACK_ENABLED: z.string().optional(),
+  /*
+    Phase 2, also OFF unless exactly "true".
+      EXIT_FEEDBACK_ENABLED       optional "why?" when somebody deletes their account (and the
+                                  customer website's delete-account page), and when an organizer
+                                  cancels, deletes or pauses an event. Stored as Feedback.
+      ADMIN_DIRECT_EMAIL_ENABLED  administrators may email one customer or organizer a personal
+                                  message from the console (SUPPORT_MANAGE + fresh MFA, capped).
+  */
+  EXIT_FEEDBACK_ENABLED: z.string().optional(),
+  ADMIN_DIRECT_EMAIL_ENABLED: z.string().optional(),
+  FEEDBACK_REQUEST_DELAY_HOURS: z.coerce.number().positive().optional(),
+  FEEDBACK_REQUEST_MAX_AGE_HOURS: z.coerce.number().positive().optional(),
   /**
    * Random path secret in the SNS subscription endpoint for SES events.
    *

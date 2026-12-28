@@ -9,6 +9,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { palette } from '@/theme';
 import { Button, Text } from '@/ui';
+import { useT } from '@/i18n';
 
 /**
  * The reusable screen states: Loading, Skeleton, Empty, Error, Offline. Accessible (roles
@@ -102,38 +103,43 @@ export function EmptyState(props: {
 }
 
 export function ErrorState({
-  title = 'Something went wrong',
-  message = 'Please try again.',
+  title,
+  message,
   onRetry,
 }: {
   title?: string;
   message?: string;
   onRetry?: () => void;
 }) {
+  const t = useT();
   return (
     <CenteredState
       icon="alert-circle-outline"
       tone="error"
-      title={title}
-      message={message}
+      title={title ?? t('mobile.states.errorTitle')}
+      message={message ?? t('mobile.states.errorMessage')}
       action={onRetry ? <RetryButton onPress={onRetry} /> : undefined}
     />
   );
 }
 
 export function OfflineState({ onRetry }: { onRetry?: () => void }) {
+  const t = useT();
   return (
     <CenteredState
       icon="cloud-offline-outline"
-      title="You are offline"
-      message="Check your connection and try again."
-      action={onRetry ? <RetryButton onPress={onRetry} label="Retry" /> : undefined}
+      title={t('mobile.states.offlineTitle')}
+      message={t('mobile.states.offlineMessage')}
+      action={
+        onRetry ? <RetryButton onPress={onRetry} label={t('mobile.states.retry')} /> : undefined
+      }
     />
   );
 }
 
 /** Thin offline banner for screens that still show saved content. */
 export function OfflineBanner() {
+  const t = useT();
   return (
     <View
       accessibilityRole="alert"
@@ -141,12 +147,20 @@ export function OfflineBanner() {
     >
       <Ionicons name="cloud-offline-outline" size={15} color={palette.goldText} />
       <Text variant="meta" className="font-medium">
-        You are offline. Showing what is saved on this phone.
+        {t('mobile.states.offlineBanner')}
       </Text>
     </View>
   );
 }
 
-function RetryButton({ onPress, label = 'Try again' }: { onPress: () => void; label?: string }) {
-  return <Button label={label} variant="secondary" fullWidth={false} onPress={onPress} />;
+function RetryButton({ onPress, label }: { onPress: () => void; label?: string }) {
+  const t = useT();
+  return (
+    <Button
+      label={label ?? t('common.action.retry')}
+      variant="secondary"
+      fullWidth={false}
+      onPress={onPress}
+    />
+  );
 }

@@ -96,8 +96,9 @@ enum PaymentMethod: String, Codable, Sendable, CaseIterable {
 struct CreateBookingBody: Encodable, Sendable {
     let eventSessionId: String
     let items: [BookingItem]
-    let buyerName: String
-    let buyerEmail: String
+    /// Left out when the account has none: signed in, the server fills both from the account.
+    let buyerName: String?
+    let buyerEmail: String?
     let paymentMethod: PaymentMethod
     let couponCode: String?
 }
@@ -312,6 +313,10 @@ struct SeatMap: Codable, Hashable, Sendable {
         if row.seats.contains(where: { $0.kind != "GAP" && $0.status == "SOLD" }) { return [] }
         return row.seats.filter { $0.kind != "GAP" && $0.status != "BLOCKED" }
     }
+
+    /// All-in price display (#785): the table maps a face priceMinor (as a string) to its all-in price.
+    var priceDisplayMode: String? = nil
+    var allInPriceMinorByPrice: [String: Int]? = nil
 }
 
 /// GET /public/location/cities

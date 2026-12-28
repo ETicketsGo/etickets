@@ -1,6 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { BookingStatus, NotificationType, SessionStatus } from '@eticketsgo/shared-types';
+import {
+  BookingStatus,
+  EventStatus,
+  NotificationType,
+  SessionStatus,
+} from '@eticketsgo/shared-types';
 import {
   SHOW_ZONE_SCREEN_SELECT,
   showTimezone,
@@ -105,6 +110,8 @@ export class ShowReminderService {
         // show already under way is not something to remind anybody of.
         status: SessionStatus.SCHEDULED,
         startsAt: { gte: from, lte: to },
+        // An archived event (a retired test event, say) never reminds its buyers.
+        event: { status: { not: EventStatus.ARCHIVED } },
       },
       orderBy: { startsAt: 'asc' },
       take: opts.maxShows ?? 50,

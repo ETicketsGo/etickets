@@ -75,6 +75,7 @@ describe('the ticket columns on the admin event lists', () => {
       'Draft',
       'Paused',
       'Cancelled',
+      'Archived',
     ]);
   });
 });

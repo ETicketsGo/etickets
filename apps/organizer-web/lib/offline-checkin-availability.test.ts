@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ApiRequestError, type OfflineReadinessReport } from '@eticketsgo/web-kit';
-import { offlineDevicesAvailability } from './offline-checkin-availability';
+import { isOfflineCheckinOff, offlineDevicesAvailability } from './offline-checkin-availability';
 
 const report = (flag: boolean): OfflineReadinessReport => ({
   verdict: flag ? 'CONDITIONAL_GO' : 'NO_GO',
@@ -33,5 +33,14 @@ describe('offline check-in devices availability', () => {
     expect(offlineDevicesAvailability(undefined, undefined)).toBe('unknown');
     expect(offlineDevicesAvailability(undefined, serverError)).toBe('unknown');
     expect(offlineDevicesAvailability(undefined, new Error('offline'))).toBe('unknown');
+  });
+});
+
+describe('isOfflineCheckinOff', () => {
+  it('reads a 404 as "not switched on", and nothing else', () => {
+    expect(isOfflineCheckinOff(notFound)).toBe(true);
+    expect(isOfflineCheckinOff(serverError)).toBe(false);
+    expect(isOfflineCheckinOff(undefined)).toBe(false);
+    expect(isOfflineCheckinOff(new Error('x'))).toBe(false);
   });
 });

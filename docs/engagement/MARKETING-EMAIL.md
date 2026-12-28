@@ -63,3 +63,49 @@ Essential transactional messages (tickets, booking confirmations, receipts, OTP 
 codes, password resets, refunds) read only `ALL` rows. Rows are never deleted; a lift records who
 and when. Complaints recorded before this change were moved to `MARKETING` by the migration,
 keeping their reason, provider and dates.
+
+## Guest checkout choices
+
+Owner decision 2026-12-14. A guest (no account) sees two optional boxes under the name and
+email fields at checkout. Both start unticked. Neither is needed to buy, and neither is part of
+accepting the terms.
+
+| Box                                                | Purpose stored      | Scope               |
+| -------------------------------------------------- | ------------------- | ------------------- |
+| "Email me once after the event to ask how it was." | `FEEDBACK_REQUESTS` | ETicketsGo          |
+| "Email me about new events from <organizer>."      | `ORGANIZER_UPDATES` | that organizer only |
+
+There is no separate ETicketsGo newsletter today (no MARKETING-class notification exists), so
+the only marketing a guest can choose is the selling organizer's campaign email.
+
+- The words live in `packages/shared-types/src/guest-communication-choices.ts`, versioned
+  (`guest-checkout/v1`). The storefront shows them and the API stores the exact text shown. A
+  wording change is a new version; never edit a published one.
+- Recorded by `POST /bookings/guest/:id/communication-choices`, sent by the confirmation page
+  once the booking is CONFIRMED, with the checkout session (strictly bound). The address comes
+  from the booking. Only ticked boxes are written: one `CommunicationConsent` row each, with
+  source `guest-checkout`, time, `bookingId`, `wordingVersion`, `wordingText`, `locale`, and an
+  audit entry. Unpaid holds record nothing, so typing a stranger's address signs nobody up.
+- A guest choice never lifts a suppression: an earlier unsubscribe or complaint stays in force.
+- Organizer news is recorded only on a PAID booking. A free booking costs nothing, so it would let
+  anybody sign a stranger up; the storefront does not offer that box on a free event.
+- The same stop rule holds for organizer news: if the address turned that organizer's news off
+  on its own (the follow screen, an unsubscribe link), a guest tick is not recorded, so campaigns
+  and the follow screen stay off. Only the person's own signed-in choice turns it back on.
+- When the organizer-news tick is not saved (nothing was paid, for example a full-discount code,
+  or a stop stands), the confirmation page says so in one line; tickets are not affected.
+- The "How was it?" tick counts only for the event it was ticked on. A stop (the unsubscribe
+  link, one-click, or the account setting) stands over every guest tick, before or after it;
+  only the person's own signed-in setting turns these emails back on. Guest ticks never decide
+  anything for an account.
+- Language must be `en` or `fr-CA`. One row per booking and purpose (unique index).
+- Account deletion removes "How was it?" requests (and any rating or comment) on the guest
+  bookings it anonymises, as it does for the account's own.
+- Rollback: an older API cannot read a "How was it?" row with no account. Keep
+  `FEEDBACK_REQUESTS_ENABLED` off until rolling back past this release is no longer needed.
+- Withdrawal: the footer link and the one-click `List-Unsubscribe` header in each email, as for
+  account holders. Tickets, receipts, refunds and event changes are sent whatever is chosen.
+- Account holders keep their settings page. Difference: for an ACCOUNT, "How was it?" emails
+  default to yes (no row = yes, PR #788); for a GUEST, no row = no.
+- The Android app has no guest checkout (it books only for a signed-in account), so it has no
+  boxes.

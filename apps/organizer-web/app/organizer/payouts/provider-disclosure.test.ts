@@ -33,7 +33,9 @@ import { resolve } from 'node:path';
  * replaces the other.
  */
 
-const PAGE = resolve(__dirname, 'page.tsx');
+// The page, and the India automatic payout card it renders (its copy moved there in 2026-12).
+const FILES = [resolve(__dirname, 'page.tsx'), resolve(__dirname, 'razorpay-automatic-setup.tsx')];
+const source = () => FILES.map((f) => readFileSync(f, 'utf8')).join('\n');
 
 /**
  * The file's code, with comments removed.
@@ -43,7 +45,7 @@ const PAGE = resolve(__dirname, 'page.tsx');
  * reports a regression in the very note explaining the fix.
  */
 function code(): string {
-  const raw = readFileSync(PAGE, 'utf8');
+  const raw = source();
   return raw
     .replace(/\/\*[\s\S]*?\*\//g, ' ')
     .split('\n')
@@ -133,7 +135,7 @@ describe('what the payouts page tells an organizer about our providers', () => {
         stripping ever breaks, this test suite starts failing on its own documentation and
         somebody deletes the documentation to make it pass.
       */
-      const raw = readFileSync(PAGE, 'utf8');
+      const raw = source();
       expect(raw).toMatch(/not yet enabled for this platform/i);
       expect(code()).not.toMatch(/not yet enabled for this platform/i);
     });

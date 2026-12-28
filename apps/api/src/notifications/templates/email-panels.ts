@@ -1,11 +1,16 @@
 import { t, type Locale } from '@eticketsgo/i18n';
 import { sharePermission } from './share-permission';
 import { NotificationType, isPaymentFailureReason } from '@eticketsgo/shared-types';
-import type { EmailRow } from './email-html';
+import { safeHref, type EmailRow } from './email-html';
 import {
   currencyLabel,
   dateValue,
+  eventStatusWords,
+  lifecycleActionOf,
+  lifecycleActor,
+  lifecycleSchedule,
   moneyValue,
+  salesSummaryLines,
   transferFailureReason,
   whenValue,
 } from './notification-template.service';
@@ -51,6 +56,12 @@ function text(p: Payload, key: string): string {
 /** A labelled row, or null when there is no value to show. */
 function row(locale: Locale, label: string, value: string): EmailRow | null {
   return value.trim() === '' ? null : { label: t(locale, `emails.labels.${label}`), value };
+}
+
+/** A row that is also a link, when the payload carries a safe one. */
+function linked(r: EmailRow | null, href: string): EmailRow | null {
+  const url = safeHref(href);
+  return r && url ? { ...r, url } : r;
 }
 
 function rowsOf(...list: (EmailRow | null)[]): EmailRow[] {
@@ -310,6 +321,15 @@ const PANELS: Partial<Record<NotificationType, PanelBuilder>> = {
       rowsOf(row(l, 'organizationName', text(p, 'organizationName'))),
     ),
 
+  [NotificationType.ORGANIZATION_CHANGES_REQUESTED]: (l, p) =>
+    panel(
+      [t(l, 'emails.leads.ORGANIZATION_CHANGES_REQUESTED')],
+      rowsOf(
+        row(l, 'organizationName', text(p, 'organizationName')),
+        row(l, 'corrections', text(p, 'corrections')),
+      ),
+    ),
+
   [NotificationType.ORGANIZATION_REJECTED]: (l, p) =>
     panel(
       [t(l, 'emails.leads.ORGANIZATION_REJECTED')],
@@ -318,6 +338,45 @@ const PANELS: Partial<Record<NotificationType, PanelBuilder>> = {
         row(l, 'reason', text(p, 'reason')),
       ),
     ),
+
+  /*
+    Every fact a reviewer needs to decide whether to act: the event and organizer (both links
+    to the admin console, see email-view), the dates at the venue, the status before and after,
+    who did it and in what role, when, and their reason.
+  */
+  [NotificationType.EVENT_LIFECYCLE_CHANGED]: (l, p) => {
+    const action = lifecycleActionOf(p);
+    const at = (key: string) =>
+      text(p, key) ? whenValue(l, { startsAt: p[key], timeZone: p.timeZone }) : '';
+    const from = text(p, 'previousStatus');
+    const to = text(p, 'newStatus');
+    const status =
+      from && to && from !== to
+        ? `${eventStatusWords(l, from)} -> ${eventStatusWords(l, to)}`
+        : to
+          ? eventStatusWords(l, to)
+          : '';
+    return panel(
+      [t(l, `emails.leads.EVENT_LIFECYCLE_CHANGED.${action}`)],
+      rowsOf(
+        // Our console's links, never a website the organizer typed (see EVENT_SUBMITTED).
+        linked(row(l, 'eventTitle', eventTitle(p)), text(p, 'link')),
+        linked(
+          row(l, 'organizationName', text(p, 'organizationName')),
+          text(p, 'organizationLink'),
+        ),
+        ...(action === 'RESCHEDULED'
+          ? [row(l, 'wasTime', at('previousStartsAt')), row(l, 'nowTime', at('startsAt'))]
+          : action === 'SHOW_CANCELLED'
+            ? [row(l, 'show', at('startsAt'))]
+            : [row(l, 'schedule', lifecycleSchedule(l, p))]),
+        row(l, 'statusChange', status),
+        row(l, 'actedBy', text(p, 'actorName') ? lifecycleActor(l, p) : ''),
+        row(l, 'actedAt', at('occurredAt')),
+        row(l, 'reason', text(p, 'reason')),
+      ),
+    );
+  },
 
   [NotificationType.EVENT_APPROVED]: (l, p) =>
     panel([t(l, 'emails.leads.EVENT_APPROVED')], rowsOf(row(l, 'eventTitle', eventTitle(p)))),
@@ -338,6 +397,26 @@ const PANELS: Partial<Record<NotificationType, PanelBuilder>> = {
     panel(
       [t(l, 'emails.leads.EVENT_PAUSED_BY_ADMIN')],
       rowsOf(row(l, 'eventTitle', eventTitle(p)), row(l, 'reason', text(p, 'reason'))),
+    ),
+
+  [NotificationType.EVENT_CANCELLED_BY_ADMIN]: (l, p) =>
+    panel(
+      [t(l, 'emails.leads.EVENT_CANCELLED_BY_ADMIN')],
+      rowsOf(
+        row(l, 'eventTitle', eventTitle(p)),
+        row(l, 'when', text(p, 'date')),
+        row(l, 'reason', text(p, 'reason')),
+        row(
+          l,
+          'processingFee',
+          t(
+            l,
+            text(p, 'costBearer') === 'PLATFORM'
+              ? 'emails.EVENT_CANCELLED_BY_ADMIN.paidByETicketsGo'
+              : 'emails.EVENT_CANCELLED_BY_ADMIN.paidByYou',
+          ),
+        ),
+      ),
     ),
 
   [NotificationType.EVENT_RESUMED_BY_ADMIN]: (l, p) =>
@@ -433,6 +512,16 @@ const PANELS: Partial<Record<NotificationType, PanelBuilder>> = {
       rowsOf(row(l, 'version', text(p, 'version'))),
     );
   },
+
+  [NotificationType.ORGANIZER_DAILY_SALES_SUMMARY]: (l, p) =>
+    panel(
+      [
+        t(l, 'emails.leads.ORGANIZER_DAILY_SALES_SUMMARY', {
+          day: dateValue(l, text(p, 'day')),
+        }),
+      ],
+      salesSummaryLines(l, p).map((line) => ({ label: line.eventTitle, value: line.detail })),
+    ),
 
   [NotificationType.PAYOUT_READY]: (l, p) => {
     const count = Number(text(p, 'bookingCount')) || 0;

@@ -3,7 +3,13 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import { api, money, type PublicFeeEstimate, type PublicFeeSchedule } from '@eticketsgo/web-kit';
 import { MK_FIELD, MK_FOCUS, MK_PANEL } from '@/components/marketing/kit';
-import { bandFeeText, bandRangeText, percentText, toMinor } from '@/lib/fee-schedule-text';
+import {
+  bandFeeText,
+  bandRangeText,
+  processingLabel,
+  processingScheduleText,
+  toMinor,
+} from '@/lib/fee-schedule-text';
 
 /** The reader's own choice on this page. Informational only: checkout uses the event's market. */
 const STORAGE_KEY = 'etg_fee_market';
@@ -170,10 +176,7 @@ function ScheduleTable({ schedule: s }: { schedule: PublicFeeSchedule }) {
         </table>
       </div>
       <div className="space-y-1 border-t border-brand-line px-5 py-4 text-brand-meta text-brand-ink-2">
-        <p>
-          Payment processing: {percentText(s.paymentProcessingBps)}% of the tickets plus the
-          platform fee, shown as its own line at checkout.
-        </p>
+        <p>{processingScheduleText(s)}</p>
         {s.hasRegionalBands && (
           <p>Some states or regions have their own bands. Checkout uses the venue&apos;s.</p>
         )}
@@ -320,7 +323,7 @@ function Calculator({ schedule: s }: { schedule: PublicFeeSchedule }) {
                 testId="fee-platform"
               />
               <Row
-                label={`Payment processing (${percentText(s.paymentProcessingBps)}%)`}
+                label={processingLabel(s)}
                 value={m(result.paymentProcessingMinor)}
                 testId="fee-processing"
               />

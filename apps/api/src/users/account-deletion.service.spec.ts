@@ -1,4 +1,4 @@
-import { AccountDeletionService } from './account-deletion.service';
+import { AccountDeletionService, EXIT_FEEDBACK_WAIT_MS } from './account-deletion.service';
 import { AppException } from '../common/errors';
 
 /**
@@ -12,10 +12,12 @@ function makeService(
     ownerCounts?: { organizationId: string; _count: { _all: number } }[];
     consentRows?: unknown[];
     guestBookings?: { id: string }[];
+    config?: Record<string, string | undefined>;
   } = {},
 ) {
   const tx = {
     organizerFollow: { deleteMany: jest.fn() },
+    savedEvent: { deleteMany: jest.fn() },
     organizerNotificationPreference: { deleteMany: jest.fn() },
     communicationConsent: {
       findMany: jest.fn().mockResolvedValue(opts.consentRows ?? []),
@@ -28,6 +30,8 @@ function makeService(
     notificationPreference: { deleteMany: jest.fn() },
     notification: { deleteMany: jest.fn() },
     review: { deleteMany: jest.fn() },
+    eventFeedbackRequest: { deleteMany: jest.fn() },
+    organizerPlatformFeedback: { updateMany: jest.fn() },
     organizationMember: { deleteMany: jest.fn() },
     booking: {
       updateMany: jest.fn(),
@@ -36,7 +40,11 @@ function makeService(
     ticket: { updateMany: jest.fn() },
     marketingConsent: { updateMany: jest.fn() },
     ticketInvite: { updateMany: jest.fn() },
-    feedback: { updateMany: jest.fn() },
+    feedback: {
+      updateMany: jest.fn(),
+      create: jest.fn().mockResolvedValue({}),
+      update: jest.fn().mockResolvedValue({}),
+    },
     user: { update: jest.fn() },
     auditLog: { create: jest.fn() },
   };
@@ -53,9 +61,12 @@ function makeService(
     },
     organizationMember: { groupBy: jest.fn().mockResolvedValue(opts.ownerCounts ?? []) },
     $transaction: jest.fn(async (fn: (t: typeof tx) => Promise<void>) => fn(tx)),
+    // The same mocks as the transaction's, so a test reads one place whichever wrote.
+    feedback: tx.feedback,
   };
+  const config = opts.config ? ({ get: (k: string) => opts.config![k] } as never) : undefined;
 
-  return { service: new AccountDeletionService(prisma as never), prisma, tx };
+  return { service: new AccountDeletionService(prisma as never, config), prisma, tx };
 }
 
 describe('what is removed', () => {
@@ -99,6 +110,7 @@ describe('organizer follows and consent', () => {
     await service.deleteMe('u_1');
 
     expect(tx.organizerFollow.deleteMany).toHaveBeenCalledWith({ where: { userId: 'u_1' } });
+    expect(tx.savedEvent.deleteMany).toHaveBeenCalledWith({ where: { userId: 'u_1' } });
     expect(tx.organizerNotificationPreference.deleteMany).toHaveBeenCalledWith({
       where: { userId: 'u_1' },
     });
@@ -146,6 +158,23 @@ describe('organizer follows and consent', () => {
   });
 });
 
+describe('retention and feedback rows', () => {
+  it('deletes the "How was it?" requests, which say which events the person went to', async () => {
+    const { service, tx } = makeService();
+    await service.deleteMe('u_1');
+    expect(tx.eventFeedbackRequest.deleteMany).toHaveBeenCalledWith({ where: { userId: 'u_1' } });
+  });
+
+  it('keeps platform feedback scores but removes the person and their comment', async () => {
+    const { service, tx } = makeService();
+    await service.deleteMe('u_1');
+    expect(tx.organizerPlatformFeedback.updateMany).toHaveBeenCalledWith({
+      where: { userId: 'u_1' },
+      data: { userId: null, comment: null },
+    });
+  });
+});
+
 describe('what is retained, and anonymised', () => {
   it('keeps bookings but strips the personal data from them', async () => {
     const { service, tx } = makeService();
@@ -156,7 +185,11 @@ describe('what is retained, and anonymised', () => {
     // are the records being retained for tax and dispute purposes.
     expect(tx.booking.updateMany).toHaveBeenCalledWith({
       where: { userId: 'u_1' },
-      data: { buyerName: 'Deleted user', buyerEmail: 'deleted+u_1@deleted.invalid' },
+      data: {
+        buyerName: 'Deleted user',
+        buyerEmail: 'deleted+u_1@deleted.invalid',
+        buyerPhone: null,
+      },
     });
     expect(tx.booking).not.toHaveProperty('deleteMany');
   });
@@ -384,6 +417,78 @@ describe('organization owners', () => {
   });
 });
 
+describe('bookings, refunds and organizer businesses still in flight', () => {
+  it('deletes while an upcoming booking is held, without cancelling, refunding or re-owning it', async () => {
+    const { service, tx } = makeService();
+    await service.deleteMe('u_1');
+    // The account's bookings: only the buyer identity changes. Status (CONFIRMED stays
+    // CONFIRMED), amounts and the account link are untouched, so the ticket stays valid.
+    expect(tx.booking.updateMany).toHaveBeenCalledWith({
+      where: { userId: 'u_1' },
+      data: {
+        buyerName: 'Deleted user',
+        buyerEmail: 'deleted+u_1@deleted.invalid',
+        buyerPhone: null,
+      },
+    });
+    for (const [call] of tx.ticket.updateMany.mock.calls) {
+      for (const field of ['status', 'bookingId', 'serial', 'qrNonce', 'validFrom', 'validUntil']) {
+        expect(call.data).not.toHaveProperty(field);
+      }
+    }
+  });
+
+  it('leaves a pending refund to finish: no refund, payment or ledger row is reachable', async () => {
+    const { service, tx } = makeService();
+    await service.deleteMe('u_1');
+    for (const model of ['refund', 'refundRequest', 'payment', 'paymentIntent', 'ledgerEntry']) {
+      expect(tx).not.toHaveProperty(model);
+    }
+  });
+
+  it("never touches an organizer's organization, events, balance or payouts", async () => {
+    const { service, tx } = makeService({
+      user: {
+        id: 'u_1',
+        status: 'ACTIVE',
+        memberships: [{ organizationId: 'org_1', role: 'ORGANIZER_OWNER', status: 'ACTIVE' }],
+      },
+      ownerCounts: [{ organizationId: 'org_1', _count: { _all: 2 } }],
+    });
+    await service.deleteMe('u_1');
+    // Only this person's membership goes; the business, its upcoming events and the money it
+    // is owed stay with the remaining owner.
+    expect(tx.organizationMember.deleteMany).toHaveBeenCalledWith({ where: { userId: 'u_1' } });
+    for (const model of [
+      'organization',
+      'event',
+      'eventSession',
+      'payout',
+      'payoutAllocation',
+      'settlement',
+      'organizerBalance',
+    ]) {
+      expect(tx).not.toHaveProperty(model);
+    }
+  });
+
+  it('refuses a sole owner whose organization has upcoming events or money owed, changing nothing', async () => {
+    const { service, tx, prisma } = makeService({
+      user: {
+        id: 'u_1',
+        status: 'ACTIVE',
+        memberships: [{ organizationId: 'org_1', role: 'ORGANIZER_OWNER', status: 'ACTIVE' }],
+      },
+      ownerCounts: [{ organizationId: 'org_1', _count: { _all: 1 } }],
+    });
+    await expect(service.deleteMe('u_1')).rejects.toMatchObject({
+      code: 'ACCOUNT_DELETION_BLOCKED',
+    });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(tx.auditLog.create).not.toHaveBeenCalled();
+  });
+});
+
 describe('atomicity', () => {
   it('performs every mutation inside one transaction', async () => {
     const { service, prisma } = makeService();
@@ -512,7 +617,7 @@ describe('identity held outside the user row', () => {
       });
       expect(tx.booking.updateMany).toHaveBeenCalledWith({
         where: { id: { in: ['b_g1', 'b_g2'] }, userId: null },
-        data: { buyerName: 'Deleted user', buyerEmail: ANON },
+        data: { buyerName: 'Deleted user', buyerEmail: ANON, buyerPhone: null },
       });
       const ticketCall = tx.ticket.updateMany.mock.calls
         .map((c: unknown[]) => c[0] as { where: Record<string, unknown>; data: object })
@@ -529,6 +634,21 @@ describe('identity held outside the user row', () => {
       });
       expect(ticketCall?.data).not.toHaveProperty('status');
       expect(ticketCall?.data).not.toHaveProperty('serial');
+    });
+
+    it('removes "How was it?" requests (rating, comment) on the guest bookings it anonymises', async () => {
+      const { service, tx } = makeService({
+        user: verifiedUser,
+        guestBookings: [{ id: 'b_g1' }, { id: 'b_g2' }],
+      });
+
+      await service.deleteMe('u_1');
+
+      expect(tx.eventFeedbackRequest.deleteMany).toHaveBeenCalledWith({
+        where: { bookingId: { in: ['b_g1', 'b_g2'] } },
+      });
+      // ... as well as the account's own.
+      expect(tx.eventFeedbackRequest.deleteMany).toHaveBeenCalledWith({ where: { userId: 'u_1' } });
     });
 
     it('does not touch guest bookings when the email was never verified', async () => {
@@ -582,7 +702,7 @@ describe('identity held outside the user row', () => {
 
       expect(tx.booking.updateMany).toHaveBeenCalledTimes(2);
       for (const [call] of tx.booking.updateMany.mock.calls) {
-        expect(Object.keys(call.data).sort()).toEqual(['buyerEmail', 'buyerName']);
+        expect(Object.keys(call.data).sort()).toEqual(['buyerEmail', 'buyerName', 'buyerPhone']);
         for (const field of FINANCIAL) expect(call.data).not.toHaveProperty(field);
       }
       for (const model of ['booking', 'ticket', 'marketingConsent', 'ticketInvite', 'feedback']) {
@@ -618,4 +738,89 @@ describe('identity held outside the user row', () => {
       expect(prisma).not.toHaveProperty('booking');
     });
   });
+});
+
+describe('optional "why are you leaving?" (EXIT_FEEDBACK_ENABLED)', () => {
+  const on = { EXIT_FEEDBACK_ENABLED: 'true' };
+
+  it('stores the reason and scrubbed comment with no user, no email and only the day', async () => {
+    const { service, prisma } = makeService({ config: on });
+    await service.deleteMe('u_1', { reason: 'privacy', comment: 'Too many mails to a@b.co' });
+    expect(prisma.feedback.create).toHaveBeenCalledTimes(1);
+    const data = prisma.feedback.create.mock.calls[0][0].data;
+    expect(data).toMatchObject({
+      kind: 'ACCOUNT_DELETION',
+      userId: null,
+      email: null,
+      subject: 'PRIVACY',
+      message: 'Too many mails to [email removed]',
+      status: 'CLOSED',
+      metadata: { reason: 'PRIVACY', audience: 'CUSTOMER' },
+    });
+    // Nothing carries the moment: both stamps are the day, the id is random (a cuid embeds its
+    // creation time), the reference is random (not the support sequence).
+    expect((data.createdAt as Date).toISOString()).toMatch(/T00:00:00\.000Z$/);
+    expect(data.updatedAt).toEqual(data.createdAt);
+    expect(data.id).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
+    // No support reference either: the sequence number would date it between its neighbours.
+    expect(prisma.feedback.update).toHaveBeenCalledWith({
+      where: { id: data.id },
+      data: { reference: null, updatedAt: data.createdAt },
+    });
+    // Nothing in the row points back at the account.
+    expect(JSON.stringify(data)).not.toContain('u_1');
+  });
+
+  it('marks an organizer team member as ORGANIZER (they leave by deleting their account)', async () => {
+    const { service, prisma } = makeService({
+      config: on,
+      user: {
+        id: 'u_1',
+        email: 'asha@example.test',
+        status: 'ACTIVE',
+        memberships: [{ organizationId: 'o_1', role: 'ORGANIZER_STAFF', status: 'ACTIVE' }],
+      },
+    });
+    await service.deleteMe('u_1', { reason: 'NOT_USING' });
+    expect(prisma.feedback.create.mock.calls[0][0].data.metadata.audience).toBe('ORGANIZER');
+  });
+
+  it('writes nothing while the switch is off, or when nothing was said', async () => {
+    const off = makeService();
+    await off.service.deleteMe('u_1', { reason: 'PRIVACY', comment: 'bye' });
+    expect(off.prisma.feedback.create).not.toHaveBeenCalled();
+    const silent = makeService({ config: on });
+    await silent.service.deleteMe('u_1', {});
+    expect(silent.prisma.feedback.create).not.toHaveBeenCalled();
+  });
+
+  it('still reports the deletion done when storing the feedback fails', async () => {
+    const { service, prisma } = makeService({ config: on });
+    prisma.feedback.create.mockRejectedValueOnce(new Error('db down'));
+    await expect(service.deleteMe('u_1', { reason: 'PRIVACY' })).resolves.toMatchObject({
+      status: 'DELETED',
+    });
+  });
+  it('writes the feedback only after the deletion has committed', async () => {
+    const { service, prisma, tx } = makeService({ config: on });
+    const order: string[] = [];
+    tx.user.update.mockImplementation(async () => void order.push('deleted'));
+    prisma.feedback.create.mockImplementation(async () => void order.push('feedback'));
+    await service.deleteMe('u_1', { reason: 'PRIVACY' });
+    expect(order).toEqual(['deleted', 'feedback']);
+  });
+
+  it('does not keep the person waiting on a feedback save that hangs', async () => {
+    const { service, prisma, tx } = makeService({ config: on });
+    prisma.feedback.create.mockReturnValue(new Promise(() => undefined));
+    const started = Date.now();
+    await expect(service.deleteMe('u_1', { reason: 'PRIVACY' })).resolves.toMatchObject({
+      status: 'DELETED',
+    });
+    // Real timers: bounded by EXIT_FEEDBACK_WAIT_MS (plus the bcrypt hash), never the save.
+    expect(Date.now() - started).toBeLessThan(EXIT_FEEDBACK_WAIT_MS + 3_000);
+    expect(tx.user.update).toHaveBeenCalled();
+  }, 15_000);
 });

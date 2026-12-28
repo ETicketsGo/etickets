@@ -72,7 +72,32 @@ function useSetupNotice(orgId: string, enabled: boolean): ShellNotice | null {
     orgId,
     enabled,
   );
+  /*
+    Until the organization is approved, the sidebar counts the APPROVAL checklist, the same
+    numbers Get started shows at the top. Counting the "build your first event" steps instead
+    showed "0 of 3 done" beside a 100% complete application.
+  */
+  const application = useQuery({
+    queryKey: ['organizer', 'application', orgId],
+    queryFn: () => api.organizations.application(orgId),
+    enabled: enabled && Boolean(orgId),
+    staleTime: 30_000,
+  });
+  const app = application.data;
+  if (enabled && !dismissed && app && app.stage !== 'APPROVED') {
+    if (app.stage === 'REJECTED' || app.stage === 'SUSPENDED') return null;
+    const { done, total: needed } = app.progress;
+    return {
+      label: app.stageLabel,
+      detail: `${done} of ${needed} done`,
+      href: '/organizer/onboarding',
+      icon: Rocket,
+      progress: needed ? done / needed : 0,
+    };
+  }
   if (!enabled || dismissed || isLoading || isError || total === 0 || allComplete) return null;
+  // Not known yet whether the organizer is approved: show nothing rather than the wrong count.
+  if (application.isLoading) return null;
   return {
     label: 'Finish setup',
     detail: `${completed} of ${total} done`,

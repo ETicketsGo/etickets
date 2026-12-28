@@ -163,6 +163,8 @@ const groupQuerySchema = z
     to: dayField,
     // The event list's city. Every other queue ignores it, as its list does.
     city: z.string().trim().max(120).optional(),
+    // The event list's "Test events" filter. Every other queue ignores it.
+    test: z.enum(['true', 'false']).optional(),
     // A page of groups (events by organizer or city can run to hundreds). Optional: without it
     // the summary returns the largest groups, as every other queue's does.
     groupPage: z.coerce.number().int().min(1).max(10_000).optional(),

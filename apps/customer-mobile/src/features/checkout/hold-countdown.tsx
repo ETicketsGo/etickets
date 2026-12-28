@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@/ui';
 import { useNow } from '@/hooks/use-now';
 import { palette } from '@/theme';
+import { useT } from '@/i18n';
 
 /**
  * Counts down the inventory hold.
@@ -24,6 +25,7 @@ export function HoldCountdown({
   expiresAt: string;
   onExpired: () => void;
 }) {
+  const t = useT();
   const now = useNow(1000);
   const remainingMs = Math.max(0, new Date(expiresAt).getTime() - now);
   const expired = remainingMs <= 0;
@@ -51,7 +53,7 @@ export function HoldCountdown({
       // but only politely, because announcing every single second would be unusable.
       accessibilityLiveRegion="polite"
       accessibilityRole="timer"
-      accessibilityLabel={`Tickets held for ${minutes} minutes ${seconds} seconds`}
+      accessibilityLabel={t('mobileBooking.hold.a11y', { minutes, seconds })}
       className={`flex-row items-center gap-3 rounded-card px-4 py-3 ${
         urgent ? 'bg-critical-tint' : 'bg-caution-tint'
       }`}
@@ -62,7 +64,7 @@ export function HoldCountdown({
         color={urgent ? palette.critical : palette.goldText}
       />
       <Text variant="ui" tone={urgent ? 'danger' : 'primary'} className="flex-1">
-        Your tickets are held for
+        {t('mobileBooking.hold.heldFor')}
       </Text>
       <Text variant="figureSm" tone={urgent ? 'danger' : 'primary'}>
         {minutes}:{String(seconds).padStart(2, '0')}

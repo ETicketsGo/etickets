@@ -63,9 +63,13 @@ class FundsRefreshNeeded extends Error {
     super('provider funds need a refresh');
   }
 }
+import { HOLDS_BOOKING_WHERE } from '../refunds/cancellation-cost-rules';
 import {
   calculateCurrencySettlement,
+  organizerShareOfLostDispute,
   organizerShareOfRefund,
+  organizerCostOf,
+  REFUND_ORGANIZER_COST_SELECT,
   type CurrencySettlement,
 } from './currency-settlement.calculator';
 import {
@@ -209,6 +213,14 @@ export interface PayoutSummary {
     /** Events settled on the provider-transfer path and therefore absent from the figures. */
     providerSettledEvents: number;
   };
+  /**
+   * Payment processing on cancelled bookings, per currency: the provider's actual fee on payments
+   * whose cancellation THIS organizer bears (they cancelled, or an admin cancelled because of
+   * them). `chargedMinor` is already inside `refund` and the payouts (one rule,
+   * `organizerShareOfRefund`); `pending` bookings are held out of payouts until the provider's
+   * figure arrives or an admin decides who bears it.
+   */
+  cancellationCosts: { currency: string; chargedMinor: number; pending: number }[];
   heldRevenue: {
     eventId: string;
     eventTitle: string;
@@ -261,6 +273,21 @@ export const SETTLEMENT_CLAIMED_STATUSES = [
 ];
 
 /**
+ * The settlements whose event a provider path owns, as a Prisma condition.
+ *
+ * A settlement in AUTOMATIC mode owns its event from the moment it is created - while the money
+ * is still held, not only once a transfer was made. Otherwise the manual ledger could raise a
+ * payout for an automatic event during the hold and the provider would then pay it again. One
+ * definition, used by the payout generator, `markPaid` and `eventMembership`, so the two paths
+ * can never disagree about who pays an event.
+ */
+export function providerClaimedSettlementWhere(): Prisma.SettlementWhereInput {
+  return {
+    OR: [{ status: { in: SETTLEMENT_CLAIMED_STATUSES as never[] } }, { payoutMode: 'AUTOMATIC' }],
+  };
+}
+
+/**
  * What one settlement pass produced: the money, and which bookings it is made of.
  *
  * Returned together deliberately. If a caller could obtain the totals without the allocations it
@@ -271,6 +298,47 @@ interface SettleResult {
   settlements: CurrencySettlement[];
   /** Keyed by the payout currency, case already folded as the calculator folds it. */
   allocations: Map<string, AllocationDraft[]>;
+}
+
+/**
+ * Which events' revenue may be paid out at `until`: finished (COMPLETED/ARCHIVED, never
+ * cancelled) and past the holding period - the event's own override (0-30 days) or the
+ * organizer's terms. Shared by the payout ledger and the automatic provider release, so both
+ * paths wait for exactly the same rule.
+ */
+export function payableEventWhere(until: Date, holdDays: number): Prisma.EventWhereInput {
+  const cutoff = (days: number) => new Date(until.getTime() - days * 24 * 60 * 60 * 1000);
+  return {
+    status: { in: [EventStatus.COMPLETED, EventStatus.ARCHIVED] },
+    /*
+      A CANCELLED event that was later archived is still a show that never ran: its money is
+      owed back, never paid out. Archiving records cancelledAt (when an old cancellation had
+      none), so this one clause keeps it out of totals, allocations and the held list alike.
+    */
+    cancelledAt: null,
+    /*
+      No session ending after the cutoff: the run is over AND the hold has expired. Written
+      as `none` rather than comparing a stored "last session" so an added date extends the
+      hold by itself.
+
+      An event can carry its own holding period (`payoutHoldDays`, 0-30, set by an admin with
+      a reason). It is one clause per possible value rather than a second query, so this stays
+      ONE filter that the totals, the allocations, the refunds and the held list all share.
+    */
+    OR: [
+      { payoutHoldDays: null, sessions: { none: { endsAt: { gt: cutoff(holdDays) } } } },
+      /*
+        `not: null` is load-bearing. This filter is also used under NOT (the held list), and in
+        SQL `NULL = 0` is unknown, not false: without the explicit IS NOT NULL an event with no
+        override of its own made the whole clause unknown, NOT of unknown is unknown, and the
+        event vanished from the held list for the first two days after its show.
+      */
+      ...EVENT_HOLD_DAYS.map((days) => ({
+        payoutHoldDays: { equals: days, not: null },
+        sessions: { none: { endsAt: { gt: cutoff(days) } } },
+      })),
+    ],
+  };
 }
 
 /**
@@ -412,7 +480,7 @@ export function payoutHoldMessage(held: PayoutHoldReason, currency: string): str
     : held === 'DISPUTED'
       ? `This payout is on hold: an owner of the organization reported that the ${currency} bank account is not theirs or is wrong. Nothing can be paid into it until an owner saves the details again and they are checked from the start.`
       : held === 'IDENTITY_NOT_APPROVED'
-        ? `This payout is on hold: the organizer's legal details changed and have not been approved yet. Another staff member must review them on the organizer's page first.`
+        ? `This payout is on hold: the organizer's legal details changed and have not been approved yet. Approve them on the organizer's page first.`
         : held === 'OWNERSHIP_MISMATCH'
           ? `This payout is on hold: the ${currency} bank account is not in the organizer's registered business name. A business is paid only into an account in its own name. The organizer must add the business account, and another staff member must verify it.`
           : `This payout is on hold: the ${currency} bank account has not been verified${
@@ -522,6 +590,10 @@ export class PayoutsService {
     An open payout whose money the provider has not settled is ON HOLD on the admin list, in the
     words the refusal uses, so nobody presses "Record transfer" only to be told no. Any other
     hold (bank account, identity, who may record it) is named first: it has to be fixed too.
+
+    For a Super Admin it is a WARNING, not a hold (owner policy 2026-12-15): they may pay from
+    company funds before the provider settles, so the button stays and `fundsWarning` says how
+    much is not settled yet. See `mayUseCompanyFunds`.
   */
   private async withFundsHold<
     P extends {
@@ -532,19 +604,59 @@ export class PayoutsService {
       hold: unknown;
       origin?: string;
     },
-  >(payouts: P[]) {
+  >(payouts: P[], viewer?: Pick<RequestUser, 'id' | 'roles'>) {
     const funded = await this.withFunds(payouts);
+    const waiting = (p: (typeof funded)[number]) =>
+      !p.hold && !!p.funds && !p.funds.proven && OPEN_PAYOUT_STATUSES.has(p.status);
+    const companyFunds = new Map<string, boolean>();
+    if (viewer) {
+      for (const p of funded.filter(waiting)) {
+        const org = (p as { organizationId?: string }).organizationId ?? '';
+        if (!companyFunds.has(org)) {
+          companyFunds.set(org, await this.mayUseCompanyFunds(viewer, org || undefined));
+        }
+      }
+    }
     return funded.map((p) =>
-      p.hold || !p.funds || p.funds.proven || !OPEN_PAYOUT_STATUSES.has(p.status)
-        ? p
-        : {
-            ...p,
-            hold: {
-              code: 'PROVIDER_FUNDS_PENDING',
-              message: fundsWaitingMessage(p.currency, p.funds),
-            } as unknown as P['hold'],
-          },
+      !waiting(p)
+        ? { ...p, fundsWarning: null }
+        : companyFunds.get((p as { organizationId?: string }).organizationId ?? '') &&
+            advanceable(p.funds!)
+          ? { ...p, fundsWarning: fundsWaitingMessage(p.currency, p.funds!) }
+          : {
+              ...p,
+              hold: {
+                code: 'PROVIDER_FUNDS_PENDING',
+                message: fundsWaitingMessage(p.currency, p.funds!),
+              } as unknown as P['hold'],
+              fundsWarning: null,
+            },
     );
+  }
+
+  /**
+   * Whether this person may prepare or record a payout before the provider has settled the
+   * money, paying it from company funds. Only an ACTIVE Super Admin, read from the database now
+   * (not the session token). Everyone else still waits for settlement evidence.
+   */
+  private async mayUseCompanyFunds(
+    viewer: Pick<RequestUser, 'id' | 'roles'>,
+    organizationId?: string,
+  ): Promise<boolean> {
+    if (!viewer.roles.includes(Role.SUPER_ADMIN)) return false;
+    const user = await this.prisma.user.findUnique({
+      where: { id: viewer.id },
+      select: { roles: true, status: true },
+    });
+    if (!(user && user.status === 'ACTIVE' && user.roles.includes(Role.SUPER_ADMIN))) return false;
+    // Never for an organization they belong to: that refusal stands for everyone.
+    if (organizationId) {
+      const seats = await this.prisma.organizationMember.count({
+        where: { organizationId, userId: viewer.id },
+      });
+      if (seats > 0) return false;
+    }
+    return true;
   }
 
   /** SOLE_OPERATOR_MODE: off unless exactly "on". */
@@ -573,37 +685,14 @@ export class PayoutsService {
   private finishedEventFilter(until: Date): Prisma.EventWhereInput {
     return {
       status: { in: [EventStatus.COMPLETED, EventStatus.ARCHIVED] },
+      // A cancelled event stays unpayable once archived: see payableEventFilter.
+      cancelledAt: null,
       sessions: { none: { endsAt: { gt: until } } },
     };
   }
 
   private payableEventFilter(until: Date, holdDays: number): Prisma.EventWhereInput {
-    const cutoff = (days: number) => new Date(until.getTime() - days * 24 * 60 * 60 * 1000);
-    return {
-      status: { in: [EventStatus.COMPLETED, EventStatus.ARCHIVED] },
-      /*
-        No session ending after the cutoff: the run is over AND the hold has expired. Written
-        as `none` rather than comparing a stored "last session" so an added date extends the
-        hold by itself.
-
-        An event can carry its own holding period (`payoutHoldDays`, 0-30, set by an admin with
-        a reason). It is one clause per possible value rather than a second query, so this stays
-        ONE filter that the totals, the allocations, the refunds and the held list all share.
-      */
-      OR: [
-        { payoutHoldDays: null, sessions: { none: { endsAt: { gt: cutoff(holdDays) } } } },
-        /*
-          `not: null` is load-bearing. This filter is also used under NOT (the held list), and in
-          SQL `NULL = 0` is unknown, not false: without the explicit IS NOT NULL an event with no
-          override of its own made the whole clause unknown, NOT of unknown is unknown, and the
-          event vanished from the held list for the first two days after its show.
-        */
-        ...EVENT_HOLD_DAYS.map((days) => ({
-          payoutHoldDays: { equals: days, not: null },
-          sessions: { none: { endsAt: { gt: cutoff(days) } } },
-        })),
-      ],
-    };
+    return payableEventWhere(until, holdDays);
   }
 
   /**
@@ -752,7 +841,7 @@ export class PayoutsService {
       where: {
         organizationId,
         ...(eventId ? { eventId } : {}),
-        status: { in: SETTLEMENT_CLAIMED_STATUSES as never[] },
+        ...providerClaimedSettlementWhere(),
       },
       select: { eventId: true },
     });
@@ -810,7 +899,7 @@ export class PayoutsService {
       },
     ];
 
-    const [paid, refunds] = await Promise.all([
+    const [paid, refunds, chargedCosts] = await Promise.all([
       /*
         Read booking by booking, NOT as a database aggregate.
 
@@ -881,6 +970,7 @@ export class PayoutsService {
           here and wrong everywhere the platform adds tax on top.
         */
         select: {
+          id: true,
           amountMinor: true,
           taxAddedMinor: true,
           /*
@@ -892,6 +982,8 @@ export class PayoutsService {
             the organizer's money (#417).
           */
           platformFeeRefundedMinor: true,
+          // The organizer's processing cost on a cancellation; see `organizerShareOfRefund`.
+          ...REFUND_ORGANIZER_COST_SELECT,
           /*
             The booking's id and event, not only its currency: a refund has to be attributable to
             the booking it returns, or the allocation sum cannot account for it. Note the refund
@@ -899,6 +991,30 @@ export class PayoutsService {
             `confirmedAt` - so this booking may legitimately be absent from `paid` above, and is
             then allocated as a pure clawback.
           */
+          booking: { select: { id: true, eventId: true, currency: true, confirmedAt: true } },
+        },
+      }),
+      /*
+        Every CHARGED organizer-cancellation processing cost of this organization, whatever its
+        refund's date or its event's state. The refund query above misses two kinds, and the cost
+        is owed for both:
+        - a CANCELLED event is never payable, so its refunds never settle (rightly: its revenue
+          never did either), but the cost of the organizer's own cancellation is still theirs;
+        - a cost charged AFTER a payout already took its refund, when that payout was a legacy
+          one whose cursor (`settledUntil` / `eventSettled`) now hides the refund for good.
+        Below, any of these whose refund is not in `refunds` is added to its booking on its own.
+        Taken once: the ledger's deductions for the booking are subtracted as for any refund.
+      */
+      client.cancellationProcessingCost.findMany({
+        where: {
+          organizationId,
+          status: 'CHARGED',
+          refund: { status: RefundStatus.COMPLETED, updatedAt: { lte: until } },
+          booking: { paymentMethod: 'ONLINE', ...eventIdFilter(eventId, transferredEventIds) },
+        },
+        select: {
+          refundId: true,
+          amountMinor: true,
           booking: { select: { id: true, eventId: true, currency: true, confirmedAt: true } },
         },
       }),
@@ -931,6 +1047,16 @@ export class PayoutsService {
     */
     const ledger = await this.ledgerByBooking(client, organizationId);
     const disputes = await this.disputesByBooking(client, organizationId);
+    const costPending = await this.pendingCancellationCosts(client, organizationId);
+    /*
+      Held out of this payout, revenue and deductions alike, exactly as an open dispute is: the
+      booking whose organizer-cancellation processing cost is still PENDING. The organizer owes
+      the provider's actual fee on it, and we do not know it yet. Paying the booking now and
+      charging the cost later would work while the organizer keeps selling; holding it means a
+      payout never goes out on a figure we know to be incomplete. For a cancelled booking the
+      revenue and the refund cancel out, so what is held is about the cost itself.
+    */
+    const held = (id: string) => disputes.open.has(id) || costPending.has(id);
 
     const coveredByLegacy = (b: {
       eventId: string;
@@ -949,25 +1075,54 @@ export class PayoutsService {
 
     const only = opts.onlyBookingIds;
     const revenue = paid.filter(
-      (b) => !ledger.revenuePaid.has(b.id) && !disputes.open.has(b.id) && (!only || only.has(b.id)),
+      (b) => !ledger.revenuePaid.has(b.id) && !held(b.id) && (!only || only.has(b.id)),
     );
     const revenueNow = new Map(revenue.map((b) => [b.id, b]));
 
     // Each booking's deductions, from the refunds above and its lost disputes.
     const refundShareBy = new Map<string, number>();
+    /** The organizer processing cost inside `refundShareBy`, per booking. */
+    const costShareBy = new Map<string, number>();
+    /** Bookings with a refund that handed the organizer's own fee back (see the loop below). */
+    const feeReturned = new Set<string>();
     const where = new Map<string, { eventId: string; currency: string; paidBefore: boolean }>();
     for (const row of refunds) {
       const id = row.booking.id;
+      const organizerCostMinor = organizerCostOf(row);
       refundShareBy.set(
         id,
         (refundShareBy.get(id) ?? 0) +
-          organizerShareOfRefund({ ...row, currency: row.booking.currency }),
+          organizerShareOfRefund({ ...row, organizerCostMinor, currency: row.booking.currency }),
       );
+      if (organizerCostMinor > 0) {
+        costShareBy.set(id, (costShareBy.get(id) ?? 0) + organizerCostMinor);
+      }
+      if ((row.organizerFeeReturnedMinor ?? 0) > 0) feeReturned.add(id);
       where.set(id, {
         eventId: row.booking.eventId,
         currency: row.booking.currency,
         paidBefore: ledger.revenuePaid.has(id) || coveredByLegacy(row.booking),
       });
+    }
+    /*
+      Costs whose refund the query above did not return (a cancelled event, or a legacy cursor
+      that already passed the refund): the cost alone is added to the booking's deduction.
+    */
+    const refundsRead = new Set(refunds.map((r) => r.id));
+    for (const cost of chargedCosts) {
+      if (refundsRead.has(cost.refundId)) continue;
+      const amount = Math.max(0, cost.amountMinor ?? 0);
+      if (amount === 0) continue;
+      const id = cost.booking.id;
+      refundShareBy.set(id, (refundShareBy.get(id) ?? 0) + amount);
+      costShareBy.set(id, (costShareBy.get(id) ?? 0) + amount);
+      if (!where.has(id)) {
+        where.set(id, {
+          eventId: cost.booking.eventId,
+          currency: cost.booking.currency,
+          paidBefore: ledger.revenuePaid.has(id) || coveredByLegacy(cost.booking),
+        });
+      }
     }
     for (const id of disputes.lost.keys()) {
       if (where.has(id)) continue;
@@ -988,29 +1143,54 @@ export class PayoutsService {
       amountMinor: number;
       taxAddedMinor: number;
       platformFeeRefundedMinor: number;
+      organizerFeeReturnedMinor: number;
     }> = [];
     for (const [id, info] of where) {
-      if (disputes.open.has(id)) continue;
+      if (held(id)) continue;
       if (only && !only.has(id)) continue;
       const now = revenueNow.get(id);
-      if (!info.paidBefore && !now) continue;
+      const costShare = costShareBy.get(id) ?? 0;
+      /*
+        A deduction is taken only against revenue paid before or being paid now - never against
+        a sale the organizer never got. The one exception is the processing cost of THEIR
+        cancellation: it is owed whether or not the sale was ever paid (a cancelled event never
+        pays out), so for such a booking the cost alone is taken.
+      */
+      const revenueSettles = info.paidBefore || Boolean(now);
+      if (!revenueSettles && costShare === 0) continue;
       const before = ledger.byBooking.get(id);
       // What the organizer was owed for the sale before any deduction.
       const saleNet = now
         ? now.subtotalMinor - now.discountMinor - now.organizerFeeMinor
         : (before?.paidNetMinor ?? 0) + (before?.deductedMinor ?? 0);
-      const refundShare = refundShareBy.get(id) ?? 0;
-      const lostShare = Math.min(Math.max(0, saleNet - refundShare), disputes.lost.get(id) ?? 0);
+      const refundShare = revenueSettles ? (refundShareBy.get(id) ?? 0) : costShare;
+      const lostShare = organizerShareOfLostDispute(
+        saleNet,
+        refundShare,
+        disputes.lost.get(id) ?? 0,
+      );
       const outstanding = refundShare + lostShare - (before?.deductedMinor ?? 0);
-      if (outstanding <= 0) continue;
-      // One row carrying exactly the organizer's share still to take: nothing to subtract again.
+      /*
+        Nothing more to take. The one negative figure let through is on a booking whose
+        organizer-cancellation refund handed the organizer's own fee back: that refund's share can
+        be below zero (a fee larger than the ticket, `organizerShareOfRefund`), and the credit is
+        owed. Given once - the ledger then holds it as a negative deduction and the next run finds
+        nothing outstanding. Any other negative is never paid back here.
+      */
+      if (outstanding === 0 || (outstanding < 0 && !feeReturned.has(id))) continue;
+      /*
+        One row carrying exactly the organizer's share still to take: nothing to subtract again.
+        A credit (negative outstanding) is carried as a returned organizer fee, because the rule
+        clamps the amount at zero but takes the returned fee outside the clamp.
+      */
       refundRows.push({
         bookingId: id,
         eventId: info.eventId,
         currency: info.currency,
-        amountMinor: outstanding,
+        amountMinor: Math.max(0, outstanding),
         taxAddedMinor: 0,
         platformFeeRefundedMinor: 0,
+        organizerFeeReturnedMinor: Math.max(0, -outstanding),
       });
     }
 
@@ -1099,6 +1279,57 @@ export class PayoutsService {
   }
 
   /**
+   * Payment processing on cancelled bookings, per currency: what has been charged to this
+   * organizer (already inside `refund` and the payouts above, through `organizerShareOfRefund`)
+   * and how many are held (the provider's fee not known yet, or nobody decided who bears it).
+   * Costs ETicketsGo absorbs are not the organizer's and are not counted. Stated on its own so
+   * the Finance page can name it.
+   */
+  private async cancellationCostTotals(
+    client: Prisma.TransactionClient,
+    organizationId: string,
+    eventId: string | undefined,
+  ): Promise<PayoutSummary['cancellationCosts']> {
+    const rows = await client.cancellationProcessingCost.groupBy({
+      by: ['currency', 'status', 'costBearer'],
+      where: {
+        organizationId,
+        OR: [{ status: 'CHARGED' }, ...HOLDS_BOOKING_WHERE.OR],
+        ...(eventId ? { booking: { eventId } } : {}),
+      },
+      _count: { _all: true },
+      _sum: { amountMinor: true },
+    });
+    const by = new Map<string, { currency: string; chargedMinor: number; pending: number }>();
+    for (const r of rows) {
+      const currency = r.currency.toUpperCase();
+      const cur = by.get(currency) ?? { currency, chargedMinor: 0, pending: 0 };
+      // Only the organizer's charged costs; a held one is PENDING on them or UNDECIDED.
+      if (r.status === 'CHARGED') cur.chargedMinor += r._sum.amountMinor ?? 0;
+      else cur.pending += r._count._all;
+      by.set(currency, cur);
+    }
+    return [...by.values()].sort((a, b) => a.currency.localeCompare(b.currency));
+  }
+
+  /**
+   * Bookings whose cancellation processing cost may still be the organizer's and is not settled:
+   * PENDING on the organizer (the provider has not told us its fee yet) or UNDECIDED (nobody has
+   * decided who bears it). `settle` holds them out of a payout until it is. A cost ETicketsGo
+   * bears never holds the organizer's money (`holdsBooking`).
+   */
+  private async pendingCancellationCosts(
+    client: Prisma.TransactionClient,
+    organizationId: string,
+  ): Promise<Set<string>> {
+    const rows = await client.cancellationProcessingCost.findMany({
+      where: { organizationId, ...HOLDS_BOOKING_WHERE },
+      select: { bookingId: true },
+    });
+    return new Set(rows.map((r) => r.bookingId));
+  }
+
+  /**
    * Revenue that exists, is not yet payable, and when it will be.
    *
    * Only reached when a generate found nothing, so it costs nothing on the normal path. It
@@ -1146,6 +1377,7 @@ export class PayoutsService {
           amountMinor: true,
           taxAddedMinor: true,
           platformFeeRefundedMinor: true,
+          ...REFUND_ORGANIZER_COST_SELECT,
           booking: { select: { eventId: true, currency: true } },
         },
       }),
@@ -1163,7 +1395,11 @@ export class PayoutsService {
       refundedBy.set(
         key,
         (refundedBy.get(key) ?? 0) +
-          organizerShareOfRefund({ ...refund, currency: refund.booking.currency }),
+          organizerShareOfRefund({
+            ...refund,
+            organizerCostMinor: organizerCostOf(refund),
+            currency: refund.booking.currency,
+          }),
       );
     }
 
@@ -1230,7 +1466,7 @@ export class PayoutsService {
       // not going ahead: a cancelled show owes refunds, not a payout, and listing it as
       // "held" would promise money that is never coming.
       NOT: { event: this.payableEventFilter(until, holdDays) },
-      event: { status: { not: EventStatus.CANCELLED } },
+      event: { status: { not: EventStatus.CANCELLED }, cancelledAt: null },
       /*
         Not a booking whose revenue a standing payout already carries. An event can become
         "not yet payable" again after it was paid - a session added, or an early release taken
@@ -1304,7 +1540,8 @@ export class PayoutsService {
           // A provider transfer that claimed the event reports it on the provider route instead.
           ...eventIdFilter(eventId, transferredEventIds),
           confirmedAt: { lte: until },
-          event: { status: EventStatus.CANCELLED },
+          // Cancelled, or cancelled and then archived (it keeps cancelledAt and stays unpayable).
+          event: { OR: [{ status: EventStatus.CANCELLED }, { cancelledAt: { not: null } }] },
         },
       },
       { key: 'cash', where: { ...cashWhere, status: { not: BookingStatus.CANCELLED } } },
@@ -1332,6 +1569,7 @@ export class PayoutsService {
             amountMinor: true,
             taxAddedMinor: true,
             platformFeeRefundedMinor: true,
+            ...REFUND_ORGANIZER_COST_SELECT,
             booking: { select: { eventId: true, currency: true } },
           },
         }),
@@ -1342,7 +1580,11 @@ export class PayoutsService {
         refundedBy.set(
           k,
           (refundedBy.get(k) ?? 0) +
-            organizerShareOfRefund({ ...refund, currency: refund.booking.currency }),
+            organizerShareOfRefund({
+              ...refund,
+              organizerCostMinor: organizerCostOf(refund),
+              currency: refund.booking.currency,
+            }),
         );
       }
       for (const row of rows) {
@@ -1392,10 +1634,21 @@ export class PayoutsService {
    * It prepares a payout and sends nothing; money moves only when somebody transfers it at the
    * bank and records it.
    */
-  async adminGenerate(admin: RequestUser, organizationId: string, eventId?: string) {
+  async adminGenerate(
+    admin: RequestUser,
+    organizationId: string,
+    eventId?: string,
+    options: { companyFunds?: boolean } = {},
+  ) {
+    // Owner policy 2026-12-15: the Super Admin may prepare a payout before the provider has
+    // settled the money, to pay it from company funds. The desk shows the unsettled amount as a
+    // warning; the choice is explicit (`companyFunds`) and audited here and on the payment.
+    const companyFunds =
+      options.companyFunds === true && (await this.mayUseCompanyFunds(admin, organizationId));
     const written = await this.raise(organizationId, eventId, {
       actorUserId: admin.id,
       scheduledFor: null,
+      companyFunds,
     });
     await this.audit.record({
       actorUserId: admin.id,
@@ -1406,6 +1659,7 @@ export class PayoutsService {
       metadata: {
         eventId: eventId ?? null,
         payouts: written.map((p) => ({ id: p.id, currency: p.currency, netMinor: p.netMinor })),
+        ...(companyFunds ? { companyFunds: true } : {}),
       },
     });
     return written;
@@ -1591,6 +1845,7 @@ export class PayoutsService {
         // Counted, not described: "3 events are settled elsewhere" is something a person can go
         // and check, and "some activity is excluded" is not.
         excluded: { providerSettledEvents: scope.transferredEventIds.length },
+        cancellationCosts: await this.cancellationCostTotals(tx, organizationId, eventId),
         heldRevenue: held.map((h) => ({
           eventId: h.eventId,
           eventTitle: h.eventTitle,
@@ -1767,7 +2022,7 @@ export class PayoutsService {
   private async raise(
     organizationId: string,
     eventId: string | undefined,
-    run: { actorUserId: string | null; scheduledFor: Date | null },
+    run: { actorUserId: string | null; scheduledFor: Date | null; companyFunds?: boolean },
   ) {
     try {
       return await this.raiseOnce(organizationId, eventId, run, false);
@@ -1781,7 +2036,7 @@ export class PayoutsService {
   private async raiseOnce(
     organizationId: string,
     eventId: string | undefined,
-    run: { actorUserId: string | null; scheduledFor: Date | null },
+    run: { actorUserId: string | null; scheduledFor: Date | null; companyFunds?: boolean },
     fundsRefreshed: boolean,
   ) {
     /*
@@ -1914,7 +2169,12 @@ export class PayoutsService {
       }
       const askable = waiting.flatMap((w) => w.funds.waitingPaymentIds);
       if (!fundsRefreshed && askable.length > 0) throw new FundsRefreshNeeded(askable);
-      const due = unblocked.filter((s) => !waiting.some((w) => w.currency === s.currency));
+      // Paying from company funds (Super Admin, explicit): unsettled money does not hold it back.
+      // Only money the provider captured and has yet to settle: never bookings with no payment.
+      const due = unblocked.filter((s) => {
+        const w = waiting.find((x) => x.currency === s.currency);
+        return !w || (run.companyFunds === true && advanceable(w.funds));
+      });
       if (due.length === 0) {
         const first = waiting[0];
         throw new AppException(
@@ -2135,7 +2395,7 @@ export class PayoutsService {
         },
       },
     });
-    return this.withFundsHold(await this.withHolds(payouts, viewer));
+    return this.withFundsHold(await this.withHolds(payouts, viewer), viewer);
   }
 
   /*
@@ -2177,7 +2437,7 @@ export class PayoutsService {
       throw new AppException(ErrorCodes.NOT_FOUND, 'Payout not found.', HttpStatus.NOT_FOUND);
     }
     const [[withHold], allocations, account, history] = await Promise.all([
-      this.withHolds([payout], viewer).then((rows) => this.withFundsHold(rows)),
+      this.withHolds([payout], viewer).then((rows) => this.withFundsHold(rows, viewer)),
       this.prisma.payoutAllocation.findMany({
         where: { payoutId: id },
         orderBy: { createdAt: 'asc' },
@@ -2421,7 +2681,6 @@ export class PayoutsService {
           ).map((m) => m.organizationId),
         )
       : new Set<string>();
-    const now = new Date();
     return payouts.map((p) => {
       if (!OPEN_PAYOUT_STATUSES.has(p.status)) return { ...p, hold: null };
       const account =
@@ -2456,8 +2715,6 @@ export class PayoutsService {
           reference: 'dialog',
           amountConfirmedMinor: p.netMinor,
           netMinor: p.netMinor,
-          attested: true,
-          now,
         });
         if (unmet.length > 0) {
           return {
@@ -2484,8 +2741,14 @@ export class PayoutsService {
       note?: string | null;
       /** The amount the admin typed, in minor units. When sent it must equal the payout. */
       amountConfirmedMinor?: number | null;
-      /** Sole-operator attestation: "I am the only operator; I checked the bank statement." */
+      /** Accepted for older consoles; no longer required (owner policy 2026-12-15). */
       soleOperatorAttestation?: boolean;
+      /**
+       * "The provider has not settled all of this yet; I am paying it from company funds."
+       * Honoured only for an active Super Admin. Without it, unsettled money is refused with a
+       * message saying so, so a payment before settlement is always a deliberate choice.
+       */
+      companyFunds?: boolean;
     } = {},
   ) {
     const payout = await this.prisma.payout.findUnique({ where: { id: payoutId } });
@@ -2531,9 +2794,19 @@ export class PayoutsService {
       when each booking in it has a captured payment and each payment has recorded settlement
       evidence. Unproven payments are asked about once, here; "unknown" is never settled.
     */
+    let paidBeforeSettlement: RecordedFunds | null = null;
     if (payout.status !== PayoutStatus.PAID && payout.netMinor > 0) {
       const funds = await this.fundsForPayout(payoutId, { refresh: true });
-      if (!funds.proven) {
+      if (
+        !funds.proven &&
+        evidence.companyFunds === true &&
+        advanceable(funds) &&
+        (await this.mayUseCompanyFunds(admin, payout.organizationId))
+      ) {
+        // Owner policy 2026-12-15: the Super Admin may pay before settlement from company funds.
+        // Recorded on the audit row below, with how much was not settled at that moment.
+        paidBeforeSettlement = funds;
+      } else if (!funds.proven) {
         const early = await this.earlyReleasedEvents(payout);
         const reasonCode =
           early.length > 0 ? 'EARLY_RELEASE_FUNDS_NOT_SETTLED' : 'PROVIDER_FUNDS_NOT_SETTLED';
@@ -2604,7 +2877,7 @@ export class PayoutsService {
           where: {
             organizationId: payout.organizationId,
             eventId: { in: coveredEventIds },
-            status: { in: SETTLEMENT_CLAIMED_STATUSES as never[] },
+            ...providerClaimedSettlementWhere(),
           },
           select: { id: true, eventId: true },
         });
@@ -2687,8 +2960,6 @@ export class PayoutsService {
           reference: trimmed(evidence.reference),
           amountConfirmedMinor: evidence.amountConfirmedMinor,
           netMinor: payout.netMinor,
-          attested: evidence.soleOperatorAttestation === true,
-          now: new Date(),
         });
         if (unmet.length > 0) return { verifier: { version: account.version, unmet } };
         return {
@@ -2696,7 +2967,6 @@ export class PayoutsService {
           soleOperator: {
             accountVersion: account.version,
             verifiedAt: account.verifiedAt,
-            ownerConfirmedAt: account.ownerConfirmedAt,
             verificationMethod: account.verificationMethod,
             verificationEvidence: account.verificationEvidence,
           },
@@ -2809,14 +3079,22 @@ export class PayoutsService {
         currency: payout.currency,
         paidReference: trimmed(evidence.reference),
         ...(sole ? { soleOperator: true, rule: 'VERIFIER_CANNOT_PAY' } : {}),
+        ...(paidBeforeSettlement
+          ? {
+              paidFromCompanyFunds: true,
+              providerSettledMinor: paidBeforeSettlement.settledMinor,
+              providerPendingMinor: paidBeforeSettlement.waitingMinor,
+              unbackedBookingCount: paidBeforeSettlement.unbackedBookingCount,
+            }
+          : {}),
       },
     });
     if (sole) {
       /*
-        The dedicated record and the ops email: the exception is never used quietly. Ids,
-        amounts, dates and codes only. The evidence reference is the verifier's own pointer (a
-        penny-drop id, a document name), refused at verification if it looks like an account
-        number.
+        The dedicated record: the exception is never used quietly. Ids, amounts, dates and codes
+        only. The evidence reference is the verifier's own pointer (a penny-drop id, a document
+        name), refused at verification if it looks like an account number. No ops email: the
+        only operator is the person who just did it (owner policy 2026-12-15).
       */
       await this.audit.record({
         actorUserId: admin.id,
@@ -2831,27 +3109,9 @@ export class PayoutsService {
           paidReference: trimmed(evidence.reference),
           accountVersion: sole.accountVersion,
           verifiedAt: sole.verifiedAt?.toISOString() ?? null,
-          ownerConfirmedAt: sole.ownerConfirmedAt?.toISOString() ?? null,
           verificationMethod: sole.verificationMethod,
           verificationEvidence: sole.verificationEvidence,
-          attestation: 'I am the only operator. I checked the transfer on the bank statement.',
         },
-      });
-      void this.alerts?.notify({
-        kind: 'SOLE_OPERATOR_PAYOUT',
-        key: payoutId,
-        summary: 'A payout was recorded paid under sole-operator controls',
-        facts: {
-          payoutId,
-          organizationId: payout.organizationId,
-          currency: payout.currency,
-          netMinor: payout.netMinor,
-          accountVersion: sole.accountVersion,
-          verifiedAt: sole.verifiedAt?.toISOString() ?? null,
-          ownerConfirmedAt: sole.ownerConfirmedAt?.toISOString() ?? null,
-          verificationMethod: sole.verificationMethod,
-        },
-        where: 'Admin > Payouts (row marked Sole operator); audit PAYOUT_PAID_SOLE_OPERATOR',
       });
     }
     // Recorded, committed: now the organizer is told, with the bank's reference. Best effort.
@@ -3512,4 +3772,12 @@ export class PayoutsService {
 function trimmed(value: string | null | undefined): string | null {
   const text = value?.trim();
   return text ? text : null;
+}
+
+/**
+ * Money the platform may advance from company funds: every booking has a captured payment and
+ * only the provider's settlement is outstanding. Never money that was not collected at all.
+ */
+function advanceable(f: { paymentCount: number; unbackedBookingCount: number }): boolean {
+  return f.paymentCount > 0 && f.unbackedBookingCount === 0;
 }

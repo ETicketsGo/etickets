@@ -1,5 +1,5 @@
 import type { Prisma } from '@prisma/client';
-import { SETTLEMENT_CLAIMED_STATUSES } from './payouts.service';
+import { providerClaimedSettlementWhere } from './payouts.service';
 
 /**
  * Who, if anyone, has already claimed one event's revenue.
@@ -79,7 +79,7 @@ export async function eventMembership(
   const claimed = await client.settlement.findMany({
     where: {
       eventId: query.eventId,
-      status: { in: SETTLEMENT_CLAIMED_STATUSES as never[] },
+      ...providerClaimedSettlementWhere(),
     },
     select: { id: true },
   });

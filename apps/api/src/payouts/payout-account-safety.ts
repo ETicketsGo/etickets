@@ -158,24 +158,18 @@ export function verifierMayNotPay(input: {
 
 /*
   ── FOUNDER-OPERATED PAYOUTS: THE ONE EXCEPTION TO "THE VERIFIER MAY NOT PAY" ─────────
-  Owner decision 2026-11-11: ETicketsGo runs with one operator, the super admin. The rule above
-  would stop every manual payout, because that one person must both verify the account and
-  record the payment. This replaces "a different staff member" with checks one person cannot
-  fake alone (docs/go-live/FOUNDER-OPERATED-CONTROLS.md):
+  ETicketsGo runs with one operator, the Super Admin, who both verifies bank accounts and
+  records payments. Owner policy 2026-12-15 (docs/go-live/FOUNDER-OPERATED-CONTROLS.md): the
+  Super Admin may pay into an account they verified once the verification itself is on record
+  (method and evidence reference). The earlier extra steps - a 48-hour wait, the organizer
+  re-typing the account, a separate attestation - are gone: they added delay, not proof.
 
-  - the organizer, signed in to their own console, re-typed the full account number and bank
-    code of THIS version and confirmed it is theirs;
-  - the verifier recorded how they checked it (method and evidence reference);
-  - at least 48 hours passed between verification and payment;
-  - the payment carries the bank reference, the amount typed again, and an attestation.
-
-  Never for anyone but a SUPER_ADMIN, never for an organization they belong to, and only while
+  What still applies at payment: the bank reference and the amount typed again (a mismatch is
+  refused), a fresh second factor on the route, and the audit row. Never for anyone but an
+  active SUPER_ADMIN, never for an organization they belong to, and only while
   SOLE_OPERATOR_MODE is on. Bank ownership, approved identity, disputes, provider-transfer
   claims and the duplicate-payment claim are checked before this and are not relaxed by it.
 */
-
-/** How long verification must stand before the same person may record a payment into it. */
-export const SOLE_OPERATOR_WAIT_MS = 48 * 60 * 60 * 1000;
 
 /** How a verifier checked a bank account. */
 export const VERIFICATION_METHODS = [
@@ -190,12 +184,9 @@ export type SoleOperatorUnmet =
   | 'MODE_OFF'
   | 'NOT_SUPER_ADMIN'
   | 'ORGANIZATION_MEMBER'
-  | 'NOT_CONFIRMED_BY_ORGANIZER'
   | 'NO_VERIFICATION_EVIDENCE'
-  | 'WAITING_PERIOD'
   | 'BANK_REFERENCE_REQUIRED'
-  | 'AMOUNT_NOT_CONFIRMED'
-  | 'ATTESTATION_REQUIRED';
+  | 'AMOUNT_NOT_CONFIRMED';
 
 /**
  * What still stands between this verifier and recording the payment. Empty means the exception
@@ -207,34 +198,21 @@ export function soleOperatorUnmet(input: {
   actorIsSuperAdmin: boolean;
   actorIsMember: boolean;
   account: {
-    version: number;
-    verifiedAt: Date | null;
-    ownerConfirmedAt: Date | null;
-    ownerConfirmedVersion: number | null;
     verificationMethod: string | null;
     verificationEvidence: string | null;
   };
   reference: string | null;
   amountConfirmedMinor: number | null | undefined;
   netMinor: number;
-  attested: boolean;
-  now: Date;
 }): SoleOperatorUnmet[] {
   if (!input.modeOn) return ['MODE_OFF'];
   if (!input.actorIsSuperAdmin) return ['NOT_SUPER_ADMIN'];
   if (input.actorIsMember) return ['ORGANIZATION_MEMBER'];
   const out: SoleOperatorUnmet[] = [];
   const a = input.account;
-  if (!a.ownerConfirmedAt || a.ownerConfirmedVersion !== a.version) {
-    out.push('NOT_CONFIRMED_BY_ORGANIZER');
-  }
   if (!a.verificationMethod || !a.verificationEvidence) out.push('NO_VERIFICATION_EVIDENCE');
-  if (!a.verifiedAt || input.now.getTime() - a.verifiedAt.getTime() < SOLE_OPERATOR_WAIT_MS) {
-    out.push('WAITING_PERIOD');
-  }
   if (!input.reference) out.push('BANK_REFERENCE_REQUIRED');
   if (input.amountConfirmedMinor !== input.netMinor) out.push('AMOUNT_NOT_CONFIRMED');
-  if (!input.attested) out.push('ATTESTATION_REQUIRED');
   return out;
 }
 
@@ -245,13 +223,8 @@ export const SOLE_OPERATOR_UNMET_MESSAGES: Record<SoleOperatorUnmet, string> = {
     'Only the super admin may pay into an account they verified, and only under sole-operator controls.',
   ORGANIZATION_MEMBER:
     'You belong to this organization, so you can never pay it into an account you verified.',
-  NOT_CONFIRMED_BY_ORGANIZER:
-    'An owner of the organization has not confirmed this version of the bank account in their own console.',
   NO_VERIFICATION_EVIDENCE:
     'The verification has no recorded method and evidence reference. Ask the owner to save the account again and verify it with evidence.',
-  WAITING_PERIOD: 'Wait until 48 hours have passed since you verified the bank account.',
   BANK_REFERENCE_REQUIRED: 'Enter the bank reference (UTR or ACH trace) of the transfer.',
   AMOUNT_NOT_CONFIRMED: 'Type the exact amount you transferred.',
-  ATTESTATION_REQUIRED:
-    'Confirm that you are the only operator and that you checked the transfer on the bank statement.',
 };

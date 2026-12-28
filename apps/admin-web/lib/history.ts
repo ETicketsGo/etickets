@@ -1,3 +1,4 @@
+import { zoneAbbrev } from '@eticketsgo/shared-types';
 import { plainWords } from './words';
 
 /**
@@ -17,8 +18,16 @@ export interface HistoryEntry {
   id?: string;
   action: string;
   createdAt: string;
-  actor: { email: string; fullName: string } | null;
+  /** `role`, when the source knows it: the organizer role in the event's organization, or staff. */
+  actor: { email: string; fullName: string; role?: string | null } | null;
+  /** For a row about one date of an event: when that date starts. */
+  session?: { startsAt: string } | null;
   metadata?: Record<string, unknown> | null;
+}
+
+/** How a history is read: the zone to show a date's times in (the venue's). */
+export interface HistoryOptions {
+  timeZone?: string | null;
 }
 
 export interface HistoryLine {
@@ -88,7 +97,22 @@ const SENTENCES: Record<string, string> = {
   EVENT_STATUS_CHANGED: 'Status changed by the platform team',
   EVENT_CANCELLED: 'Event cancelled',
   EVENT_COMPLETED: 'Event over. Its last show has ended',
-  EVENT_DELETED: 'Event deleted',
+  EVENT_DELETED: 'Event deleted. It was a draft nobody had reviewed',
+  EVENT_ARCHIVED:
+    "Deleted, so archived instead: hidden from buyers and the organizer's list, kept here",
+  // The super admin's test-event tool.
+  EVENT_TEST_MARKED: 'Marked as a test event',
+  EVENT_TEST_UNMARKED: 'No longer marked as a test event',
+  EVENT_TEST_ARCHIVED: 'Test event archived: hidden from operations, kept in finance',
+  EVENT_TEST_DELETED: 'Test event deleted for good. A full copy is kept in the audit log',
+  // Done to one of the event's dates. The line names the date.
+  SHOW_CANCELLED: 'A date was cancelled',
+  SESSION_RETIMED: 'A date was moved',
+  SHOW_RESCHEDULED: 'A show was moved',
+  SHOW_SALES_PAUSED: 'Sales paused for one date',
+  SHOW_SALES_REOPENED: 'Sales reopened for one date',
+  SHOW_REPRICED: 'Prices changed for one date',
+  SESSION_STANDING_SPACE_SET: 'Standing area changed for one date',
   EVENT_IMAGE_ADDED: 'Image added',
   EVENT_IMAGE_REMOVED: 'Image removed',
   EVENT_IMAGES_REORDERED: 'Images put in a new order',
@@ -107,7 +131,45 @@ const REASON_WORDS: Record<string, string> = {
   EDITED_WHILE_PAUSED: 'Details a reviewer checks were changed while the event was paused',
   LAST_SESSION_ENDED: 'Its last show has ended',
   RESUME_AFTER_EDIT: 'Resumed after an edit',
+  DELETE: 'The organizer asked to delete it',
 };
+
+/** Roles as a person says them, after the actor's name. */
+const ROLE_WORDS: Record<string, string> = {
+  ORGANIZER_OWNER: 'organizer owner',
+  ORGANIZER_MANAGER: 'organizer manager',
+  CHECKIN_STAFF: 'check-in staff',
+  ADMIN: 'platform team',
+  SUPER_ADMIN: 'platform team',
+};
+
+/** Actions whose metadata records the event status before (`from`) and after (`status`). */
+const STATUS_MOVES = new Set([
+  'EVENT_STATUS_CHANGED',
+  'EVENT_ARCHIVED',
+  'EVENT_CANCELLED',
+  'EVENT_TEST_ARCHIVED',
+]);
+
+/** "29 Sept 2026, 9:00 pm IST": an instant in the venue's zone, or UTC when it is not known. */
+function atVenue(iso: unknown, timeZone?: string | null): string | null {
+  if (typeof iso !== 'string' || !iso) return null;
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return null;
+  const opts: Intl.DateTimeFormatOptions = {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  };
+  const zone = timeZone || 'UTC';
+  try {
+    return `${at.toLocaleString('en-IN', { ...opts, timeZone: zone })} ${zoneAbbrev(at, zone)}`;
+  } catch {
+    return `${at.toLocaleString('en-IN', { ...opts, timeZone: 'UTC' })} UTC`;
+  }
+}
 
 /** Event fields as an organizer knows them, for "what was changed". */
 const FIELD_WORDS: Record<string, string> = {
@@ -187,9 +249,21 @@ function text(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
 
-export function historyLine(entry: HistoryEntry): HistoryLine {
+export function historyLine(entry: HistoryEntry, options: HistoryOptions = {}): HistoryLine {
   const m = entry.metadata ?? {};
   const details: string[] = [];
+  // A date moved: from when to when, at the venue.
+  const fromAt = atVenue(
+    (m.from as { startsAt?: unknown } | undefined)?.startsAt,
+    options.timeZone,
+  );
+  const toAt = atVenue((m.to as { startsAt?: unknown } | undefined)?.startsAt, options.timeZone);
+  if (fromAt && toAt) details.push(`From ${fromAt} to ${toAt}`);
+  // Something else done to one date: which date.
+  else if (entry.session?.startsAt) {
+    const when = atVenue(entry.session.startsAt, options.timeZone);
+    if (when) details.push(`The date on ${when}`);
+  }
   // A before -> after an action wrote in words (a cinema's legal type), read out as written.
   const change = text(m.change);
   if (change) details.push(change);
@@ -198,8 +272,8 @@ export function historyLine(entry: HistoryEntry): HistoryLine {
   if (lookup && LOOKUP_RESULT[lookup]) details.push(LOOKUP_RESULT[lookup]);
   // An event status change by the platform team says from what to what.
   const from = text(m.from);
-  const to = text(m.status);
-  if (entry.action === 'EVENT_STATUS_CHANGED' && to)
+  const to = text(m.status) ?? (entry.action === 'EVENT_CANCELLED' ? 'CANCELLED' : null);
+  if (STATUS_MOVES.has(entry.action) && to)
     details.push(from ? `${statusWords(from)} -> ${statusWords(to)}` : `Now ${statusWords(to)}`);
   // What a submission asked a reviewer for: a new event, changes, or going back on sale.
   const kind = entry.action === 'EVENT_SUBMITTED_FOR_REVIEW' ? text(m.reviewKind) : null;
@@ -232,7 +306,7 @@ export function historyLine(entry: HistoryEntry): HistoryLine {
   return {
     when: entry.createdAt,
     text: (outcome && RETRY_RESULT[outcome]) ?? SENTENCES[entry.action] ?? plainWords(entry.action),
-    who: entry.actor ? entry.actor.fullName || entry.actor.email : 'System',
+    who: whoDidIt(entry.actor),
     detail: details.length ? details.join('. ') : null,
     problem:
       PROBLEMS.has(entry.action) ||
@@ -240,6 +314,14 @@ export function historyLine(entry: HistoryEntry): HistoryLine {
       outcome === 'ERROR' ||
       outcome === 'NEEDS_REVIEW',
   };
+}
+
+/** "Lakshmi (organizer owner)", or "System" for the platform itself. */
+function whoDidIt(actor: HistoryEntry['actor']): string {
+  if (!actor) return 'System';
+  const name = actor.fullName || actor.email;
+  const role = actor.role ? ROLE_WORDS[actor.role] : null;
+  return role ? `${name} (${role})` : name;
 }
 
 /*
@@ -260,7 +342,7 @@ const NOT_HISTORY = /^PLATFORM_ORGANIZER_ACCESS_/;
 const FOCUS_RUN_MS = 2 * 60 * 1000;
 
 /** Oldest first: a history is read in the order it happened. */
-export function historyLines(entries: HistoryEntry[]): HistoryLine[] {
+export function historyLines(entries: HistoryEntry[], options: HistoryOptions = {}): HistoryLine[] {
   const ordered = entries
     .filter((e) => !NOT_HISTORY.test(e.action))
     .map((e, i) => ({ e, i }))
@@ -279,7 +361,7 @@ export function historyLines(entries: HistoryEntry[]): HistoryLine[] {
   let run: { entry: HistoryEntry; count: number } | null = null;
   const flush = () => {
     if (!run) return;
-    const line = historyLine(run.entry);
+    const line = historyLine(run.entry, options);
     if (run.count > 1) {
       line.text = `Image focus point moved ${run.count} times`;
       line.detail = 'The last position is the one kept';
@@ -305,7 +387,7 @@ export function historyLines(entries: HistoryEntry[]): HistoryLine[] {
       continue;
     }
     flush();
-    lines.push(historyLine(e));
+    lines.push(historyLine(e, options));
   }
   flush();
   return lines;

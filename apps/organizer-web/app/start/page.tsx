@@ -88,7 +88,7 @@ function StartInner() {
       await qc.invalidateQueries();
       return org;
     },
-    onSuccess: () => router.replace('/organizer'),
+    onSuccess: () => router.replace('/organizer/onboarding'),
     onError: (e) => setError(errorMessage(e)),
   });
 
@@ -229,8 +229,8 @@ function StartInner() {
       </form>
 
       <p className="text-brand-meta text-text-muted">
-        New organizations are reviewed by ETicketsGo before they can sell. You can set everything
-        else up while that happens.
+        Next you will see a short checklist of what approval needs. Fill it in at your own pace,
+        then submit it for approval. You can build draft events meanwhile.
       </p>
     </Card>
   );

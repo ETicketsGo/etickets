@@ -35,6 +35,7 @@ import { OrganizerConnectService } from './connect/organizer-connect.service';
 import { StripeWebhookController } from './webhooks/stripe/stripe-webhook.controller';
 import { StripeWebhookService } from './webhooks/stripe/stripe-webhook.service';
 import { StripeWebhookProcessor } from './webhooks/stripe/stripe-webhook.processor';
+import { StripeWebhookReviewService } from './webhooks/stripe/stripe-webhook-review.service';
 import { SettlementController } from './settlement/settlement.controller';
 import { SettlementService } from './settlement/settlement.service';
 import { ReconciliationReaderRegistry } from './settlement/reconciliation-reader.registry';
@@ -42,6 +43,16 @@ import { ReversalReconciliationService } from './settlement/reversal-reconciliat
 import { TransferReconciliationService } from './settlement/transfer-reconciliation.service';
 import { TransferObservationWorker } from './settlement/transfer-observation.worker';
 import { TransferReaderRegistry } from './settlement/transfer-reader.registry';
+import { RouteTransferService } from './settlement/route-transfer.service';
+import { AutomaticPayoutService } from './settlement/automatic-payout.service';
+import { OrganizerPayoutsService } from './settlement/organizer-payouts.service';
+import { OrganizerPayoutsController } from './settlement/organizer-payouts.controller';
+import { StripeTreasuryClient } from './treasury/stripe-treasury.client';
+import { StripeMoneyPositionService } from './treasury/stripe-money-position.service';
+import { PlatformEarningsSweepService } from './treasury/platform-earnings-sweep.service';
+import { ConnectedPayoutsService } from './treasury/connected-payouts.service';
+import { MoneyPositionController } from './treasury/money-position.controller';
+import { PayoutSettingsService } from '../payouts/payout-settings.service';
 import { DisputeService } from './dispute/dispute.service';
 import { DisputeController } from './dispute/dispute.controller';
 import { PaymentProviderResolver } from './provider/payment-provider.resolver';
@@ -54,6 +65,7 @@ import { RazorpayWebhookService } from './razorpay/razorpay-webhook.service';
 import { RazorpayWebhookProcessor } from './razorpay/razorpay-webhook.processor';
 import { RazorpayWebhookController } from './razorpay/razorpay-webhook.controller';
 import { RazorpayConnectService } from './razorpay/razorpay-connect.service';
+import { RazorpayLinkedAccountService } from './razorpay/razorpay-linked-account.service';
 import { RazorpayConnectController } from './razorpay/razorpay-connect.controller';
 import { InventoryModule } from '../inventory/inventory.module';
 import { BookingReferenceModule } from '../bookings/booking-reference.module';
@@ -70,12 +82,14 @@ import { CommerceModule } from '../commerce/commerce.module';
     ReceiptsModule,
   ],
   controllers: [
+    OrganizerPayoutsController,
     PaymentsController,
     LateCaptureController,
     PaymentAdminController,
     MerchantOnboardingController,
     PromotionController,
     FinanceReconciliationController,
+    MoneyPositionController,
     PaymentOutageController,
     OrganizerConnectController,
     StripeWebhookController,
@@ -130,6 +144,7 @@ import { CommerceModule } from '../commerce/commerce.module';
     // Durable, idempotent Stripe webhook pipeline (ingest + async processor).
     StripeWebhookService,
     StripeWebhookProcessor,
+    StripeWebhookReviewService,
     // Marketplace settlement lifecycle + transfers.
     SettlementService,
     ReconciliationReaderRegistry,
@@ -137,6 +152,17 @@ import { CommerceModule } from '../commerce/commerce.module';
     TransferReconciliationService,
     TransferObservationWorker,
     TransferReaderRegistry,
+    // Automatic organizer payouts (India Route held transfers; the release job).
+    RouteTransferService,
+    AutomaticPayoutService,
+    OrganizerPayoutsService,
+    // Platform earnings sweep + organizer bank payouts (Stripe).
+    StripeTreasuryClient,
+    StripeMoneyPositionService,
+    PlatformEarningsSweepService,
+    ConnectedPayoutsService,
+    // The holding period terms, read by the release job (stateless; also provided by PayoutsModule).
+    PayoutSettingsService,
     // Dispute (chargeback) synchronisation.
     DisputeService,
     // Multi-provider resolver (US→Stripe, IN→Razorpay; lazy construct + register).
@@ -151,6 +177,7 @@ import { CommerceModule } from '../commerce/commerce.module';
     RazorpayWebhookProcessor,
     // Organizer India (Razorpay Route) payout account onboarding.
     RazorpayConnectService,
+    RazorpayLinkedAccountService,
   ],
   exports: [
     PaymentsService,
@@ -174,6 +201,12 @@ import { CommerceModule } from '../commerce/commerce.module';
     TransferReconciliationService,
     TransferObservationWorker,
     TransferReaderRegistry,
+    // Exported so the worker runs the automatic payout job.
+    AutomaticPayoutService,
+    RouteTransferService,
+    // Exported so the worker runs the earnings sweep and the bank-payout reconciliation.
+    PlatformEarningsSweepService,
+    ConnectedPayoutsService,
     // Exported so the worker's sweep also drains Razorpay webhooks.
     RazorpayWebhookProcessor,
   ],

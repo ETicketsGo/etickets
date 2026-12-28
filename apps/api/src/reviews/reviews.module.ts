@@ -5,5 +5,6 @@ import { ReviewsService } from './reviews.service';
 @Module({
   controllers: [ReviewsController, PublicReviewsController],
   providers: [ReviewsService],
+  exports: [ReviewsService],
 })
 export class ReviewsModule {}

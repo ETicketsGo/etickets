@@ -98,6 +98,7 @@ struct QALiveSignedInTests {
             switch TicketCodeView.presentation(for: ticket) {
             case .code: #expect(TicketDetailView.image(fromDataURL: ticket.qrDataUrl) != nil)
             case .transferred: #expect(!ticket.isPresentable)
+            case .showCancelled: #expect(ticket.qrToken == nil)
             case .vendorCode, .unavailable, .void, .checkedIn, .ended: break
             }
         }

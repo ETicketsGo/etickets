@@ -35,6 +35,11 @@ jest.mock('@/services/env', () => ({
 let mockAuth = { isAuthenticated: true, status: 'authenticated' };
 jest.mock('@/hooks/use-auth', () => ({ useAuth: () => mockAuth }));
 
+const mockChooseCountry = jest.fn();
+jest.mock('@/features/location/api', () => ({
+  chooseCountryFromLink: (c: string) => mockChooseCountry(c),
+}));
+
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 beforeEach(() => {
@@ -49,6 +54,24 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks());
 
 describe('useDeepLinks', () => {
+  it('a web city link sets the location to its country, then opens Explore', async () => {
+    // QA 2026-12-16: a phone set to the United States opened /events/in/hyderabad to "No events".
+    mockChooseCountry.mockReset();
+    mockGetInitialURL.mockResolvedValue('https://qa.eticketsgo.com/events/in/hyderabad');
+    await renderHook(() => useDeepLinks());
+    await flush();
+    expect(mockChooseCountry).toHaveBeenCalledWith('IN');
+    expect(mockPush).toHaveBeenCalledTimes(1);
+  });
+
+  it('a plain search link leaves the location alone', async () => {
+    mockChooseCountry.mockReset();
+    mockGetInitialURL.mockResolvedValue('https://qa.eticketsgo.com/search?q=comedy');
+    await renderHook(() => useDeepLinks());
+    await flush();
+    expect(mockChooseCountry).not.toHaveBeenCalled();
+  });
+
   it('opens the launch link once', async () => {
     await renderHook(() => useDeepLinks());
     await flush();

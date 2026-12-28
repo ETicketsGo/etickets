@@ -1,5 +1,6 @@
 import { Pressable, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useT } from '@/i18n';
 import { palette } from '@/theme';
 import { Text, haptics } from '@/ui';
 
@@ -25,6 +26,7 @@ export function QuantityStepper({
   /** What is being counted, for the screen reader — "General admission tickets". */
   label: string;
 }) {
+  const t = useT();
   const colors = palette;
   const canDecrease = value > min;
   const canIncrease = value < max;
@@ -47,7 +49,12 @@ export function QuantityStepper({
       // so a screen-reader user can change it with swipe up/down.
       accessibilityRole="adjustable"
       accessibilityLabel={label}
-      accessibilityValue={{ min, max, now: value, text: `${value} of maximum ${max}` }}
+      accessibilityValue={{
+        min,
+        max,
+        now: value,
+        text: t('mobileEvents.stepper.valueText', { value, max }),
+      }}
       onAccessibilityAction={(e) => {
         if (e.nativeEvent.actionName === 'increment') step(1);
         if (e.nativeEvent.actionName === 'decrement') step(-1);
@@ -56,7 +63,7 @@ export function QuantityStepper({
     >
       <StepButton
         icon="remove"
-        label={`Decrease ${label}`}
+        label={t('mobileEvents.stepper.decrease', { label })}
         enabled={canDecrease}
         onPress={() => step(-1)}
         color={colors.text}
@@ -72,7 +79,7 @@ export function QuantityStepper({
       </Text>
       <StepButton
         icon="add"
-        label={`Increase ${label}`}
+        label={t('mobileEvents.stepper.increase', { label })}
         enabled={canIncrease}
         onPress={() => step(1)}
         color={colors.text}

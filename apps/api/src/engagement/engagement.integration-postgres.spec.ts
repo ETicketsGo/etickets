@@ -285,6 +285,66 @@ describe('integration-real-postgres: organizer follows and communication consent
     expect(await db!.communicationConsent.count({ where: { userId: lata.id } })).toBe(1);
   });
 
+  maybe(
+    'the app switch: off by default, its own push row, a stop, withdrawn on unfollow',
+    async () => {
+      const tara = await makeUser('tara');
+      await follows.follow(tara, orgB, 'ORGANIZER_PAGE');
+      expect((await follows.preferences(tara, orgB)).appUpdates).toBe(false);
+      // Email yes does not turn the app switch on.
+      await follows.setPreferences(tara, orgB, { emailUpdates: true }, ctx);
+      expect((await follows.preferences(tara, orgB)).appUpdates).toBe(false);
+
+      await follows.setPreferences(tara, orgB, { appUpdates: true }, ctx);
+      const push = () =>
+        db!.communicationConsent.findMany({
+          where: { userId: tara.id, channel: 'push' },
+          orderBy: { createdAt: 'asc' },
+        });
+      expect(await push()).toMatchObject([
+        { purpose: 'ORGANIZER_UPDATES', organizationId: orgB, granted: true, userId: tara.id },
+      ]);
+      const after = await follows.preferences(tara, orgB);
+      expect(after).toMatchObject({ appUpdates: true, emailUpdates: true });
+      // The push row never changes the email answer.
+      await follows.setPreferences(tara, orgB, { emailUpdates: false }, ctx);
+      expect((await follows.preferences(tara, orgB)).appUpdates).toBe(true);
+
+      await follows.setPreferences(tara, orgB, { appUpdates: false }, ctx);
+      expect((await push()).map((r: { granted: boolean }) => r.granted)).toEqual([true, false]);
+      expect((await follows.preferences(tara, orgB)).appUpdates).toBe(false);
+
+      await follows.setPreferences(tara, orgB, { appUpdates: true }, ctx);
+      await follows.unfollow(tara, orgB, ctx);
+      expect((await push()).map((r: { granted: boolean }) => r.granted)).toEqual([
+        true,
+        false,
+        true,
+        false,
+      ]);
+    },
+  );
+
+  maybe(
+    "another person's app switch never reads as mine, and my unfollow writes no stop",
+    async () => {
+      const uma = await makeUser('uma');
+      const vik = await makeUser('vik');
+      await follows.follow(uma, orgB, 'ORGANIZER_PAGE');
+      await follows.follow(vik, orgB, 'ORGANIZER_PAGE');
+      await follows.setPreferences(uma, orgB, { appUpdates: true }, ctx);
+      expect((await follows.preferences(uma, orgB)).appUpdates).toBe(true);
+      expect((await follows.preferences(vik, orgB)).appUpdates).toBe(false);
+
+      await follows.unfollow(vik, orgB, ctx);
+      expect(
+        await db!.communicationConsent.count({ where: { userId: vik.id, channel: 'push' } }),
+      ).toBe(0);
+      // Uma's grant stands, untouched by Vik leaving.
+      expect((await follows.preferences(uma, orgB)).appUpdates).toBe(true);
+    },
+  );
+
   maybe('org A cannot read org B audience, and counts never cross tenants', async () => {
     // Make the two totals differ, so a count read from the wrong tenant cannot pass.
     await follows.follow(await makeUser('extra-a1'), orgA, 'ORGANIZER_PAGE');
@@ -446,6 +506,50 @@ describe('integration-real-postgres: organizer follows and communication consent
       expect(history.map((h) => h.granted)).toEqual([false, true]);
     },
   );
+
+  maybe('a feedback-only unsubscribe stops "How was it?" emails and nothing else', async () => {
+    const lena = await makeUser('lena');
+    const subject = { userId: lena.id, email: lena.email };
+    await consent.record(
+      subject,
+      { purpose: 'MARKETING_EMAIL', organizationId: null, granted: true },
+      ctx,
+    );
+    const marketing = new MarketingConsentService(db as never);
+    // Never decided: feedback requests are allowed.
+    expect((await consent.feedbackRequests(subject)).granted).toBe(true);
+
+    const token = signUnsubscribeToken(
+      {
+        userId: lena.id,
+        email: lena.email,
+        scope: 'global',
+        organizationId: null,
+        purpose: 'FEEDBACK_REQUESTS',
+      },
+      unsubscribeKey(config),
+    );
+    expect((await unsubscribe.preview(token)).purposes).toEqual(['FEEDBACK_REQUESTS']);
+    await unsubscribe.unsubscribe(token, { oneClick: false });
+
+    expect((await consent.feedbackRequests(subject)).granted).toBe(false);
+    // Marketing is untouched, and no address-level suppression was written.
+    expect(await marketing.mayReceiveMarketing(subject, 'email')).toBe(true);
+    expect(await consent.globalMarketingUnsubscribed(lena.email)).toBe(false);
+    expect(
+      await db!.suppressedDestination.count({
+        where: { destinationHash: SuppressionService.hash('email', lena.email) },
+      }),
+    ).toBe(0);
+
+    // Turning them back on from the account restarts them.
+    await consent.record(
+      subject,
+      { purpose: 'FEEDBACK_REQUESTS', organizationId: null, granted: true },
+      ctx,
+    );
+    expect((await consent.feedbackRequests(subject)).granted).toBe(true);
+  });
 
   maybe(
     'account deletion removes follows and keeps consent evidence without the person',

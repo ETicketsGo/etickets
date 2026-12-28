@@ -1,9 +1,16 @@
 import { HttpStatus, Injectable, Optional } from '@nestjs/common';
+import { feeBackFacts, processingCostPreview } from '../events/event-cancel-impact';
+import {
+  PROVIDER_COST_PAYMENT_SELECT,
+  ProcessingFeePreviewService,
+} from '../payments/processing-fee/processing-fee-preview.service';
+import { resolveProviderCosts } from '../payments/processing-fee/provider-cost';
 import { Prisma } from '@prisma/client';
 import { ConfigService } from '@nestjs/config';
 import {
   BookingStatus,
   EventStatus,
+  type FeeMode,
   ExperienceType,
   NotificationType,
   Role,
@@ -23,6 +30,9 @@ import { PrismaService } from '../prisma/prisma.service';
 import { SaleEligibilityService } from '../pricing/cinema-policy/sale-eligibility.service';
 import { BUYER_SALE_NOT_OPEN } from '../pricing/cinema-policy/sale-eligibility';
 import { CinemaPricingPolicyService } from '../pricing/cinema-policy/cinema-pricing-policy.service';
+import { AdvertisedPriceService, cardQuoteInputs } from '../pricing/advertised-price.service';
+import { ticketTaxCategory } from '../bookings/sale-tax-place';
+import type { PriceDisplayMode } from '../pricing/price-display';
 import {
   ceilingFrom,
   priceOutsideBand,
@@ -30,6 +40,7 @@ import {
 } from '../pricing/cinema-policy/class-ceilings';
 import { OrgAccessService } from '../tenancy/org-access.service';
 import { NotificationService } from '../notifications/notification.service';
+import { EventLifecycleNoticeService } from '../notifications/producers/event-lifecycle-notices.service';
 import { TransactionalEventPublisher } from '../common/domain-events/transactional-event-publisher';
 import { showCancelledEvent } from '../common/domain-events/catalogue/show-events';
 import { AppException, ErrorCodes } from '../common/errors';
@@ -68,6 +79,12 @@ import {
 import { isPublicOrganizer } from '../organizations/public-organizer';
 import { RESTRICTED_VIEW_REASON } from './seat-overrides';
 import { asArrangement, asLandmarks } from './seat-layout-document';
+import {
+  UNDECIDED_DECISION,
+  cancellationColumns,
+  organizerDecision,
+  type CancellationDecision,
+} from '../refunds/cancellation-responsibility';
 
 const ORGANIZER_ROLES = [Role.ORGANIZER_OWNER, Role.ORGANIZER_MANAGER];
 
@@ -459,6 +476,17 @@ function lineageRoot(
   return current?.id ?? id;
 }
 
+/** What a show operation reads from its event: ownership, plus a cancelled event's decision. */
+const SESSION_EVENT_SELECT = {
+  organizationId: true,
+  movieId: true,
+  status: true,
+  cancellationResponsibility: true,
+  cancellationCostBearer: true,
+  cancellationReason: true,
+  cancelledByUserId: true,
+} as const;
+
 @Injectable()
 export class ShowsService {
   constructor(
@@ -502,7 +530,94 @@ export class ShowsService {
       stored as before and checkout still refuses an out-of-band sale on its own.
     */
     @Optional() private readonly cinemaPolicies?: CinemaPricingPolicyService,
+    /*
+      Telling the platform team when an organizer cancels or moves a date of an event they have
+      seen. Optional and last, like the rest: absent, nothing is sent, as before.
+    */
+    @Optional() private readonly lifecycleNotices?: EventLifecycleNoticeService,
+    /*
+      The provider's fee on each paid booking for the cancel preview, asked of the provider when
+      not recorded. Optional and last, like the rest: absent, unrecorded fees are estimated.
+    */
+    @Optional() private readonly feePreview?: ProcessingFeePreviewService,
+    /*
+      The all-in price of each seat price for a US show (issue #785). Optional and last, like
+      the rest: absent, the seat map shows ticket prices as it always did.
+    */
+    @Optional() private readonly advertised?: AdvertisedPriceService,
   ) {}
+
+  /**
+   * How the seat map shows prices for this show, and - where its market shows them all-in (the
+   * US, issue #785) - every face price on the map with its one-ticket all-in price: the face
+   * price plus every mandatory fee, from the same calculator the checkout uses. Keyed by the
+   * face price because every price the map draws (a category, a block's from/to, a zone) is one
+   * of the session's ticket prices. Two ticket types at one face price but taxed differently
+   * would quote differently; the map then shows the higher, so it never shows less than the
+   * checkout charges. A price whose all-in figure cannot be worked out is left out of the
+   * table, and the map shows no number for it (FAIL CLOSED, docs/compliance/US-ALL-IN-PRICING.md).
+   */
+  private async seatMapPriceDisplay(
+    session: {
+      ticketTypes: { priceMinor: number; currency: string; taxCategory?: string | null }[];
+      event?: {
+        id: string;
+        organizationId: string;
+        feeMode: string;
+        taxCategory?: string | null;
+        organization?: {
+          registeredCountry?: string | null;
+          registeredRegion: string | null;
+        } | null;
+        venue: { country: string | null; region: string | null } | null;
+      } | null;
+    },
+    extraPrices: number[],
+  ): Promise<{
+    priceDisplayMode: PriceDisplayMode;
+    allInPriceMinorByPrice: Record<string, number> | null;
+  }> {
+    const currency = session.ticketTypes[0]?.currency ?? null;
+    // Where the checkout prices this show (`saleTaxPlace`): the venue, else the organizer's
+    // registered address.
+    const where = session.event ? cardQuoteInputs(session.event, null).place : null;
+    const mode = this.advertised ? this.advertised.modeFor(currency, where?.country) : 'itemised';
+    if (mode !== 'all_in' || !this.advertised || !session.event || !currency) {
+      return { priceDisplayMode: mode, allInPriceMinorByPrice: null };
+    }
+    const event = session.event;
+    // Every (face price, tax category) the map can draw. A price with no ticket type of its own
+    // (a category's base price) is taxed as the event is.
+    const categoriesByPrice = new Map<number, Set<string | null>>();
+    const add = (price: number, category: string | null) =>
+      categoriesByPrice.set(price, (categoriesByPrice.get(price) ?? new Set()).add(category));
+    for (const t of session.ticketTypes) add(t.priceMinor, ticketTaxCategory(t, event));
+    for (const price of extraPrices) {
+      if (!session.ticketTypes.some((t) => t.priceMinor === price)) {
+        add(price, ticketTaxCategory(null, event));
+      }
+    }
+    const table: Record<string, number> = {};
+    for (const [price, categories] of categoriesByPrice) {
+      const quotes = await Promise.all(
+        [...categories].map((taxCategory) => {
+          // The checkout's own place, seller and facts, for a ticket of this tax category.
+          const q = cardQuoteInputs(event, { taxCategory });
+          return this.advertised!.allInForTicket(
+            price,
+            event.feeMode as FeeMode,
+            currency,
+            q.place,
+            q.seller,
+            q.facts,
+          );
+        }),
+      );
+      // Any figure missing: leave the price out so the map shows no number rather than guess.
+      if (quotes.every((q): q is number => q !== null)) table[String(price)] = Math.max(...quotes);
+    }
+    return { priceDisplayMode: mode, allInPriceMinorByPrice: table };
+  }
 
   /** Minimum gap between two shows on one screen. See SHOW_TURNAROUND_MINUTES. */
   private get turnaroundMinutes(): number {
@@ -1184,6 +1299,9 @@ export class ShowsService {
         screenId,
         id: ignoreSessionId ? { not: ignoreSessionId } : undefined,
         status: { not: SessionStatus.CANCELLED },
+        // An archived event's dates are put away: they hold no screen (never cancelled, which
+        // would refund and notify; just not in anyone's way).
+        event: { status: { not: 'ARCHIVED' } },
         startsAt: { lt: new Date(candidate.endsAt.getTime() + gapMs) },
         endsAt: { gt: new Date(candidate.startsAt.getTime() - gapMs) },
       },
@@ -1332,7 +1450,12 @@ export class ShowsService {
     }
 
     const existing = await this.prisma.eventSession.findMany({
-      where: { screenId: screen.id, status: { not: SessionStatus.CANCELLED } },
+      where: {
+        screenId: screen.id,
+        status: { not: SessionStatus.CANCELLED },
+        // An archived event's dates hold no screen (see findConflict).
+        event: { status: { not: 'ARCHIVED' } },
+      },
       select: { id: true, startsAt: true, endsAt: true },
     });
 
@@ -1656,7 +1779,8 @@ export class ShowsService {
         // forward; copying it would resurrect something the operator deliberately stopped.
         status: { not: SessionStatus.CANCELLED },
         startsAt: { gte: dayStart, lt: dayEnd },
-        event: { movieId },
+        // Nor an archived event's shows: put away, not part of the programme.
+        event: { movieId, status: { not: 'ARCHIVED' } },
       },
       select: {
         startsAt: true,
@@ -1774,7 +1898,7 @@ export class ShowsService {
   private async loadOwnedSession(user: RequestUser, sessionId: string) {
     const session = await this.prisma.eventSession.findUnique({
       where: { id: sessionId },
-      include: { event: { select: { organizationId: true, movieId: true } }, screen: true },
+      include: { event: { select: SESSION_EVENT_SELECT }, screen: true },
     });
     if (!session)
       throw new AppException(ErrorCodes.NOT_FOUND, 'Show not found.', HttpStatus.NOT_FOUND);
@@ -2128,10 +2252,25 @@ export class ShowsService {
   /** Shared guard: evaluate the policy and turn a refusal into the right HTTP error. */
   private async authorizeOperation(user: RequestUser, sessionId: string, operation: ShowOperation) {
     const session = await this.loadOwnedSession(user, sessionId);
+    return this.checkOperation(session, operation);
+  }
+
+  /** The show-operation policy for a session already loaded and authorized by the caller. */
+  private async checkOperation(
+    session: Awaited<ReturnType<ShowsService['loadOwnedSession']>>,
+    operation: ShowOperation,
+    opts: { reopenFinished?: boolean } = {},
+  ) {
+    const sessionId = session.id;
     const commitments = await this.commitmentsFor(sessionId);
+    const state = (
+      opts.reopenFinished && session.status === SessionStatus.COMPLETED
+        ? SessionStatus.SCHEDULED
+        : session.status
+    ) as ShowState;
     const verdict = evaluateOperation({
       operation,
-      state: session.status as ShowState,
+      state,
       startsAt: session.startsAt,
       commitments,
       now: new Date(),
@@ -2219,12 +2358,131 @@ export class ShowsService {
    * caller can route them into the existing refund workflow. Inventing a second refund path
    * here would be a worse outcome than an explicit handoff.
    */
-  async cancelShow(user: RequestUser, sessionId: string, reason: string) {
-    const { session, commitments, idempotent } = await this.authorizeOperation(
-      user,
-      sessionId,
-      'CANCEL',
-    );
+  /**
+   * What cancelling this one show will cost the organizer in payment processing, before they
+   * confirm: the fee the provider keeps on each paid online booking that gets a full refund. Same
+   * rule as the event preview (`processingCostPreview`). Reads only.
+   */
+  async cancelPreview(user: RequestUser, sessionId: string) {
+    await this.loadOwnedSession(user, sessionId);
+    const bookings = await this.prisma.booking.findMany({
+      where: {
+        eventSessionId: sessionId,
+        status: { in: [BookingStatus.CONFIRMED, BookingStatus.PARTIALLY_REFUNDED] },
+      },
+      select: {
+        paymentMethod: true,
+        totalMinor: true,
+        currency: true,
+        cashCollectedAt: true,
+        organizerFeeMinor: true,
+        subtotalMinor: true,
+        discountMinor: true,
+        payment: { select: PROVIDER_COST_PAYMENT_SELECT },
+        // Refunds still standing, for the fee a cancellation would still hand back.
+        refunds: {
+          where: { status: { in: ['REQUESTED', 'PROCESSING', 'COMPLETED'] } },
+          select: {
+            amountMinor: true,
+            taxAddedMinor: true,
+            sessionCancelled: true,
+            organizerFeeReturnedMinor: true,
+          },
+        },
+        _count: { select: { refunds: true } },
+      },
+    });
+    const costs = this.feePreview
+      ? await this.feePreview.resolve(bookings)
+      : await resolveProviderCosts(bookings);
+    return {
+      processingCost: processingCostPreview(
+        bookings.map(({ _count, payment, refunds, subtotalMinor, discountMinor, ...b }, i) => ({
+          ...b,
+          refundCount: _count.refunds,
+          provider: payment?.provider ?? null,
+          providerCost: costs[i],
+          ...feeBackFacts(subtotalMinor, discountMinor, refunds),
+        })),
+      ),
+    };
+  }
+
+  /**
+   * Cancel one show from the organizer console (or, with `decision`, as one date of an event
+   * cancellation the caller already decided). An organizer's own cancel is always rule (a): they
+   * bear the processing fee and cannot choose otherwise - except on a date of an event that is
+   * already CANCELLED, which inherits that event's recorded decision, or none (UNDECIDED) for an
+   * event cancelled before decisions were recorded.
+   */
+  async cancelShow(
+    user: RequestUser,
+    sessionId: string,
+    reason: string,
+    decision?: CancellationDecision,
+  ) {
+    const auth = await this.authorizeOperation(user, sessionId, 'CANCEL');
+    const d = decision ?? this.organizerShowDecision(auth.session.event, user.id, reason);
+    return this.performCancel(user, auth, reason, d);
+  }
+
+  /**
+   * Cancel one show as the platform team, for `EventsService.adminCancelEvent`. Authorized there
+   * (the admin route's capability, recent MFA, independence from the organization), so this does
+   * not ask for a membership; the decision (b)/(c)/(d) is the admin's, recorded on the session.
+   *
+   * `reopenFinished`: only for `EventsService.resolveRemainingDate`, where an admin has said a
+   * date of a CANCELLED event did not take place. The worker marks every ended date COMPLETED
+   * (`completePastEvents`), including the dates of an event the old admin route cancelled without
+   * cancelling them, so a finished date is cancellable on that path alone.
+   */
+  async cancelShowAsPlatform(
+    admin: RequestUser,
+    sessionId: string,
+    reason: string,
+    decision: CancellationDecision,
+    opts: { reopenFinished?: boolean } = {},
+  ) {
+    const session = await this.prisma.eventSession.findUnique({
+      where: { id: sessionId },
+      include: { event: { select: SESSION_EVENT_SELECT }, screen: true },
+    });
+    if (!session)
+      throw new AppException(ErrorCodes.NOT_FOUND, 'Show not found.', HttpStatus.NOT_FOUND);
+    const auth = await this.checkOperation(session, 'CANCEL', opts);
+    return this.performCancel(admin, auth, reason, decision);
+  }
+
+  /** Rule (a), unless the show's event was already cancelled with (or without) a decision. */
+  private organizerShowDecision(
+    event: {
+      status?: EventStatus;
+      cancellationResponsibility?: CancellationDecision['responsibility'] | null;
+      cancellationCostBearer?: CancellationDecision['costBearer'] | null;
+      cancellationReason?: string | null;
+      cancelledByUserId?: string | null;
+    },
+    actorUserId: string,
+    reason: string,
+  ): CancellationDecision {
+    if (event.status !== EventStatus.CANCELLED) return organizerDecision(actorUserId, reason);
+    if (!event.cancellationResponsibility) return UNDECIDED_DECISION;
+    return {
+      responsibility: event.cancellationResponsibility,
+      costBearer: event.cancellationCostBearer ?? null,
+      reason: event.cancellationReason ?? null,
+      actorUserId: event.cancelledByUserId ?? null,
+    };
+  }
+
+  private async performCancel(
+    user: RequestUser,
+    auth: Awaited<ReturnType<ShowsService['checkOperation']>>,
+    reason: string,
+    decision: CancellationDecision,
+  ) {
+    const { session, commitments, idempotent } = auth;
+    const sessionId = session.id;
     if (idempotent) {
       return {
         sessionId,
@@ -2264,10 +2522,31 @@ export class ShowsService {
     );
 
     await this.prisma.$transaction(async (tx) => {
-      await tx.eventSession.update({
-        where: { id: sessionId },
-        data: { status: SessionStatus.CANCELLED },
+      /*
+        Who answered for it, recorded in the write that cancels it and never changed afterwards:
+        it decides who bears the processing fee on every refund this cancellation opens.
+      */
+      /*
+        Conditional, so it cannot cross an admin confirming the same date TOOK PLACE (or a second
+        cancel): two opposite answers at once, and exactly one is written. The loser's whole
+        transaction - the recorded event with it - rolls back.
+      */
+      const claimed = await tx.eventSession.updateMany({
+        where: {
+          id: sessionId,
+          status: { not: SessionStatus.CANCELLED },
+          tookPlaceConfirmedAt: null,
+        },
+        data: { status: SessionStatus.CANCELLED, ...cancellationColumns(decision, new Date()) },
       });
+      if (claimed.count !== 1) {
+        throw new AppException(
+          ErrorCodes.CONFLICT,
+          'Somebody else just cancelled this show, or confirmed that it took place. Reload to see it.',
+          HttpStatus.CONFLICT,
+          { reason: 'SHOW_ALREADY_DECIDED' },
+        );
+      }
       /*
         Nobody may go on to pay for a show that is not happening.
 
@@ -2348,8 +2627,18 @@ export class ShowsService {
       from: session.status,
       to: SessionStatus.CANCELLED,
       reason,
+      responsibility: decision.responsibility,
+      costBearer: decision.costBearer,
       confirmedBookings: commitments.confirmed,
       activeHolds: commitments.activeHolds,
+    });
+    await this.lifecycleNotices?.notify({
+      action: 'SHOW_CANCELLED',
+      eventId: session.eventId,
+      actorUserId: user.id,
+      reason,
+      session: { id: sessionId, startsAt: session.startsAt },
+      discriminator: sessionId,
     });
 
     return {
@@ -2444,6 +2733,7 @@ export class ShowsService {
       to: { startsAt, endsAt },
       notified: moved,
     });
+    if (moved) await this.noticeReschedule(user, session, startsAt);
     return { sessionId, startsAt: updated.startsAt, endsAt: updated.endsAt };
   }
 
@@ -2509,6 +2799,7 @@ export class ShowsService {
       from: { startsAt: session.startsAt, endsAt: session.endsAt },
       to: { startsAt, endsAt },
     });
+    if (moved) await this.noticeReschedule(user, session, startsAt);
     return { sessionId, startsAt: updated.startsAt, endsAt: updated.endsAt };
   }
 
@@ -2585,6 +2876,26 @@ export class ShowsService {
           timeZone: showTimezone(zone?.screen, zone?.event?.venue) ?? '',
         },
       })),
+    });
+  }
+
+  /**
+   * The platform team's copy of a moved date. Keyed on the date, its new time AND the version of
+   * the date that was moved (its `updatedAt` before the save), so a retried save sends nothing
+   * new (it is not a move: `moved` is false) and every real move is its own notice - including
+   * A to B, back to A, and to B again, which a key on the new time alone swallowed.
+   */
+  private async noticeReschedule(
+    user: RequestUser,
+    session: { id: string; eventId: string; startsAt: Date; updatedAt: Date },
+    startsAt: Date,
+  ) {
+    await this.lifecycleNotices?.notify({
+      action: 'RESCHEDULED',
+      eventId: session.eventId,
+      actorUserId: user.id,
+      session: { id: session.id, startsAt, previousStartsAt: session.startsAt },
+      discriminator: `${session.id}@${startsAt.toISOString()}~${session.updatedAt.getTime()}`,
     });
   }
 
@@ -2840,7 +3151,7 @@ export class ShowsService {
             experienceType: true,
             refundsEnabled: true,
             // Whether its organizer is public (organizations/public-organizer.ts).
-            organization: { select: { status: true } },
+            organization: { select: { status: true, name: true } },
             venue: { select: { name: true, city: true, country: true, timezone: true } },
             movie: {
               select: {
@@ -2936,6 +3247,8 @@ export class ShowsService {
         experienceType: session.event.experienceType,
         refundsEnabled: session.event.refundsEnabled,
       },
+      // Who sells it. Public already (the organizer's page), and named on the guest email box.
+      organizer: { name: session.event.organization?.name ?? '' },
       movie:
         movie && movie.status === 'PUBLISHED'
           ? {
@@ -3048,7 +3361,18 @@ export class ShowsService {
         // and no one else. Derived from the venue rather than from the currency: currency
         // follows the venue on this platform, and reading that relationship backwards is an
         // inference where a fact is available.
-        event: { select: { venue: { select: { country: true } } } },
+        // The event's fee terms too, for the all-in seat prices of a US show (#785).
+        event: {
+          select: {
+            id: true,
+            organizationId: true,
+            feeMode: true,
+            // The facts the checkout prices a ticket by, so the map's all-in price is its quote.
+            taxCategory: true,
+            organization: { select: { registeredCountry: true, registeredRegion: true } },
+            venue: { select: { country: true, region: true } },
+          },
+        },
         // Skipped for the overview: a grouped count answers it without the rows.
         showSeats: !isSectionedOverview,
         seatMap: {
@@ -3126,6 +3450,11 @@ export class ShowsService {
       colorHex: c.colorHex,
       priceMinor: priceFor(c.id, c.basePriceMinor),
     }));
+    // 'all_in' for a US show: the map leads with each face price's all-in figure (#785).
+    const priceDisplay = await this.seatMapPriceDisplay(
+      session,
+      categories.map((c) => c.priceMinor),
+    );
 
     const focal = {
       kind: seatMap.focalPoint,
@@ -3158,6 +3487,7 @@ export class ShowsService {
         landmarks: asLandmarks(seatMap.landmarks),
         categories,
         country: session.event?.venue?.country ?? null,
+        ...priceDisplay,
         // No `sections[].rows` at all, deliberately: the client cannot accidentally render
         // a half-loaded seat grid, because there is nothing there to half-render.
         sections: [
@@ -3278,6 +3608,7 @@ export class ShowsService {
       landmarks: asLandmarks(seatMap.landmarks),
       categories,
       country: session.event?.venue?.country ?? null,
+      ...priceDisplay,
       sections: (seatMap.sections as DetailedSection[])
         .map((s) => ({
           ...s,

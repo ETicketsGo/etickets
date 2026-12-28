@@ -1,0 +1,173 @@
+{
+  "cart": {
+    "tickets": "{count, plural, one {# ticket} other {# tickets}}",
+    "addOns": "{count, plural, one {# add-on} other {# add-ons}}",
+    "bundles": "{count, plural, one {# bundle} other {# bundles}}"
+  },
+  "common": {
+    "tryAgain": "Please try again.",
+    "offlineTryAgain": "You are offline. Reconnect and try again."
+  },
+  "event": {
+    "age": "Age {age}+",
+    "chooseTicketsButton": "Choose tickets",
+    "continue": "Continue",
+    "joinOnlineToo": "You can also join online.",
+    "lineUp": "Line-up",
+    "loadErrorTitle": "We could not load this event",
+    "loading": "Loading event",
+    "notOnSaleBar": "Not on sale yet",
+    "organizerLink": "{name}, organizer. Opens their page",
+    "refunds": "Refunds",
+    "salesStart": "Sales start {when}",
+    "share": "Share this event",
+    "ticketsLabel": "{name} tickets",
+    "unavailableMessage": "It may have ended or been removed.",
+    "unavailableTitle": "This event is not available",
+    "where": "Where"
+  },
+  "movie": {
+    "a11yAvailable": "available",
+    "a11yFillingFast": "filling fast",
+    "a11ySoldOut": "sold out",
+    "category": "Film",
+    "directedBy": "Directed by",
+    "loadErrorMessage": "It may no longer be showing.",
+    "loadErrorTitle": "We could not load this film",
+    "loading": "Loading film",
+    "noScreeningsMessage": "{title} is not on sale right now. Check back soon.",
+    "noScreeningsTitle": "No screenings scheduled",
+    "screening": "Screening",
+    "showsErrorTitle": "We could not load showtimes",
+    "timeNote": "Times are at the cinema, in its time zone.",
+    "today": "Today",
+    "tomorrow": "Tmrw",
+    "trailerHint": "Opens the trailer in your browser",
+    "with": "With"
+  },
+  "price": {
+    "beforeFees": "before fees",
+    "feesAndTaxesIncluded": "fees and taxes included",
+    "feesIncluded": "fees included",
+    "from": "From {price}",
+    "fromAllIn": "From {price} incl. fees",
+    "fromPrefix": "From ",
+    "inclFees": "{price} incl. fees",
+    "inclFeesSuffix": " incl. fees"
+  },
+  "rating": {
+    "linkLabel": "{summary}. Read ratings and reviews",
+    "loadErrorMessage": "Please try again.",
+    "loadErrorTitle": "We could not load ratings for this film.",
+    "starsOutOf5": "{rating} out of 5 stars",
+    "votes": "{votes} {count, plural, one {vote} other {votes}}"
+  },
+  "seat": {
+    "area": {
+      "another": "Choose another area. The seats you already chose stay in your basket.",
+      "hint": "Opens this area to pick seats",
+      "standing": "{name} - Standing",
+      "title": "Choose your area",
+      "where": "Choose where you want to sit. You pick your exact seats next."
+    },
+    "blocked": {
+      "held": "Someone else is checking out with this seat right now. It may free up if they do not finish.",
+      "notOnSale": "This seat is not on sale for this show.",
+      "partTaken": "This is sold as a whole, and part of it is already taken.",
+      "sold": "This seat has already been sold."
+    },
+    "cannotBook": "These seats cannot be booked right now.",
+    "changeArea": "Change area ({count} areas)",
+    "conflict": {
+      "held": "{name} is now on hold by another customer",
+      "removed": "{name} is now no longer on sale",
+      "sold": "{name} is now sold",
+      "unavailable": "{name} is now not available"
+    },
+    "conflictMessageMany": "{list}. We have removed them. Please pick again.",
+    "conflictMessageOne": "{list}. We have removed it. Please pick again.",
+    "conflictTitleMany": "Some seats were just taken",
+    "conflictTitleOne": "A seat was just taken",
+    "continueFailed": "Could not continue",
+    "focal": {
+      "field": "Field",
+      "screen": "Screen",
+      "stage": "Stage"
+    },
+    "howMany": "How many tickets?",
+    "legend": {
+      "held": "On hold",
+      "priceZones": "Price zones",
+      "selected": "Selected",
+      "sold": "Sold",
+      "stateLabel": "Seat state legend",
+      "zone": "{name} - {price}",
+      "zoneNotOnSale": "{name} - {price} (not on sale)"
+    },
+    "limitMessage": "You can select up to {max} seats.",
+    "limitTitle": "Seat limit reached",
+    "list": {
+      "allSeats": "All seats",
+      "availableOnly": "Available only",
+      "header": "{row} - {count, plural, one {# seat} other {# seats}}",
+      "headerInSection": "{row} - {section} - {count, plural, one {# seat} other {# seats}}",
+      "hintDeselect": "Double tap to deselect this seat",
+      "hintSelect": "Double tap to select this seat",
+      "none": "No seats are available for this screening.",
+      "row": "Row {label}",
+      "seat": "Seat {name}",
+      "soldTogether": "{unit}, sold together",
+      "value": "{category} - {price}",
+      "valueSelected": "{category} - {price}, selected"
+    },
+    "loadErrorTitle": "We could not load the seat map",
+    "loading": "Loading seats...",
+    "map": {
+      "label": "Seat map. Pinch to zoom, drag with two fingers to move.",
+      "seat": "Seat {name}, {category}, {state}",
+      "seatFallback": "seat",
+      "zoomHint": "Double-tap to zoom in, or use the list view."
+    },
+    "noneSelected": "No seats selected",
+    "offlineMessage": "You are offline. Seat availability needs a connection.",
+    "recheckFailed": "Could not re-check seat availability.",
+    "refresh": "Refresh availability",
+    "refreshing": "Refreshing...",
+    "section": {
+      "notAvailable": "{name}, not available",
+      "placesAvailable": "{available} of {total} places available",
+      "seatsAvailable": "{available} of {total} seats available",
+      "soldOut": "{name}, sold out"
+    },
+    "selectedFree": "Seats {names}",
+    "selectedWithNote": "Seats {names}, {note}",
+    "state": {
+      "available": "available",
+      "held": "on hold by another customer",
+      "selected": "selected",
+      "sold": "sold",
+      "unavailable": "not available"
+    },
+    "switchToList": "Switch to seat list view",
+    "switchToMap": "Switch to seat map view",
+    "tapMany": "Tap a seat and we'll pick {count} seats together.",
+    "tapOne": "Tap a seat to choose it.",
+    "tapToAdd": "Tap available seats to add them to your booking.",
+    "unit": {
+      "booth": "Booth",
+      "box": "Box",
+      "table": "Table"
+    },
+    "unitSeat": "{unit}, seat {seat}",
+    "unitSummary": "{unit}, {n, plural, one {# seat} other {# seats}}, sold together",
+    "upTo": "Up to {max} seats per order"
+  },
+  "status": {
+    "notOnSaleYet": "Tickets are not on sale for this event yet."
+  },
+  "stepper": {
+    "decrease": "Decrease {label}",
+    "increase": "Increase {label}",
+    "valueText": "{value} of maximum {max}"
+  }
+}
