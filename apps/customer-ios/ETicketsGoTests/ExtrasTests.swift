@@ -91,6 +91,50 @@ struct ExtrasTests {
     }
 
     @MainActor
+    @Test("After a reload, a chosen add-on is clamped to what is left; sold out drops it; a failed load keeps it")
+    func reloadClampsChoices() async throws {
+        let stock = AddOnStock()
+        var repo = MockBookingRepository(server: MockCommerceServer(), session: await signedInSession(), latency: .zero)
+        repo.addOnsSource = { _ in try stock.next() }
+        let event = try await MockCatalogRepository(latency: .zero).event(slug: "laugh-riot-standup-vijayawada")
+        let model = TicketSelectionViewModel(event: event, repository: repo, configuration: .mock)
+        await model.loadExtras()
+        let addOn = try #require(model.addOns.first)
+        model.setQuantity(addOn, 4)
+
+        stock.set(remaining: 2)
+        await model.loadExtras()
+        #expect(model.quantity(addOn) == 2)
+
+        stock.fail = true
+        await model.loadExtras()
+        #expect(model.quantity(addOn) == 2, "a failed load must not clear the choice")
+        #expect(!model.addOns.isEmpty)
+
+        stock.fail = false
+        stock.set(remaining: 0)
+        await model.loadExtras()
+        #expect(model.quantity(addOn) == 0)
+        #expect(model.addOnLines.isEmpty, "a sold-out add-on the customer can't change reached the order")
+    }
+
+    @MainActor
+    @Test("A quote for the previous date is never shown for the new one")
+    func quoteFollowsDate() async throws {
+        let repo = MockBookingRepository(server: MockCommerceServer(), session: await signedInSession(), latency: .milliseconds(300))
+        let event = try await MockCatalogRepository(latency: .zero).event(slug: "laugh-riot-standup-vijayawada")
+        let model = TicketSelectionViewModel(event: event, repository: repo, configuration: .mock)
+        await model.loadExtras()
+        let addOn = try #require(model.addOns.first)
+        model.setQuantity(addOn, 1)
+        let inFlight = Task { await model.refreshQuote() }
+        try await Task.sleep(for: .milliseconds(50))
+        model.sessionId = model.sessionId + "-other"   // add-on choices survive a date change
+        await inFlight.value
+        #expect(model.quote.value == nil, "the previous date's quote was shown for the new date")
+    }
+
+    @MainActor
     @Test("Not offered on a seated date; nothing for an event that offers none")
     func notOffered() async throws {
         let server = MockCommerceServer()
@@ -122,5 +166,26 @@ struct ExtrasTests {
         booking.items = lines
         #expect(booking.addOnLines.map(\.name) == ["Parking"])
         #expect(booking.bundleLines.map(\.name) == ["Pack"])
+    }
+}
+
+/// Add-on stock that a test changes between loads.
+private final class AddOnStock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var remaining = 20
+    private var failing = false
+    var fail: Bool {
+        get { lock.withLock { failing } }
+        set { lock.withLock { failing = newValue } }
+    }
+    func set(remaining value: Int) { lock.withLock { remaining = value } }
+    func next() throws -> [EventAddOn] {
+        try lock.withLock {
+            if failing { throw URLError(.notConnectedToInternet) }
+            let base = MockCommerceServer.mockAddOns["evt-comedy"]![0]
+            return [EventAddOn(id: base.id, type: base.type, name: base.name, description: base.description,
+                               priceMinor: base.priceMinor, currency: base.currency, maxPerOrder: base.maxPerOrder,
+                               remaining: remaining, soldOut: remaining == 0)]
+        }
     }
 }

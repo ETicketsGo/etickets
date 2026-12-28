@@ -358,6 +358,47 @@ final class ProductStateUITests: JourneyUITestCase {
         snap("25-online-selection")
     }
 
+    /// Add-ons and bundles: chosen next to the tickets, priced by the server's quote, held and
+    /// paid with the order. Extras alone (no ticket) make a valid cart, as on the website.
+    func testAddOnsAndBundlesPurchase() {
+        let app = launch(["-ETGMockSignedIn", "-ETGTab", "home", "-ETGEvent", "laugh-riot-standup-vijayawada"])
+        let getTickets = app.buttons["event.getTickets"]
+        waitFor(getTickets, in: app)
+        getTickets.tap()
+
+        let reserve = app.buttons["booking.reserve"]
+        waitFor(reserve, in: app)
+        XCTAssertFalse(reserve.isEnabled, "reserve enabled with an empty cart")
+
+        let parking = app.buttons["Add one Parking pass"]
+        scrollTo(parking, in: app)
+        waitFor(parking, in: app)
+        XCTAssertTrue(app.descendants(matching: .any)["booking.addOns"].exists)
+        parking.tap()
+        let one = totalLabel(in: app)
+        XCTAssertFalse(one.isEmpty, "no server quote for an extras-only cart")
+        XCTAssertEqual(reserve.label, "Reserve 1 add-on")
+
+        let bundle = app.buttons["Add one Date night for two"]
+        scrollTo(bundle, in: app)
+        bundle.tap()
+        let requoted = expectation(for: NSPredicate(format: "label != %@", one),
+                                   evaluatedWith: app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Total,")).firstMatch)
+        wait(for: [requoted], timeout: 10)
+        XCTAssertEqual(reserve.label, "Reserve 1 add-on, 1 bundle")
+        snap("27-extras-selected")
+
+        scrollTo(reserve, in: app)
+        reserve.tap()
+        waitFor(app.staticTexts["Tickets held for you"], in: app)
+        snap("28-extras-held")
+        app.buttons["checkout.pay"].tap()
+        waitFor(app.buttons["provider.approve"], in: app)
+        app.buttons["provider.approve"].tap()
+        waitFor(app.staticTexts["You're going!"], timeout: 20, in: app)
+        snap("29-extras-confirmed")
+    }
+
     /// The receipt row is listed and opens the server's document. Quick Look draws the document
     /// out of process, and querying the UI tree under it times out, so the test stops at the
     /// tap. ReceiptTests covers the fetch, the private file and its removal.

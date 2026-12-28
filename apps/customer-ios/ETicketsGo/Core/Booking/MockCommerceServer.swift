@@ -510,9 +510,12 @@ struct MockBookingRepository: BookingRepository {
         return try await server.quote(body)
     }
 
+    /// Where add-ons come from; tests swap it to change stock between loads.
+    var addOnsSource: @Sendable (String) async throws -> [EventAddOn] = { MockCommerceServer.mockAddOns[$0] ?? [] }
+
     func addOns(eventId: String) async throws -> [EventAddOn] {
         try await pause()
-        return MockCommerceServer.mockAddOns[eventId] ?? []
+        return try await addOnsSource(eventId)
     }
 
     func bundles(eventId: String) async throws -> [EventBundle] {

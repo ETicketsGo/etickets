@@ -117,11 +117,27 @@ final class TicketSelectionViewModel {
         async let a = try? repository.addOns(eventId: event.id)
         async let b = try? repository.bundles(eventId: event.id)
         let (loadedAddOns, loadedBundles) = await (a, b)
-        addOns = (loadedAddOns ?? []).filter { $0.currency == (session?.ticketTypes.first?.currency ?? $0.currency) }
-        bundles = (loadedBundles ?? []).filter { $0.currency == (session?.ticketTypes.first?.currency ?? $0.currency) }
-        // Drop choices for anything no longer offered.
-        addOnQuantities = addOnQuantities.filter { id, _ in addOns.contains { $0.id == id } }
-        bundleQuantities = bundleQuantities.filter { id, _ in bundles.contains { $0.id == id } }
+        // A failed or cancelled load keeps what is on screen and the customer's choices.
+        guard !Task.isCancelled else { return }
+        let currency = session?.ticketTypes.first?.currency
+        if let loadedAddOns {
+            addOns = loadedAddOns.filter { $0.currency == (currency ?? $0.currency) }
+            // Drop choices for anything no longer offered, and clamp to what is left (sold out → 0),
+            // so a quantity the customer can no longer change never reaches the order.
+            addOnQuantities = addOnQuantities.reduce(into: [:]) { kept, entry in
+                guard let addOn = addOns.first(where: { $0.id == entry.key }) else { return }
+                let quantity = min(entry.value, cap(addOn))
+                if quantity > 0 { kept[entry.key] = quantity }
+            }
+        }
+        if let loadedBundles {
+            bundles = loadedBundles.filter { $0.currency == (currency ?? $0.currency) }
+            bundleQuantities = bundleQuantities.reduce(into: [:]) { kept, entry in
+                guard let bundle = bundles.first(where: { $0.id == entry.key }) else { return }
+                let quantity = min(entry.value, cap(bundle))
+                if quantity > 0 { kept[entry.key] = quantity }
+            }
+        }
     }
 
     /// Display cap only; the server decides at reservation time.
@@ -195,7 +211,7 @@ final class TicketSelectionViewModel {
 
     /// POST /bookings/quote for the current selection. Debounced by the caller.
     func refreshQuote() async {
-        let items = self.items, coupon = couponCode, addOns = addOnLines, bundles = bundleLines
+        let items = self.items, coupon = couponCode, addOns = addOnLines, bundles = bundleLines, session = sessionId
         guard hasCart else { quote = .idle; return }
         quote = .loading
         do {
@@ -203,7 +219,8 @@ final class TicketSelectionViewModel {
                                                               addOns: addOns.isEmpty ? nil : addOns,
                                                               bundles: bundles.isEmpty ? nil : bundles))
             // Moved on while we waited.
-            guard items == self.items, coupon == couponCode, addOns == addOnLines, bundles == bundleLines else { return }
+            guard session == sessionId, items == self.items, coupon == couponCode, addOns == addOnLines,
+                  bundles == bundleLines else { return }
             quote = .loaded(result)
         } catch is CancellationError {
         } catch {
@@ -269,6 +286,8 @@ final class TicketSelectionViewModel {
                 seats = []
                 await loadSeatMap()
             }
+            // An add-on or bundle may be what ran out: re-read them too.
+            if !addOns.isEmpty || !bundles.isEmpty { await loadExtras() }
             quote = .idle
         } catch let error as BookingError {
             unsettledRequest = nil
@@ -384,7 +403,7 @@ struct TicketSelectionView: View {
         }
         .safeAreaInset(edge: .bottom) { reserveBar(model) }
         // Re-quote whenever the selection changes, after the customer pauses.
-        .task(id: "\(model.items.hashValue)|\(model.addOnLines.hashValue)|\(model.bundleLines.hashValue)|\(model.couponCode ?? "")") {
+        .task(id: "\(model.sessionId)|\(model.items.hashValue)|\(model.addOnLines.hashValue)|\(model.bundleLines.hashValue)|\(model.couponCode ?? "")") {
             try? await Task.sleep(for: .milliseconds(350))
             guard !Task.isCancelled else { return }
             await model.refreshQuote()

@@ -64,8 +64,10 @@ struct BookingRow: View {
                     .font(ETGFont.subheadline).foregroundStyle(ETGColor.muted)
                 HStack(spacing: ETGSpace.sm) {
                     BookingStatusPill(booking: booking)
-                    Text("\(booking.ticketCount) \(booking.ticketCount == 1 ? "ticket" : "tickets")")
-                        .font(ETGFont.caption).foregroundStyle(ETGColor.muted)
+                    if booking.ticketCount > 0 {
+                        Text("\(booking.ticketCount) \(booking.ticketCount == 1 ? "ticket" : "tickets")")
+                            .font(ETGFont.caption).foregroundStyle(ETGColor.muted)
+                    }
                 }
             }
             Spacer()

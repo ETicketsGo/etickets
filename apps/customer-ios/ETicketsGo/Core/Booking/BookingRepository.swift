@@ -12,7 +12,6 @@ extension CustomerAPI {
                  query: section.map { [URLQueryItem(name: "section", value: $0)] } ?? [])
     }
 
-    /// POST /bookings/quote — public and side-effect free.
     /// GET /public/events/:eventId/addons (public).
     static func addOns(eventId: String) -> Endpoint<[EventAddOn]> {
         Endpoint(path: "/public/events/\(escaped(eventId))/addons")
@@ -23,6 +22,7 @@ extension CustomerAPI {
         Endpoint(path: "/public/events/\(escaped(eventId))/bundles")
     }
 
+    /// POST /bookings/quote — public and side-effect free.
     static func quote(_ body: QuoteBody) -> Endpoint<Quote> {
         Endpoint(method: .post, path: "/bookings/quote", body: try? JSONEncoder.etg.encode(body), isSideEffectFree: true)
     }
