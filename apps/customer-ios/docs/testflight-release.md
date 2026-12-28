@@ -4,16 +4,33 @@ What stands between the native app on `main` and a TestFlight build, who does ea
 order. Nothing here is done by an automated session without the owner's explicit approval:
 uploading, submitting and enabling production are owner decisions.
 
-## Status (2026-12-12)
+## Status (2026-12-28, iOS scope frozen, PR #767)
 
-| Area                  | State                                                                                                              |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| Code on `main`        | Native SwiftUI app, caught up with the API/web/Android changes to #765 (lost-reply renewal, sell during the event, online events, payments not ready, boxes sold whole, sectioned venues, refunds). Unit and simulator UI suites pass |
-| Prod build            | Compiles unsigned. Bundle ID `com.eticketsgo.customer`. All production switches `NO`                               |
-| Signing               | **Blocked**: no Apple Developer membership or Team ID on the build Mac                                             |
-| QA deploy of `main`   | QA runs current `main` (f17722e4, checked 2026-12-13 via `/api/health`). The GitHub `deploy-railway.yml` token is still invalid; QA deploys by other means |
-| Live QA certification | Passed: sign-in, history and tickets, refresh, logout, account deletion, holds                                     |
-| Live QA certification | Waiting: Stripe test payment, ticket confirmation and check-in (see below)                                         |
+### Code readiness
+
+| Area | State |
+| --- | --- |
+| Branch | `feat/ios-release-readiness-dec`; last tested code commit c86a8657 (later commits are docs only). Up to date with `main` (26306bef), no conflicts. Outside `apps/customer-ios` the PR only carries its earlier API/shared groundwork (15 files); no Android or web screens changed |
+| Features | Caught up with `main`. Includes all-in prices, the app version gate, cancelled shows, the online join link, phone-only checkout, saved events on the account, and ticket bundles and add-ons. Apple Wallet is built and hidden until the server can sign passes (section 7, row 15) |
+| Business rules | Mobile sign-in is still mandatory, and guest checkout stays web-only. Paid online events are not sold in the app (App Store 3.1.3(d)). The server quote sets every price; the app does no price arithmetic |
+| Prod build | Compiles unsigned. Bundle ID `com.eticketsgo.customer`. All production switches `NO` |
+| Unit and integration tests | 298 / 298 pass (iPhone SE, iOS 17.5) |
+| Simulator UI suite | Mock build: 35 pass on iPhone 17 Pro Max (iOS 26.3), and on iPhone SE (iOS 17.5) after the sign-out fix. The 3 live-QA tests skip in the mock build. Read-only live QA run (browse, search, seat map, live quotes): 3 / 3 pass |
+| Visual review | Screenshots of every UI journey on the smallest (SE) and largest (Pro Max) iPhones, including the largest text size |
+| Not covered | iOS 18 (no simulator runtime on the build Mac); profiling in Instruments |
+| GitHub checks | Not run. GitHub refuses to start the Actions jobs: "recent account payments have failed or your spending limit needs to be increased" |
+
+### External certification requirements (not verified by any automated run)
+
+| Requirement | Needs |
+| --- | --- |
+| Live QA payment, booking, refund and account deletion on the iOS app | QA sign-in on the phone and a throwaway QA account (section 6) |
+| Check-in at the door | A QA organizer or check-in staff login, plus the approvals in section 5 |
+| Apple Wallet passes | Apple Pass Type ID certificate as `APPLE_PASS_TYPE_ID`, `APPLE_PASS_CERT_PEM`, `APPLE_PASS_KEY_PEM` (and passphrase) on the API |
+| Signing, TestFlight, App Store | Apple Developer membership and Team ID (section 1). The newest devices also need Xcode 27 |
+| Push notifications, Apple Pay, Sign in with Apple | Paid team capabilities; not testable on a personal team |
+| CI on the PR | GitHub Actions billing / spending limit |
+| QA deploys from GitHub | Railway QA token (section 5). QA currently runs 6577af56 |
 
 ## 1. Apple enrollment checklist (owner)
 
