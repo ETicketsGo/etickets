@@ -50,6 +50,15 @@ class JourneyUITestCase: XCTestCase {
         for _ in 0..<maxSwipes where !element.isHittable { app.swipeUp() }
     }
 
+    /// Scrolls until `element` is visible above a bottom bar. Content can scroll under a bar (as
+    /// everywhere in iOS); XCUITest still calls it hittable there, and a tap would land on the bar.
+    func scrollClear(_ element: XCUIElement, of bar: XCUIElement, in app: XCUIApplication, maxSwipes: Int = 8) {
+        for _ in 0..<maxSwipes {
+            if element.exists, element.isHittable, !bar.exists || element.frame.maxY < bar.frame.minY - 8 { return }
+            app.swipeUp(velocity: .slow)
+        }
+    }
+
     /// The "Total" row of the server's breakdown, e.g. "Total, ₹1,703.80".
     func totalLabel(in app: XCUIApplication) -> String {
         let row = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Total,")).firstMatch
@@ -92,6 +101,9 @@ final class BookingJourneyUITests: JourneyUITestCase {
 
         app.buttons["checkout.viewTickets"].tap()
         XCTAssertTrue(app.navigationBars["My Tickets"].waitForExistence(timeout: 10))
+        // The tab bar hidden while choosing tickets is back once the purchase is done.
+        XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.tabBars.buttons["Home"].isHittable)
         snap("07-tickets-after-purchase")
     }
 
@@ -158,6 +170,24 @@ final class BookingJourneyUITests: JourneyUITestCase {
         XCTAssertFalse(totalLabel(in: app).isEmpty)       // quotes work signed out (public)
         XCTAssertTrue(app.buttons["Sign in to book"].exists)
         snap("13-signed-out-quote")
+    }
+
+    /// Choosing tickets is a purchase step with its own bottom bar: the tab bar is hidden there
+    /// only, and comes back on Back.
+    func testTabBarHiddenOnlyWhileChoosingTickets() {
+        let app = launch(["-ETGMockSignedIn", "-ETGTab", "home", "-ETGEvent", "monsoon-jazz-nights-hyderabad"])
+        let getTickets = app.buttons["event.getTickets"]
+        waitFor(getTickets, in: app)
+        XCTAssertTrue(app.tabBars.buttons["Home"].isHittable, "no tab bar on the event page")
+        getTickets.tap()
+        waitFor(app.staticTexts["Date and time"], in: app)
+        XCTAssertFalse(app.tabBars.buttons["Home"].exists && app.tabBars.buttons["Home"].isHittable,
+                       "tab bar shown while choosing tickets")
+        XCTAssertTrue(app.buttons["booking.reserve"].isHittable)
+        app.navigationBars.buttons.firstMatch.tap()
+        waitFor(getTickets, in: app)
+        XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.tabBars.buttons["Home"].isHittable, "tab bar did not come back")
     }
 }
 
@@ -371,7 +401,7 @@ final class ProductStateUITests: JourneyUITestCase {
         XCTAssertFalse(reserve.isEnabled, "reserve enabled with an empty cart")
 
         let parking = app.buttons["Add one Parking pass"]
-        scrollTo(parking, in: app)
+        scrollClear(parking, of: reserve, in: app)
         waitFor(parking, in: app)
         XCTAssertTrue(app.descendants(matching: .any)["booking.addOns"].exists)
         parking.tap()
@@ -380,7 +410,7 @@ final class ProductStateUITests: JourneyUITestCase {
         XCTAssertEqual(reserve.label, "Reserve 1 add-on")
 
         let bundle = app.buttons["Add one Date night for two"]
-        scrollTo(bundle, in: app)
+        scrollClear(bundle, of: reserve, in: app)
         bundle.tap()
         let requoted = expectation(for: NSPredicate(format: "label != %@", one),
                                    evaluatedWith: app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Total,")).firstMatch)

@@ -85,12 +85,15 @@ struct EventCard: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        let url = event.imageURL(for: .card, base: imageBase)
         VStack(alignment: .leading, spacing: ETGSpace.sm) {
             ArtworkView(
-                url: event.imageURL(for: .card, base: imageBase),
+                url: url,
                 title: event.title,
                 category: event.category)
-                .aspectRatio(4 / 3, contentMode: .fit)
+                // A full-width featured card with no picture keeps a slim band, not a 4:3 dark
+                // box the height of a small phone's screen. Row cards keep 4:3 so a row lines up.
+                .aspectRatio(featured && url == nil ? 3 : 4 / 3, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: ETGRadius.card))
                 .padding(.bottom, ETGSpace.xs)
             HStack(spacing: ETGSpace.sm) {

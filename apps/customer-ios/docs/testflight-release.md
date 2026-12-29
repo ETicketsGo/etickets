@@ -10,13 +10,13 @@ uploading, submitting and enabling production are owner decisions.
 
 | Area | State |
 | --- | --- |
-| Branch | `feat/ios-release-readiness-dec`; last tested code commit c86a8657 (later commits are docs only). Up to date with `main` (26306bef), no conflicts. Outside `apps/customer-ios` the PR only carries its earlier API/shared groundwork (15 files); no Android or web screens changed |
+| Branch | `feat/ios-release-readiness-dec`; see the PR for the last tested commit. Up to date with `main` (26306bef), no conflicts. Outside `apps/customer-ios` the PR only carries its earlier API/shared groundwork (15 files); no Android or web screens changed |
 | Features | Caught up with `main`. Includes all-in prices, the app version gate, cancelled shows, the online join link, phone-only checkout, saved events on the account, and ticket bundles and add-ons. Apple Wallet is built and hidden until the server can sign passes (section 7, row 15) |
 | Business rules | Mobile sign-in is still mandatory, and guest checkout stays web-only. Paid online events are not sold in the app (App Store 3.1.3(d)). The server quote sets every price; the app does no price arithmetic |
 | Prod build | Compiles unsigned. Bundle ID `com.eticketsgo.customer`. All production switches `NO` |
-| Unit and integration tests | 298 / 298 pass (iPhone SE, iOS 17.5) |
-| Simulator UI suite | Mock build: 35 pass on iPhone 17 Pro Max (iOS 26.3), and on iPhone SE (iOS 17.5) after the sign-out fix. The 3 live-QA tests skip in the mock build. Read-only live QA run (browse, search, seat map, live quotes): 3 / 3 pass |
-| Visual review | Screenshots of every UI journey on the smallest (SE) and largest (Pro Max) iPhones, including the largest text size |
+| Unit and integration tests | 299 / 299 pass (iPhone SE simulator, iOS 17.5) |
+| UI regression (latest build) | 36 / 36 on iPhone SE simulator (iOS 17.5) and on iPhone 17 Pro Max simulator (iOS 26.3); the 3 live-QA tests skip in the mock build. **Physical iPhone SE (2nd gen, iOS 26.5): 39 / 39** (3 read-only live QA + 36 journeys). The iPhone 17 Pro Max on iOS 27.2.1 needs Xcode 27 for automated tests; the app installs and runs there |
+| Visual review | Every journey's screenshots on the smallest and largest iPhones, physical SE included, at default and the largest text sizes, plus events with long names and no picture. Type sizes are fluid by screen width (375–440pt, like CSS clamp), with Dynamic Type on top |
 | Not covered | iOS 18 (no simulator runtime on the build Mac); profiling in Instruments |
 | GitHub checks | Not run. GitHub refuses to start the Actions jobs: "recent account payments have failed or your spending limit needs to be increased" |
 

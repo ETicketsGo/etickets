@@ -429,3 +429,19 @@ struct PriceBreakdownParityTests {
         #expect(b.includedTax.map(\.amountMinor) == [1_800])
     }
 }
+
+@MainActor
+@Suite("Fluid type")
+struct FluidTypeTests {
+    @Test("Sizes follow the phone's width between the narrowest and widest iPhone, and never outside")
+    func scale() {
+        #expect(FluidType.size(30, 38, width: 375) == 30)    // iPhone SE, mini
+        #expect(FluidType.size(30, 38, width: 440) == 38)    // Pro Max
+        #expect(FluidType.size(30, 38, width: 402) == 33.5)  // iPhone 17: in proportion, to half a point
+        #expect(FluidType.size(30, 38, width: 320) == 30)    // narrower: no smaller than the minimum
+        #expect(FluidType.size(30, 38, width: 1024) == 38)   // wider: no larger than the maximum
+        let widths: [CGFloat] = [375, 390, 393, 402, 420, 430, 440]
+        let sizes = widths.map { FluidType.size(15.5, 17, width: $0) }
+        #expect(sizes == sizes.sorted(), "text must never shrink on a wider phone")
+    }
+}
