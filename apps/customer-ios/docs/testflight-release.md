@@ -28,9 +28,9 @@ uploading, submitting and enabling production are owner decisions.
 | Check-in at the door | A QA organizer or check-in staff login, plus the approvals in section 5 |
 | Apple Wallet passes | Apple Pass Type ID certificate as `APPLE_PASS_TYPE_ID`, `APPLE_PASS_CERT_PEM`, `APPLE_PASS_KEY_PEM` (and passphrase) on the API |
 | Signing | **Done 2026-12-29**: DeepTrics LLC team (`4WZ3D547AU`) signed in on the build Mac. `com.eticketsgo.customer` registered by automatic signing. A signed Prod archive and an App Store export (Apple Distribution, `beta-reports-active`, no `get-task-allow`) were checked locally. Nothing uploaded |
-| App Store Connect app record | Owner: create the app record (section 1, step 5) |
-| TestFlight upload | Owner approval. Owner decisions first: booking in the Prod build (section 4), and version 0.1.0 (1) → 1.0 |
-| Universal links | `APPLE_APP_IDS=4WZ3D547AU.com.eticketsgo.customer` on customer-web (QA first, then production by the owner) |
+| App Store Connect app record | Done 2026-12-29 (SKU `ETICKETSGO-IOS`) |
+| Internal TestFlight | **1.0.0 (1) uploaded 2026-12-29**: the QA certification build (section 3a). No App Store submission |
+| Universal links | Off on QA and production (the association file returns 404). QA needs `APPLE_APP_IDS=4WZ3D547AU.com.eticketsgo.customer,4WZ3D547AU.com.eticketsgo.customer.native.qa` on QA customer-web, then a restart (Railway access needed). Production is in section 3b |
 | Newest devices | Automated tests on iOS 27 need Xcode 27 |
 | Push notifications, Apple Pay, Sign in with Apple | Paid team capabilities; not testable on a personal team |
 | CI on the PR | GitHub Actions billing / spending limit |
@@ -104,6 +104,47 @@ Check the archive before anything leaves the Mac:
 - all four production switches still `NO` in `Info.plist`
 
 **Uploading to TestFlight needs the owner's explicit approval.**
+
+## 3a. Internal TestFlight build for QA certification (done 2026-12-29: 1.0.0 (1))
+
+Certifying booking and payment without moving real money means testing against QA. QA uses test
+payment keys, and the API refuses live Stripe/Razorpay keys outside staging/production unless
+`PAYMENT_ALLOW_LIVE_KEYS_LOWER_ENV=true`. So the internal TestFlight build is the QA environment
+under the App Store record's bundle ID, compiled as a release build. It shows as "ETicketsGo QA".
+
+```sh
+cd apps/customer-ios
+# Needs Config/QA.local.xcconfig on the build Mac (gitignored): QA_TEST_ACCOUNTS,
+# ALLOW_BOOKING_WRITES = YES, NATIVE_CHECKOUT = YES. Only the allow-listed accounts can write.
+xcodebuild archive -project ETicketsGo.xcodeproj -scheme "ETicketsGo QA" -configuration QA \
+  -destination 'generic/platform=iOS' -archivePath build/ETicketsGo-TFQA.xcarchive -allowProvisioningUpdates \
+  ETG_QA_BUNDLE_ID=com.eticketsgo.customer SWIFT_ACTIVE_COMPILATION_CONDITIONS=QA_BUILD \
+  SWIFT_OPTIMIZATION_LEVEL=-O SWIFT_COMPILATION_MODE=wholemodule GCC_OPTIMIZATION_LEVEL=s \
+  ENABLE_TESTABILITY=NO DEBUG_INFORMATION_FORMAT=dwarf-with-dsym ONLY_ACTIVE_ARCH=NO
+# Upload (internal testing only): exportArchive with method app-store-connect, destination upload,
+# testFlightInternalTestingOnly = true.
+```
+
+- Pass the compile settings on the command line, not through `-xcconfig`. An `-xcconfig` file also
+  applies to the Razorpay package and forces Swift 6 strict concurrency on it.
+- Every upload needs a higher build number (`CURRENT_PROJECT_VERSION`). The App Store build of
+  1.0.0 is the Prod configuration at build 2 or later.
+- From April 2027, App Store Connect needs the iOS 27 SDK (Xcode 27).
+
+## 3b. Production release configuration (prepared, NOT applied: owner approval)
+
+Nothing below is changed until the owner approves each line.
+
+| Where | Setting | Value | Why |
+| --- | --- | --- | --- |
+| `Config/Prod.xcconfig` | `ALLOW_MUTATIONS`, `PROD_LAUNCH_APPROVED` | `YES` | Sign-in and sign-up for everyone (section 4) |
+| `Config/Prod.xcconfig` | `ALLOW_BOOKING_WRITES` | `YES` | App Review must be able to book (App Store 2.1) |
+| `Config/Prod.xcconfig` | `NATIVE_CHECKOUT` | `YES` only once live Stripe/Connect and live Razorpay are activated | Otherwise leave `NO` |
+| `Config/Base.xcconfig` | `CURRENT_PROJECT_VERSION` | `2` (or higher) | Build 1 is the QA TestFlight build |
+| Production customer-web | `APPLE_APP_IDS` | `4WZ3D547AU.com.eticketsgo.customer` | Universal links for eticketsgo.com (read at request time; restart only) |
+| Production API | `APP_CHECKOUT_RETURN_ENABLED` | `true` | Hosted checkout returns into the app (the app still confirms with the server) |
+| Production customer-web (build argument) | `NEXT_PUBLIC_APP_RETURN_SCHEME` | `etgnative` | Same; needs a rebuild |
+| App Store Connect | App Review notes | A reviewer account on production and a free or low-price event | Review must reach checkout; paid online events are not sold in the app (3.1.3(d)) |
 
 ## 4. Production enablement (owner decision, per switch)
 
