@@ -94,15 +94,26 @@ struct MockCatalogRepository: CatalogRepository {
     var latency: Duration = .milliseconds(350)
     var failOnce = FailOnce(armed: false)
 
-    /// Like the server, a chosen city narrows the shelves to that city's events.
-    func discovery(city: String?) async throws -> DiscoveryFeed {
+    /// Like the server, a chosen city narrows the shelves to that city's events, and a market
+    /// to that country's. The fixtures are all Indian, so another market has nothing on.
+    func discovery(_ scope: MarketScope) async throws -> DiscoveryFeed {
         try await simulatedLatency(latency)
         try failOnce.check()
         let feed: DiscoveryFeed = try fixtures.load("discovery")
-        guard let city else { return feed }
-        let inCity = { (e: EventSummary) in e.venue.city.caseInsensitiveCompare(city) == .orderedSame }
-        return DiscoveryFeed(nowShowing: feed.nowShowing, trendingEvents: feed.trendingEvents.filter(inCity),
-                             thisWeekend: feed.thisWeekend.filter(inCity), categories: feed.categories)
+        if scope.city == nil && scope.market == nil { return feed }
+        let inScope = { (e: EventSummary) in Self.matches(e.venue, scope) }
+        let filmsHere = scope.market == nil || scope.market == .india
+        return DiscoveryFeed(nowShowing: filmsHere ? feed.nowShowing : [], trendingEvents: feed.trendingEvents.filter(inScope),
+                             thisWeekend: feed.thisWeekend.filter(inScope), categories: feed.categories)
+    }
+
+    /// The server's rule: a city (in its own country) when one is chosen, otherwise the country.
+    static func matches(_ venue: Venue, _ scope: MarketScope) -> Bool {
+        if let city = scope.city {
+            return venue.city.caseInsensitiveCompare(city) == .orderedSame
+                && (scope.market == nil || Market(venue.country) == scope.market)
+        }
+        return scope.market == nil || Market(venue.country) == scope.market
     }
 
     /// Filters locally so search and categories behave believably. The real filtering
@@ -114,7 +125,7 @@ struct MockCatalogRepository: CatalogRepository {
         let matches = all.filter { event in
             (query.ids == nil || query.ids!.contains(event.id))
                 && (query.category == nil || event.category == query.category)
-                && (query.city == nil || event.venue.city.caseInsensitiveCompare(query.city!) == .orderedSame)
+                && (query.ids != nil || Self.matches(event.venue, MarketScope(city: query.city, market: query.market)))
                 && (text.isEmpty
                     || event.title.lowercased().contains(text)
                     || event.venue.name.lowercased().contains(text)
@@ -134,10 +145,12 @@ struct MockCatalogRepository: CatalogRepository {
         return match
     }
 
-    func movieShows(slug: String) async throws -> MovieShows {
+    func movieShows(slug: String, scope: MarketScope) async throws -> MovieShows {
         try await simulatedLatency(latency)
         let all: [MovieShows] = try fixtures.load("movie-shows")
         guard let match = all.first(where: { $0.movie.slug == slug }) else { throw MockError.notFound(slug) }
+        // The fixture screenings are all in India.
+        guard scope.market == nil || scope.market == .india else { return MovieShows(movie: match.movie, shows: []) }
         return match
     }
 }

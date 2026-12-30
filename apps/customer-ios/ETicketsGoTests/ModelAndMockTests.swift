@@ -140,11 +140,11 @@ struct ModelAndMockTests {
     @Test("A failed load shows an error; a failed refresh keeps the content")
     func homeViewModelStates() async {
         let model = HomeViewModel(catalog: FailingCatalog())
-        await model.load()
+        await model.load(MarketScope(city: nil, market: .india))
         guard case .failed = model.state else { Issue.record("expected failure"); return }
 
         let loaded = HomeViewModel(catalog: catalog)
-        await loaded.load()
+        await loaded.load(MarketScope(city: nil, market: .india))
         #expect(loaded.state.value != nil)
     }
 }
@@ -157,10 +157,10 @@ func signedInSession(configuration: AppConfiguration = .mock) async -> AuthSessi
 }
 
 struct FailingCatalog: CatalogRepository {
-    func discovery(city: String?) async throws -> DiscoveryFeed { throw APIError.transport(.notConnectedToInternet) }
+    func discovery(_ scope: MarketScope) async throws -> DiscoveryFeed { throw APIError.transport(.notConnectedToInternet) }
     func events(_ query: EventQuery) async throws -> Page<EventSummary> { throw APIError.transport(.timedOut) }
     func event(slug: String) async throws -> EventDetail { throw APIError.transport(.timedOut) }
-    func movieShows(slug: String) async throws -> MovieShows { throw APIError.transport(.timedOut) }
+    func movieShows(slug: String, scope: MarketScope) async throws -> MovieShows { throw APIError.transport(.timedOut) }
 }
 
 @Suite("MOCK fixtures stay in the future")

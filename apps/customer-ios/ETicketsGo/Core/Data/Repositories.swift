@@ -5,10 +5,10 @@ import Foundation
 // whole of the "replace mocks with NestJS" step — no view or view model changes.
 
 protocol CatalogRepository: Sendable {
-    func discovery(city: String?) async throws -> DiscoveryFeed
+    func discovery(_ scope: MarketScope) async throws -> DiscoveryFeed
     func events(_ query: EventQuery) async throws -> Page<EventSummary>
     func event(slug: String) async throws -> EventDetail
-    func movieShows(slug: String) async throws -> MovieShows
+    func movieShows(slug: String, scope: MarketScope) async throws -> MovieShows
 }
 
 protocol TicketsRepository: Sendable {
@@ -33,13 +33,13 @@ extension TicketsRepository {
 struct RemoteCatalogRepository: CatalogRepository {
     let client: APIClient
 
-    func discovery(city: String?) async throws -> DiscoveryFeed { try await client.send(CustomerAPI.discovery(city: city)) }
+    func discovery(_ scope: MarketScope) async throws -> DiscoveryFeed { try await client.send(CustomerAPI.discovery(scope)) }
     func events(_ query: EventQuery) async throws -> Page<EventSummary> {
         try await client.send(CustomerAPI.events(query))
     }
     func event(slug: String) async throws -> EventDetail { try await client.send(CustomerAPI.event(slug: slug)) }
-    func movieShows(slug: String) async throws -> MovieShows {
-        try await client.send(CustomerAPI.movieShows(slug: slug))
+    func movieShows(slug: String, scope: MarketScope) async throws -> MovieShows {
+        try await client.send(CustomerAPI.movieShows(slug: slug, scope: scope))
     }
 }
 
@@ -74,6 +74,9 @@ struct RemoteTicketsRepository: TicketsRepository {
 }
 
 extension CatalogRepository {
-    /// Discovery with no city scope.
-    func discovery() async throws -> DiscoveryFeed { try await discovery(city: nil) }
+    /// Discovery with no city or market scope.
+    func discovery() async throws -> DiscoveryFeed { try await discovery(.unscoped) }
+    func discovery(city: String?) async throws -> DiscoveryFeed { try await discovery(MarketScope(city: city, market: nil)) }
+    /// A film's screenings everywhere (tests, and callers with no market).
+    func movieShows(slug: String) async throws -> MovieShows { try await movieShows(slug: slug, scope: .unscoped) }
 }

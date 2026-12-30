@@ -6,13 +6,28 @@ approved Google Play listing (`apps/customer-mobile/store-listing/play-1.0.0`).
 
 ## Blocking before submission (owner)
 
-1. **Production has no events** (checked 2026-12-29: `/public/discovery` and `/public/events`
-   are empty). App Review rejects an app with nothing to book (guideline 2.1). Publish at least
+1. **Production has no events.** Checked again on 2026-12-30, in both markets:
+   - `/public/events` with `country` set to India/IN and to United States/US;
+   - `/public/discovery` for Hyderabad, Bengaluru, Mumbai, Delhi, Chennai, New York, Dallas,
+     San Francisco, Austin and Chicago;
+   - `/public/location/cities`, which lists only cities that have events.
+
+   All of them are empty. www.eticketsgo.com says "No events available in the United States
+   yet". App Review rejects an app with nothing to book (guideline 2.1). Publish at least
    one real, free event dated 30 or more days ahead, as described in the Play reviewer-access
    guide (`04-REVIEWER-ACCESS.md`, "A legitimate free event for review").
-2. **Reviewer account on production**: an ordinary customer account on a company mailbox, for
-   example `app-review@eticketsgo.com`. Sign it up through the normal path. Its password goes
-   only into App Store Connect > App Review Information.
+2. **Reviewer account on production**: an ordinary customer account, signed up in the app with
+   email and password.
+   - The address is `app-review@eticketsgo.com`; the mailbox or alias must exist first.
+   - A random 23-character password is already in the build Mac's login Keychain, under
+     "ETicketsGo App Review (production)". To read it:
+     `security find-generic-password -s "ETicketsGo App Review (production)" -w`.
+     It goes nowhere else except App Store Connect > App Review Information.
+   - Checked in the API: customer accounts get no MFA prompt, email verification is not
+     needed to book, and production's human check is off. So the reviewer can sign in
+     without an SMS or an email code.
+   - After signing up, book the free event once from the account, so the reviewer sees a
+     ticket straight away.
 3. **Production switches** (release doc, section 3b): sign-in and booking must be on in the
    build that is submitted. Build 2 as archived on 2026-12-29 still has them all `NO`.
 4. **Screenshots**: the files in `screenshots-6.9-draft/` show the app's built-in sample
@@ -30,7 +45,8 @@ approved Google Play listing (`apps/customer-mobile/store-listing/play-1.0.0`).
 | Secondary category | Lifestyle |
 | Content rights | Does not contain, show or access third-party content it lacks rights to. Event images are uploaded by organizers under the organizer terms |
 | Price | Free |
-| Availability | Owner decision. Suggested: United States and India, where the company operates |
+| Availability | United States and India (owner decision, 2026-12-30) |
+| Release | Manual: after approval, the owner releases it in App Store Connect |
 | Copyright | 2026 DeepTrics LLC |
 | Support URL | https://www.eticketsgo.com/help |
 | Marketing URL | https://www.eticketsgo.com |
@@ -125,23 +141,59 @@ everything: neither the app nor the SDK tracks users across other companies' app
 The app has no advertising, no third-party analytics SDK and no tracking domains. Push
 notifications are off in this build.
 
-## Age rating
+## Age rating (questionnaire answers)
 
-The app itself has no mature content. Organizers' listings are reviewed by ETicketsGo before
-they are published. Recommended answers:
+These answers reflect what the platform actually sells and shows:
+- **Films:** posters, synopsis and the certificate pill. India's "A" (adults only) and US
+  R-rated films can be listed. There are no trailers.
+- **Events:** organizers choose music, comedy, sports, workshops, conferences, food and
+  drink, or "Other" with a free-text type. Every listing is moderated before it is published
+  (`apps/api/src/events/moderation`). An event's age limit is shown on its page ("event.ageLimit").
+- **No user-generated content:** the app has no reviews, comments or chat.
 
-- **None** for every content category gives **4+**.
-- If bars, nightlife or other adult-themed events will be listed, choose "Infrequent/Mild"
-  for *Alcohol, Tobacco, or Drug Use or References*, which gives 12+. This is an owner
-  decision.
-- Unrestricted web access: **No**. Payment pages open in Apple's secure web sheet for checkout
-  only.
-- Gambling or contests: **No**.
+| Question | Answer | Why |
+| --- | --- | --- |
+| Parental controls | No | |
+| Age assurance | No | Age limits are shown and enforced at the door, not in the app |
+| Unrestricted web access | No | Organizer and help links open in Safari. Payment uses the provider's own screens |
+| User-generated content | No | Listings come from vetted, moderated organizers |
+| Messaging and chat | No | |
+| Advertising | No | |
+| Profanity or crude humor | Infrequent/Mild | Comedy event titles and descriptions, film titles |
+| Horror/fear themes | Infrequent/Mild | Horror film posters and synopses |
+| Alcohol, tobacco or drug use or references | Infrequent/Mild | Food-and-drink events, bars, beer festivals |
+| Mature or suggestive themes | Infrequent/Mild | Adult-certificate film synopses |
+| Sexual content or nudity | None | Moderation keeps it out of listings and posters |
+| Graphic sexual content and nudity | None | |
+| Cartoon or fantasy violence | Infrequent/Mild | Animated and action film posters |
+| Realistic violence | Infrequent/Mild | Action and thriller film posters |
+| Prolonged graphic or sadistic realistic violence | None | |
+| Guns or other weapons | Infrequent/Mild | Action film posters |
+| Medical or treatment information | None | |
+| Simulated gambling | None | |
+| Contests | None | |
+| Gambling (real money) | No | |
+| Loot boxes | No | |
+
+App Store Connect works out the rating; with these answers expect **13+**. Answering
+"None" everywhere would claim 4+, which film listings cannot honestly support. "Frequent/
+Intense" is not justified either: posters and text are the only media, and listings are
+moderated.
 
 ## Export compliance
 
 The app uses only standard HTTPS, which is exempt. `ITSAppUsesNonExemptEncryption = NO` is in
 the build, so App Store Connect asks no question.
+
+## Before any payment test on QA (build 1)
+
+- **Server side:** the QA API refuses live Stripe or Razorpay keys unless
+  `PAYMENT_ALLOW_LIVE_KEYS_LOWER_ENV=true` (`apps/api/src/config/configuration.ts`). The
+  backend session confirms that flag is unset on QA.
+- **On the phone, before paying:** Razorpay's sheet must show a **Test Mode** label and
+  Stripe's page a **Test mode / Sandbox** badge. If either is missing, stop and do not pay.
+- **Test cards:** Stripe `4242 4242 4242 4242`, any future date, any CVC. For Razorpay use
+  the test card from Razorpay's dashboard, or UPI `success@razorpay`.
 
 ## App Review Information
 

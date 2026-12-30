@@ -505,6 +505,10 @@ struct MockBookingRepository: BookingRepository {
         return try fixtures.load("cities")
     }
 
+    /// The demo catalogue is Indian, so the demo "server" starts every device in India, the
+    /// way QA's would for a customer there. The customer can still switch market.
+    func resolveMarket(region: String?) async throws -> Market? { .india }
+
     func seatMap(sessionId: String, section: String?) async throws -> SeatMap {
         try await pause()
         return try await server.seatMap(sessionId: sessionId)

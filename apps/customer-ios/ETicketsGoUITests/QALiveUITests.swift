@@ -20,14 +20,28 @@ final class QALiveUITests: JourneyUITestCase {
         snap("qa-01b-home-coming-up")
         app.swipeDown(); app.swipeDown()
         app.buttons["home.city"].tap()
+        // QA starts in the device's market; choose India by hand, as a customer anywhere can.
+        let country = app.segmentedControls["city.country"]
+        XCTAssertTrue(country.waitForExistence(timeout: 15))
+        country.buttons["India"].tap()
         let hyderabad = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Hyderabad'")).firstMatch
         XCTAssertTrue(hyderabad.waitForExistence(timeout: 15), "no real cities from QA")
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Meridian'")).firstMatch.exists,
+                       "a US city listed among Indian ones")
         snap("qa-02-cities")
         hyderabad.tap()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Hyderabad'")).firstMatch.waitForExistence(timeout: 10))
         snap("qa-03-home-hyderabad")
+        // The New Year Fitness Bootcamp is in Meridian, US: search finds it only in the US market.
         app.buttons["home.city"].tap()
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'All cities'")).firstMatch.tap()
+        XCTAssertTrue(country.waitForExistence(timeout: 10))
+        country.buttons["United States"].tap()
+        let meridian = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Meridian'")).firstMatch
+        XCTAssertTrue(meridian.waitForExistence(timeout: 15), "no US cities from QA")
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Hyderabad'")).firstMatch.exists,
+                       "an Indian city listed among US ones")
+        snap("qa-03b-cities-us")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'All cities in United States'")).firstMatch.tap()
 
         app.tabBars.buttons["Explore"].tap()
         let search = app.searchFields.firstMatch
@@ -59,9 +73,72 @@ final class QALiveUITests: JourneyUITestCase {
         snap("qa-06-live-quote")
     }
 
+    /// Home > city > country switch > "All cities in <country>".
+    private func chooseMarket(_ name: String, in app: XCUIApplication) {
+        // A focused search keeps the keyboard over the tab bar.
+        let cancel = app.navigationBars.buttons["Cancel"]
+        if cancel.exists { cancel.tap() }
+        app.tabBars.buttons["Home"].tap()
+        let chip = app.buttons["home.city"]
+        XCTAssertTrue(chip.waitForExistence(timeout: 30))
+        chip.tap()
+        let country = app.segmentedControls["city.country"]
+        XCTAssertTrue(country.waitForExistence(timeout: 15))
+        country.buttons[name].tap()
+        let all = app.buttons["city.all"]
+        XCTAssertTrue(all.waitForExistence(timeout: 10))
+        all.tap()
+        XCTAssertTrue(app.buttons["home.city"].label.contains(name), "chip: \(app.buttons["home.city"].label)")
+    }
+
+    private func search(_ text: String, in app: XCUIApplication) -> XCUIElement {
+        app.tabBars.buttons["Explore"].tap()
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        if let current = field.value as? String, !current.isEmpty, current != field.placeholderValue {
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count))
+        }
+        field.typeText(text)
+        return app.buttons.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+    }
+
+    /// Each market shows its own events in its own currency, and a search in one market
+    /// never returns the other's events.
+    func testEachMarketShowsItsOwnEventsAndCurrency() throws {
+        let app = try launchQA(["-ETGTab", "home"])
+        chooseMarket("India", in: app)
+        snap("qa-09-home-india")
+        let biryani = search("Biryani", in: app)
+        XCTAssertTrue(biryani.waitForExistence(timeout: 15), "Indian event not found in India")
+        XCTAssertFalse(search("Fitness Bootcamp", in: app).waitForExistence(timeout: 5), "a US event found in India")
+        snap("qa-10-search-india-no-us")
+        let biryaniAgain = search("Biryani", in: app)
+        XCTAssertTrue(biryaniAgain.waitForExistence(timeout: 15))
+        biryaniAgain.tap()
+        XCTAssertTrue(app.staticTexts["Dates and tickets"].waitForExistence(timeout: 20))
+        XCTAssertTrue(any("₹", in: app).waitForExistence(timeout: 10), "an Indian event not priced in rupees")
+        XCTAssertFalse(any("$", in: app).exists)
+        snap("qa-11-event-inr")
+        app.navigationBars.buttons.firstMatch.tap()
+
+        chooseMarket("United States", in: app)
+        snap("qa-12-home-us")
+        XCTAssertFalse(search("Biryani", in: app).waitForExistence(timeout: 5), "an Indian event found in the US")
+        let fitness = search("Fitness Bootcamp", in: app)
+        XCTAssertTrue(fitness.waitForExistence(timeout: 15), "US event not found in the US")
+        fitness.tap()
+        XCTAssertTrue(app.staticTexts["Dates and tickets"].waitForExistence(timeout: 20))
+        XCTAssertTrue(any("$", in: app).waitForExistence(timeout: 10), "a US event not priced in dollars")
+        XCTAssertFalse(any("₹", in: app).exists)
+        snap("qa-13-event-usd")
+    }
+
     /// A film from Home > Now showing: showtimes, a show, its seat map and a live quote.
+    /// QA's films are in India.
     func testMovieShowtimesSeatMapAndQuote() throws {
         let app = try launchQA(["-ETGTab", "home"])
+        chooseMarket("India", in: app)
         XCTAssertTrue(app.buttons["home.hero"].waitForExistence(timeout: 30))
         let nowShowing = app.staticTexts["Now showing"]
         for _ in 0..<8 where !nowShowing.isHittable { app.swipeUp() }

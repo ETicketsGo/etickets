@@ -9,11 +9,18 @@ final class HomeViewModel {
 
     init(catalog: any CatalogRepository) { self.catalog = catalog }
 
-    func load(city: String? = nil) async {
+    private var loadedScope: MarketScope?
+
+    /// A different city or market never shows the last one's shelves while it loads.
+    func load(_ scope: MarketScope) async {
+        if scope != loadedScope { state = .loading; loadedScope = scope }
         if state.value == nil { state = .loading }
         do {
-            state = .loaded(try await catalog.discovery(city: city))
+            let feed = try await catalog.discovery(scope)
+            guard scope == loadedScope else { return }
+            state = .loaded(feed)
         } catch {
+            guard scope == loadedScope else { return }
             // Keep showing what we had on a failed refresh; only an empty screen shows the error.
             if state.value == nil { state = .failed(error.userMessage) }
         }
@@ -35,7 +42,7 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 0) {
                 header
                 if let model {
-                    LoadableView(state: model.state, retry: { Task { await model.load() } }) { feed in
+                    LoadableView(state: model.state, retry: { Task { await reload() } }) { feed in
                         sections(feed)
                     }
                 }
@@ -50,11 +57,17 @@ struct HomeView: View {
             ETGColor.canvas.frame(height: 0).background(ETGColor.canvas.ignoresSafeArea(edges: .top))
         }
         .toolbar(.hidden, for: .navigationBar)
-        .refreshable { await model?.load(city: container.city.selected?.city) }
-        .task(id: container.city.selected?.id) {
+        .refreshable { await reload() }
+        .task(id: container.city.scope) {
             if model == nil { model = HomeViewModel(catalog: container.catalog) }
-            await model?.load(city: container.city.selected?.city)
+            await reload()
         }
+    }
+
+    /// Waits (showing the loading state) until the market is known: never an unscoped feed.
+    private func reload() async {
+        guard let scope = container.city.scope else { return }
+        await model?.load(scope)
     }
 
     // MARK: Top bar
@@ -105,7 +118,7 @@ struct HomeView: View {
         Button { container.city.isPresentingPicker = true } label: {
             HStack(spacing: 6) {
                 Image(systemName: "mappin.and.ellipse").font(.system(size: 15, weight: .semibold))
-                Text(container.city.selected?.city ?? "All cities").font(ETGFont.headline).lineLimit(1)
+                Text(container.city.chipLabel).font(ETGFont.headline).lineLimit(1)
             }
             .foregroundStyle(ETGColor.ink)
             .padding(.horizontal, 14)
@@ -114,7 +127,7 @@ struct HomeView: View {
             .overlay(Capsule().strokeBorder(ETGColor.ruleStrong))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("City: \(container.city.selected?.city ?? "All cities"). Change city")
+        .accessibilityLabel("Browsing \(container.city.label). Change city or country")
         .accessibilityIdentifier("home.city")
     }
 
@@ -135,7 +148,7 @@ struct HomeView: View {
         let comingUp = Self.comingUp(feed, excluding: lead)
         if !comingUp.isEmpty {
             VStack(alignment: .leading, spacing: ETGSpace.lg) {
-                sectionTitle(container.city.selected.map { "Coming up in \($0.city)" } ?? "Coming up", seeAll: { router.explore() })
+                sectionTitle(container.city.market == nil ? "Coming up" : "Coming up in \(container.city.label)", seeAll: { router.explore() })
                 if let first = comingUp.first {
                     NavigationLink(value: Route.event(slug: first.slug)) {
                         EventCard(event: first, imageBase: base, width: nil, featured: true)
@@ -174,8 +187,14 @@ struct HomeView: View {
         if lead == nil && feed.nowShowing.isEmpty {
             EmptyStateView(
                 systemImage: "calendar",
-                title: "Nothing on yet",
-                message: "New films and events will appear here as organizers publish them.")
+                title: container.city.market == nil ? "Nothing on yet" : "Nothing on in \(container.city.label) yet",
+                message: "New films and events will appear here as organizers publish them."
+            ) {
+                Button("Change city or country") { container.city.isPresentingPicker = true }
+                    .buttonStyle(.etgSecondary)
+                    .frame(maxWidth: 260)
+                    .accessibilityIdentifier("home.changeCity")
+            }
                 .padding(.top, ETGSpace.xxl)
         }
     }

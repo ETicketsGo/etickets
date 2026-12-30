@@ -93,6 +93,7 @@ final class AppContainer {
                 SavedEventsStore(environment: configuration.environment).clear()
                 PendingCheckoutStore().clear()
                 MockCommerceServer.discardSavedState()
+                CityStore.clearSaved()
             }
             if ProcessInfo.processInfo.arguments.contains("-ETGMockSignedIn"),
                let user = try? FixtureStore().load("me", as: AuthenticatedUser.self) {

@@ -310,6 +310,51 @@ final class ProductStateUITests: JourneyUITestCase {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'All cities'")).firstMatch.tap()
     }
 
+    /// One country's cities at a time; switching country is the customer's choice wherever
+    /// they are, rescopes Home, and survives a restart.
+    func testCountrySwitchShowsOneCountryAtATime() {
+        var app = launch(["-ETGTab", "home"])
+        let chip = app.buttons["home.city"]
+        XCTAssertTrue(waitFor(chip, in: app))
+        XCTAssertTrue(waitFor(any("Monsoon Jazz Nights", in: app), in: app), "the demo server starts in India")
+        chip.tap()
+        let country = app.segmentedControls["city.country"]
+        XCTAssertTrue(waitFor(country, in: app))
+        XCTAssertTrue(waitFor(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Hyderabad'")).firstMatch, in: app))
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Boise'")).firstMatch.exists,
+                       "a US city listed among Indian ones")
+        snap("18-cities-india")
+
+        country.buttons["United States"].tap()
+        let boise = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Boise'")).firstMatch
+        XCTAssertTrue(waitFor(boise, in: app))
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Hyderabad'")).firstMatch.exists,
+                       "an Indian city listed among US ones")
+        XCTAssertTrue(app.buttons["city.all"].label.hasPrefix("All cities in United States"))
+        snap("19-cities-us")
+        boise.tap()
+        XCTAssertTrue(waitFor(any("Nothing on in Boise yet", in: app), in: app))
+        XCTAssertFalse(any("Monsoon Jazz Nights", in: app).exists, "Indian events shown in a US city")
+        snap("20-home-boise")
+
+        // The choice survives a restart.
+        app.terminate()
+        app = launch(["-ETGTab", "home"], reset: false)
+        XCTAssertTrue(waitFor(any("Nothing on in Boise yet", in: app), in: app))
+        XCTAssertTrue(app.buttons["home.city"].label.contains("Boise"))
+
+        // Back to India from the empty state.
+        app.buttons["home.changeCity"].tap()
+        let picker = app.segmentedControls["city.country"]
+        XCTAssertTrue(waitFor(picker, in: app))
+        picker.buttons["India"].tap()
+        XCTAssertTrue(waitFor(app.buttons["city.all"], in: app))
+        XCTAssertTrue(app.buttons["city.all"].label.hasPrefix("All cities in India"))
+        app.buttons["city.all"].tap()
+        XCTAssertTrue(waitFor(any("Monsoon Jazz Nights", in: app), in: app))
+        XCTAssertTrue(app.buttons["home.city"].label.contains("India"))
+    }
+
     func testErrorThenRetry() {
         let app = launch(["-ETGMockFailFirst", "-ETGTab", "home"])
         XCTAssertTrue(app.staticTexts["Couldn't load this"].waitForExistence(timeout: 10))

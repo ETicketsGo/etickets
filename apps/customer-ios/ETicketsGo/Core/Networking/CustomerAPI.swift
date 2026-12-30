@@ -4,8 +4,8 @@ import Foundation
 /// "API contract inventory"). Paths are relative to the `/api` base in the configuration.
 enum CustomerAPI {
     /// GET /public/discovery — discovery/discovery.controller.ts
-    static func discovery(city: String? = nil) -> Endpoint<DiscoveryFeed> {
-        Endpoint(path: "/public/discovery", query: items(["city": city]))
+    static func discovery(_ scope: MarketScope = .unscoped) -> Endpoint<DiscoveryFeed> {
+        Endpoint(path: "/public/discovery", query: scope.cityOrCountryItems)
     }
 
     /// GET /public/events — events/events.controller.ts; paginated { data, meta }.
@@ -16,10 +16,9 @@ enum CustomerAPI {
             // published with a date to come come back.
             "ids": query.ids.map { $0.joined(separator: ",") },
             "category": query.category,
-            "city": query.city,
             "page": String(query.page),
             "pageSize": String(query.pageSize),
-        ]))
+        ]) + (query.ids == nil ? MarketScope(city: query.city, market: query.market).eventQueryItems : []))
     }
 
     /// GET /public/events/:slug
@@ -28,8 +27,10 @@ enum CustomerAPI {
     }
 
     /// GET /public/movies/:slug/shows — movies/movies.controller.ts
-    static func movieShows(slug: String) -> Endpoint<MovieShows> {
-        Endpoint(path: "/public/movies/\(escaped(slug))/shows")
+    /// Scoped like the storefront: a film's screenings in the customer's city or country only,
+    /// so a US customer is not shown rupee-priced screenings in Hyderabad.
+    static func movieShows(slug: String, scope: MarketScope = .unscoped) -> Endpoint<MovieShows> {
+        Endpoint(path: "/public/movies/\(escaped(slug))/shows", query: scope.cityOrCountryItems)
     }
 
     /// GET /tickets — the signed-in customer's wallet (bearer).
@@ -147,6 +148,8 @@ struct EventQuery: Sendable, Equatable {
     var text: String?
     var category: String?
     var city: String?
+    /// The market browsed: with a city it is that city's country, otherwise the whole country.
+    var market: Market? = nil
     /// Specific events by id (saved events); nil for an ordinary search.
     var ids: [String]? = nil
     var page = 1

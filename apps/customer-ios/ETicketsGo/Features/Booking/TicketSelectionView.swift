@@ -375,7 +375,7 @@ struct TicketSelectionView: View {
                 }
 
                 if model.isSeated {
-                    SeatPicker(model: model, currency: model.session?.ticketTypes.first?.currency ?? "INR")
+                    SeatPicker(model: model, currency: model.session?.ticketTypes.first?.currency ?? event.marketCurrency)
                 } else {
                     ticketTypes(model)
                     extras(model)

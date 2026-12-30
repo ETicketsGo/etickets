@@ -151,6 +151,11 @@ struct RootTabView: View {
             }
         }
         .task { await container.features.load(from: container.engagement) }
+        // The market to browse in, unless the customer already chose one.
+        .task {
+            let booking = container.booking
+            await container.city.resolveIfNeeded(using: { try await booking.resolveMarket(region: $0) })
+        }
         .task { await container.updates.check(force: true) }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await container.updates.check() } }
