@@ -70,7 +70,7 @@ events,tickets,concerts,comedy,movies,cinema,festival,workshop,seats,booking,liv
 ETicketsGo is the easy way to find events and films near you, book tickets, and keep them on your phone.
 
 Find what is on
-Choose your city and browse concerts, comedy, workshops, food festivals, sports, community events and films. Search by event, venue or artist, or filter by category.
+Choose your country and city and browse concerts, comedy, workshops, food festivals, sports, community events and films. Search by event, venue or artist, or filter by category.
 
 Every fee before you pay
 Checkout lists the ticket price and every fee on its own line. The total you see before you pay is the total you are charged.
@@ -115,7 +115,10 @@ Welcome to ETicketsGo for iPhone. Find events and films near you, choose your ti
 - They come from `ETicketsGoUITests/StoreScreenshotsUITests` on an iPhone Pro Max simulator,
   with the status bar set to 9:41. The test hides the MOCK badge with a debug-only launch
   argument. To retake on production, run the Prod build and capture the same six screens.
-- The content is sample data. Retake once production has real events (blocking item 4).
+- The content is sample data, and the drafts predate the country switch (the Home city button
+  now shows the city or country, e.g. "India"). Retake once production has real events
+  (blocking item 4). Best for review: publish the free event in the United States, where App
+  Review usually runs, so it is on Home without switching country.
 
 ## App Privacy (Data collection answers)
 
@@ -210,7 +213,7 @@ ETicketsGo sells tickets to real-world events and cinema shows that take place o
 How to review:
 1. Browse without signing in: Home, Explore, any event page and its ticket prices.
 2. Sign in with the account provided (Account > Sign in or create account > Email).
-3. Open "<FREE EVENT NAME>" on Home (or search for it in Explore), tap Book tickets, choose 1 ticket and tap Reserve. The free booking confirms at once.
+3. The app opens in the market of the device's region. If "<FREE EVENT NAME>" isn't on Home, tap the city button at the top right, choose <COUNTRY OF THE EVENT> and "All cities in <COUNTRY>". Open the event (or search for it in Explore), tap Book tickets, choose 1 ticket and tap Reserve. The free booking confirms at once.
 4. Your ticket and its entry QR code are under Tickets. They open offline too.
 5. You can cancel the free booking from Account > Booking history.
 6. Account deletion: Account > Delete account.
