@@ -30,6 +30,8 @@ uploading, submitting and enabling production are owner decisions.
 | Signing | **Done 2026-12-29**: DeepTrics LLC team (`4WZ3D547AU`) signed in on the build Mac. `com.eticketsgo.customer` registered by automatic signing. A signed Prod archive and an App Store export (Apple Distribution, `beta-reports-active`, no `get-task-allow`) were checked locally. Nothing uploaded |
 | App Store Connect app record | Done 2026-12-29 (SKU `ETICKETSGO-IOS`) |
 | Internal TestFlight | **1.0.0 (1) uploaded 2026-12-29**: the QA certification build (section 3a). No App Store submission |
+| App Store 1.0.0 (2) | **Prepared locally, not uploaded.** Prod archive scanned clean: no QA hosts, test keys, demo accounts or sample files (`ETG_PROD` strips them). Listing, privacy answers, review notes and draft screenshots are in `store-listing/appstore-1.0.0/`. Waiting on: real production events, a reviewer account, owner approval of the section 3b switches, and age-rating answers |
+| Checkout return to the app (QA) | `APP_CHECKOUT_RETURN_ENABLED=true` on the QA API and `NEXT_PUBLIC_APP_RETURN_SCHEME=etgnative-qa` on the QA web build (Railway access needed). Also confirm `PAYMENT_ALLOW_LIVE_KEYS_LOWER_ENV` is unset |
 | Universal links | Off on QA and production (the association file returns 404). QA needs `APPLE_APP_IDS=4WZ3D547AU.com.eticketsgo.customer,4WZ3D547AU.com.eticketsgo.customer.native.qa` on QA customer-web, then a restart (Railway access needed). Production is in section 3b |
 | Newest devices | Automated tests on iOS 27 need Xcode 27 |
 | Push notifications, Apple Pay, Sign in with Apple | Paid team capabilities; not testable on a personal team |

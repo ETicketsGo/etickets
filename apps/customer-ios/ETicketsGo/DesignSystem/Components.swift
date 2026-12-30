@@ -224,7 +224,7 @@ struct EnvironmentBadge: View {
     let environment: AppEnvironment
 
     var body: some View {
-        if environment != .prod {
+        if environment != .prod && !Self.hiddenForStoreScreenshots {
             Text(environment.displayName)
                 .font(ETGFont.text(11, .bold, relativeTo: .caption2))
                 .tracking(1)
@@ -236,6 +236,16 @@ struct EnvironmentBadge: View {
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .accessibilityLabel("\(environment.displayName) build")
         }
+    }
+
+    /// Debug builds only: `-ETGStoreScreenshots` hides the badge for App Store screenshots of
+    /// sample content. Release builds (TestFlight, App Store) always show it outside production.
+    private static var hiddenForStoreScreenshots: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.arguments.contains("-ETGStoreScreenshots")
+        #else
+        false
+        #endif
     }
 }
 

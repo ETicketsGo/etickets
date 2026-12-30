@@ -34,3 +34,7 @@ DEBUG_INFORMATION_FORMAT = dwarf-with-dsym
 
 // Universal links (QA and Prod only: MOCK has no web host).
 CODE_SIGN_ENTITLEMENTS = Config/ETicketsGo.entitlements
+// The App Store build carries none of the MOCK demo data or demo sign-in: ETG_PROD compiles the
+// demo constants out, and the bundled demo files are left out of the bundle.
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = ETG_PROD
+EXCLUDED_SOURCE_FILE_NAMES = bookings.json cities.json discovery.json event-details.json events.json me.json movie-shows.json tickets.json gallery-jazz-*.jpg

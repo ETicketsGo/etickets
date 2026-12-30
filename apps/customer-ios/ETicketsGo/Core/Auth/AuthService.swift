@@ -228,11 +228,20 @@ private func renamed(to name: String, session: AuthSession) async -> Authenticat
 }
 
 struct MockAuthService: AuthService {
+    #if ETG_PROD
+    // The App Store build never runs MOCK services and carries no demo sign-in: nothing here
+    // can sign in (no address matches "", and the password is random per launch).
+    static let demoEmail = ""
+    static let demoPassword = UUID().uuidString
+    static let demoOTP = UUID().uuidString
+    static let demoExistingPhone = ""
+    #else
     static let demoEmail = "demo.customer@example.com"
     static let demoPassword = "Tickets-Demo-2026"
     static let demoOTP = "123456"
     /// A number that already has an account, to show the sign-up form's "you already had one".
     static let demoExistingPhone = "+15550100000"
+    #endif
 
     let session: AuthSession
     var fixtures = FixtureStore()

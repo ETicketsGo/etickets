@@ -22,8 +22,13 @@ actor MockCommerceServer {
         var razorpayOrderId: String?
     }
 
-    /// The simulated Razorpay account's PUBLIC test key id. Not a real key.
+    /// The simulated Razorpay account's PUBLIC test key id. Not a real key, and not in the App
+    /// Store build at all.
+    #if ETG_PROD
+    static let razorpayTestKeyId = ""
+    #else
     static let razorpayTestKeyId = "rzp_test_mockETicketsGo"
+    #endif
     /// Stands in for Razorpay's HMAC: what the simulated Checkout signs and the simulated server
     /// checks. Not a real signature scheme.
     static func mockSignature(orderId: String, paymentId: String) -> String {
