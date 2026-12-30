@@ -27,7 +27,11 @@ uploading, submitting and enabling production are owner decisions.
 | Live QA payment, booking, refund and account deletion on the iOS app | QA sign-in on the phone and a throwaway QA account (section 6) |
 | Check-in at the door | A QA organizer or check-in staff login, plus the approvals in section 5 |
 | Apple Wallet passes | Apple Pass Type ID certificate as `APPLE_PASS_TYPE_ID`, `APPLE_PASS_CERT_PEM`, `APPLE_PASS_KEY_PEM` (and passphrase) on the API |
-| Signing, TestFlight, App Store | Apple Developer membership and Team ID (section 1). The newest devices also need Xcode 27 |
+| Signing | **Done 2026-12-29**: DeepTrics LLC team (`4WZ3D547AU`) signed in on the build Mac. `com.eticketsgo.customer` registered by automatic signing. A signed Prod archive and an App Store export (Apple Distribution, `beta-reports-active`, no `get-task-allow`) were checked locally. Nothing uploaded |
+| App Store Connect app record | Owner: create the app record (section 1, step 5) |
+| TestFlight upload | Owner approval. Owner decisions first: booking in the Prod build (section 4), and version 0.1.0 (1) → 1.0 |
+| Universal links | `APPLE_APP_IDS=4WZ3D547AU.com.eticketsgo.customer` on customer-web (QA first, then production by the owner) |
+| Newest devices | Automated tests on iOS 27 need Xcode 27 |
 | Push notifications, Apple Pay, Sign in with Apple | Paid team capabilities; not testable on a personal team |
 | CI on the PR | GitHub Actions billing / spending limit |
 | QA deploys from GitHub | Railway QA token (section 5). QA currently runs 6577af56 |
