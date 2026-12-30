@@ -5,7 +5,8 @@ import { publicMovieSchema, publicShowsResponseSchema } from './movie-schema';
 export const movieKeys = {
   all: ['movie'] as const,
   detail: (slug: string) => [...movieKeys.all, slug] as const,
-  shows: (slug: string, city?: string) => [...movieKeys.all, slug, 'shows', city ?? ''] as const,
+  shows: (slug: string, place: MoviePlace = {}) =>
+    [...movieKeys.all, slug, 'shows', place.city ?? '', place.country ?? ''] as const,
 };
 
 export function useMovie(slug: string) {
@@ -18,20 +19,29 @@ export function useMovie(slug: string) {
   });
 }
 
+/** Where to look for screenings: the chosen city, and the market (the city's own country). */
+export interface MoviePlace {
+  city?: string | null;
+  country?: string | null;
+}
+
 /**
- * Screenings of a film.
+ * Screenings of a film, in the customer's city or market, as the website asks for them.
+ * Unscoped, a customer shopping in the United States saw Hyderabad screenings priced in rupees
+ * beside Boise ones in dollars.
  *
  * Short staleness because `availability` is live inventory — a SOLD_OUT badge that is
  * five minutes stale sends someone to a seat map with nothing on it.
  */
-export function useMovieShows(slug: string, city?: string) {
+export function useMovieShows(slug: string, place: MoviePlace = {}, enabled = true) {
   return useQuery({
-    queryKey: movieKeys.shows(slug, city),
+    queryKey: movieKeys.shows(slug, place),
     queryFn: () =>
       getParsed(`/public/movies/${encodeURIComponent(slug)}/shows`, publicShowsResponseSchema, {
-        ...(city ? { city } : {}),
+        ...(place.city ? { city: place.city } : {}),
+        ...(place.country ? { country: place.country } : {}),
       }),
-    enabled: Boolean(slug),
+    enabled: Boolean(slug) && enabled,
     staleTime: 30_000,
   });
 }

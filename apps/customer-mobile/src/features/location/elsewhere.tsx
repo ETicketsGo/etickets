@@ -4,17 +4,22 @@ import { useT } from '@/i18n';
 import { useSellableCities, type CityPreference } from './api';
 
 /**
- * Under an empty page that is narrowed to a city or a country: where events ARE on sale,
- * and one tap to see them all. "Try another city" alone left people stuck on an empty
- * screen with no idea that Hyderabad had events.
+ * Under an empty page that is narrowed to a city or a country: where events ARE on sale in
+ * the same market, and one tap to see the whole country. "Try another city" alone left people
+ * stuck on an empty screen with no idea that Hyderabad had events. Other countries are one tap
+ * away in the city sheet's country switch; this never mixes markets.
  */
 export function ElsewhereAction({ preference }: { preference: CityPreference }) {
   const t = useT();
   const narrowed = preference.city !== null || preference.scopeCountry !== null;
-  const cities = useSellableCities('', narrowed);
+  const cities = useSellableCities('', preference.market, narrowed);
   if (!narrowed) return null;
 
-  const elsewhere = (cities.data ?? []).filter((c) => c.city !== preference.city).slice(0, 3);
+  const elsewhere = (cities.data ?? [])
+    .filter((c) => c.city.toLowerCase() !== preference.city?.toLowerCase())
+    .slice(0, 3);
+  // Already the whole country with nothing in it: there is nowhere wider in this market.
+  const wholeCountry = preference.city === null;
   return (
     <View className="mt-4 items-center gap-3">
       {elsewhere.length > 0 ? (
@@ -24,11 +29,13 @@ export function ElsewhereAction({ preference }: { preference: CityPreference }) 
           })}
         </Text>
       ) : null}
-      <Button
-        label={t('mobileAccount.location.seeAll')}
-        variant="secondary"
-        onPress={() => preference.setCity(null)}
-      />
+      {wholeCountry ? null : (
+        <Button
+          label={t('mobileAccount.location.seeAll')}
+          variant="secondary"
+          onPress={() => preference.setCountry(preference.market)}
+        />
+      )}
     </View>
   );
 }

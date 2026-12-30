@@ -18,7 +18,11 @@ import { CitySuggestionBar } from '@/features/location/city-picker';
 export default function HomeScreen() {
   const online = useOnline();
   const location = useCityPreference();
-  const scope = { city: location.city, country: location.scopeCountry };
+  const scope = {
+    city: location.city,
+    country: location.scopeCountry,
+    cityCountry: location.cityCountry,
+  };
   // Same query DiscoverySections reads, so pull-to-refresh reloads the sections in place.
   const { refetch, isRefetching } = useDiscovery(scope, location.ready);
 

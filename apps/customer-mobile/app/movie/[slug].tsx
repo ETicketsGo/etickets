@@ -14,6 +14,7 @@ import { palette } from '@/theme';
 import { formatMoney, formatShortTime, formatTag } from '@/services/locale';
 import { isAllIn, listingPriceText } from '@/features/pricing/price-display';
 import { useMovie, useMovieShows } from '@/features/cinema/movie-api';
+import { useCityPreference } from '@/features/location/api';
 import { MovieRatings } from '@/features/cinema/movie-ratings';
 import {
   hasRating,
@@ -47,7 +48,14 @@ export default function MovieScreen() {
   const online = useOnline();
 
   const movieQuery = useMovie(slug ?? '');
-  const showsQuery = useMovieShows(slug ?? '');
+  // The header's location, as Home and Explore apply it: a chosen city (with its country),
+  // else the market. Waits for it, so the first answer is never every market's screenings.
+  const location = useCityPreference();
+  const showsQuery = useMovieShows(
+    slug ?? '',
+    { city: location.city, country: location.cityCountry ?? location.scopeCountry },
+    location.ready,
+  );
 
   const scroll = useRef<ScrollView>(null);
   const [ratingsY, setRatingsY] = useState(0);

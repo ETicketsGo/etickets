@@ -28,7 +28,7 @@ export function SeatListView({
   map: SeatMap;
   selectedSeatIds: string[];
   onToggleSeat: (seat: Seat, row: SeatRow, section: SeatSection) => void;
-  currency: string;
+  currency: string | null;
 }) {
   const t = useT();
   const selected = useMemo(() => new Set(selectedSeatIds), [selectedSeatIds]);

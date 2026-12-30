@@ -109,8 +109,17 @@ export const deviceLocale = {
 /** The market's default currency — used only where nothing else specifies one. */
 export const REGION_CURRENCY: Record<Region, string> = { IN: 'INR', US: 'USD', CA: 'CAD' };
 
-/** Format an integer minor-unit amount in the currency the API supplied. */
-export function formatMoney(minor: number | null | undefined, currency: string): string {
+/**
+ * Format an integer minor-unit amount in the currency the API supplied.
+ *
+ * No currency, no price: a dash, never a guess. Screens used to fall back to 'INR' when the
+ * currency was missing, which printed a United States event's price in rupees.
+ */
+export function formatMoney(
+  minor: number | null | undefined,
+  currency: string | null | undefined,
+): string {
+  if (!currency) return '—';
   // French prints the Canadian way ("1 234,50 $", "35,00 $ US", "1 499 ₹"), as the website
   // does; English is unchanged below.
   if (activeLocale() === 'fr-CA') {

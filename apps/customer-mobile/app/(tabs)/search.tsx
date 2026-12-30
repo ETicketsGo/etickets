@@ -56,9 +56,10 @@ export default function ExploreScreen() {
       q: debouncedTerm.trim() || undefined,
       category,
       city: location.city ?? undefined,
+      cityCountry: location.cityCountry ?? undefined,
       country: location.scopeCountry ?? undefined,
     }),
-    [debouncedTerm, category, location.city, location.scopeCountry],
+    [debouncedTerm, category, location.city, location.cityCountry, location.scopeCountry],
   );
 
   const { data: categories } = useCategories();
