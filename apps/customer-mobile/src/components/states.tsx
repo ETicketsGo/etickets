@@ -69,7 +69,10 @@ function CenteredState({
 }) {
   return (
     <View
-      className="flex-1 items-center justify-center gap-3 px-8"
+      // flex-grow, not flex-1: flex-1's zero basis gave the state no height inside a scroll
+      // (the film page's "no screenings"), so its icon sat over the legend and the text was
+      // cut off. Grows to fill, and centres, wherever the parent has a height, as before.
+      className="flex-grow items-center justify-center gap-3 px-8"
       accessibilityRole="summary"
       accessibilityLabel={`${title}. ${message ?? ''}`}
     >

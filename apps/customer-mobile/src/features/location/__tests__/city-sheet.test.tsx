@@ -182,7 +182,8 @@ describe('the city sheet', () => {
         label: 'Meridian',
       }),
     );
-    await waitFor(() => expect(screen.getByText('Meridian')).toBeTruthy());
+    // The chip says "Meridian" too, so wait for the row itself.
+    await waitFor(() => expect(screen.getByLabelText('Meridian, 11 events')).toBeTruthy());
     expect(screen.getByLabelText('Meridian, 11 events').props.accessibilityState).toEqual({
       selected: true,
     });
