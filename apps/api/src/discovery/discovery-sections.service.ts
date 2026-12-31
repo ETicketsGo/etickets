@@ -8,6 +8,7 @@ import {
 import { CacheService } from '../cache/cache.service';
 import { demoFirst } from '../common/content-label';
 import { LocationService } from './location.service';
+import { placeKey, placeOf, type Place } from './strategies/scope';
 
 /** Short TTL: the section feed is anonymous per-city and safe to serve stale. */
 const SECTIONS_CACHE_TTL_SECONDS = 45;
@@ -50,15 +51,16 @@ export class DiscoverySectionsService {
    * @param city    A chosen city. Wins over `country`, as it does on every other page.
    * @param country The visitor's country (ISO code) when no city is chosen.
    */
-  async sections(city?: string, country?: string): Promise<SectionFeed> {
+  async sections(place: Place = {}): Promise<SectionFeed> {
     // Raw city in the key (not lowercased) so a strategy that matches city
-    // case-sensitively can never be served another casing's result. The country only takes
-    // part when there is no city, because only then does it change the answer.
-    const key = `disc:sections:${city ?? 'all'}:${city ? '-' : (country?.toUpperCase() ?? 'all')}`;
-    return this.cache.getOrSet(key, SECTIONS_CACHE_TTL_SECONDS, () => this.compose(city, country));
+    // case-sensitively can never be served another casing's result. The visitor's country
+    // only takes part when there is no city, because only then does it change the answer;
+    // the city's OWN country and state always do.
+    const key = `disc:sections:${placeKey(placeOf(place))}`;
+    return this.cache.getOrSet(key, SECTIONS_CACHE_TTL_SECONDS, () => this.compose(place));
   }
 
-  private async compose(city?: string, country?: string): Promise<SectionFeed> {
+  private async compose({ city, cityCountry, region, country }: Place): Promise<SectionFeed> {
     if (!city) {
       // Scoped to the country, or to nothing when we could not place the visitor at all —
       // the one case where "everywhere" is the honest answer.
@@ -75,16 +77,18 @@ export class DiscoverySectionsService {
       something unrelated with nothing to say why the rest of the page is missing (caught
       against a real database, where Pune returned exactly one section).
     */
-    const sellable = await this.location.cities();
+    // In the city's own country when the caller says which: a Vancouver with nothing on in
+    // Canada must not borrow the Vancouver in Washington's events.
+    const sellable = await this.location.cities(cityCountry ? { country: cityCountry } : undefined);
     const match = sellable.find((c) => c.city.toLowerCase() === city.toLowerCase());
     if (!match) return { sections: [], appliedCity: city };
-    return { sections: await this.composeFor({ city: match.city }), appliedCity: match.city };
+    return {
+      sections: await this.composeFor({ city: match.city, cityCountry, region }),
+      appliedCity: match.city,
+    };
   }
 
-  private async composeFor(place: {
-    city?: string;
-    country?: string;
-  }): Promise<DiscoverySection[]> {
+  private async composeFor(place: Place): Promise<DiscoverySection[]> {
     const ctx: DiscoveryContext = { ...place, now: new Date() };
     const composed = await Promise.all(this.strategies.map((s) => s.discover(ctx)));
     return (

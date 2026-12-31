@@ -71,7 +71,7 @@ describe('DiscoverySectionsService', () => {
       locationWith('BLR'),
     );
 
-    await service.sections('BLR');
+    await service.sections({ city: 'BLR' });
 
     expect(strategy.discover).toHaveBeenCalledWith(
       expect.objectContaining({ city: 'BLR', now: expect.any(Date) }),
@@ -106,7 +106,7 @@ describe('DiscoverySectionsService', () => {
     });
     const service = new DiscoverySectionsService([strategy], passthroughCache(), locationWith());
 
-    await service.sections(undefined, 'US');
+    await service.sections({ country: 'US' });
 
     expect(strategy.discover).toHaveBeenCalledWith(expect.objectContaining({ country: 'US' }));
   });
@@ -125,7 +125,7 @@ describe('DiscoverySectionsService', () => {
     );
 
     // A US visitor who searched for Hyderabad and picked it.
-    await service.sections('Hyderabad', 'US');
+    await service.sections({ city: 'Hyderabad', country: 'US' });
 
     const ctx = (strategy.discover as jest.Mock).mock.calls[0][0];
     expect(ctx.city).toBe('Hyderabad');
@@ -160,7 +160,7 @@ describe('DiscoverySectionsService', () => {
         locationWith('Mumbai'),
       );
 
-      const feed = await service.sections('Pune');
+      const feed = await service.sections({ city: 'Pune' });
 
       expect(feed.sections).toEqual([]);
       // Named, so the page can say "Nothing on in Pune just yet" instead of looking broken.
@@ -188,7 +188,7 @@ describe('DiscoverySectionsService', () => {
         locationWith('Mumbai'),
       );
 
-      const feed = await service.sections('Pune');
+      const feed = await service.sections({ city: 'Pune' });
 
       expect(feed.sections).toEqual([]);
       expect(platformWide.discover).not.toHaveBeenCalled();
@@ -201,12 +201,43 @@ describe('DiscoverySectionsService', () => {
         locationWith('Mumbai'),
       );
 
-      const feed = await service.sections('MUMBAI');
+      const feed = await service.sections({ city: 'MUMBAI' });
 
       // A stored "Mumbai" and a typed "MUMBAI" are the same place; the strategies and the
       // page both get the spelling the picker shows.
       expect(feed.appliedCity).toBe('Mumbai');
       expect(feed.sections.map((s) => s.key)).toEqual(['trending']);
     });
+  });
+
+  it("passes the city's own country to every strategy and looks the city up in that country", async () => {
+    const strategy = strategyReturning({
+      key: 'trending',
+      title: 'T',
+      kind: 'events',
+      items: [{ id: 'e' }],
+    });
+    const location = locationWith('Vancouver');
+    const service = new DiscoverySectionsService([strategy], passthroughCache(), location);
+
+    await service.sections({ city: 'Vancouver', cityCountry: 'CA', region: 'BC', country: 'US' });
+
+    expect((location as unknown as { cities: jest.Mock }).cities).toHaveBeenCalledWith({
+      country: 'CA',
+    });
+    const ctx = (strategy.discover as jest.Mock).mock.calls[0][0];
+    expect(ctx).toMatchObject({ city: 'Vancouver', cityCountry: 'CA', region: 'BC' });
+    expect(ctx.country).toBeUndefined();
+  });
+
+  it('caches same-named cities in different countries separately', async () => {
+    const cache = passthroughCache() as unknown as { getOrSet: jest.Mock };
+    const service = new DiscoverySectionsService([], cache as never, locationWith('Vancouver'));
+
+    await service.sections({ city: 'Vancouver', cityCountry: 'CA' });
+    await service.sections({ city: 'Vancouver', cityCountry: 'US' });
+
+    const [first, second] = cache.getOrSet.mock.calls.map((c) => c[0]);
+    expect(first).not.toBe(second);
   });
 });

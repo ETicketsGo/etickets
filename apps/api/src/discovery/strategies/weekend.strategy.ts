@@ -7,7 +7,7 @@ import {
   DiscoverySection,
   DiscoveryStrategy,
 } from './discovery-strategy.interface';
-import { venueInScope } from './scope';
+import { placeOf, venueInScope, type Place } from './scope';
 import type { EventCard } from './ranked-events';
 
 const LIMIT = 8;
@@ -55,7 +55,7 @@ export function weekendWindow(now: Date, timeZone = 'UTC'): { dateFrom: Date; da
 export async function weekendEventCards(
   prisma: PrismaService,
   publicEvents: PublicEventsService,
-  place: { city?: string; country?: string },
+  place: Place,
   now: Date,
   limit: number,
 ): Promise<EventCard[]> {
@@ -72,8 +72,7 @@ export async function weekendEventCards(
       page: 1,
       // Other zones' events share the page; read enough that this zone's are not crowded out.
       pageSize: limit * 4,
-      city: place.city,
-      country: place.country,
+      ...placeOf(place),
       dateFrom,
       dateTo,
     });
@@ -101,7 +100,7 @@ export class WeekendStrategy implements DiscoveryStrategy {
     const items = await weekendEventCards(
       this.prisma,
       this.publicEvents,
-      { city: ctx.city, country: ctx.country },
+      placeOf(ctx),
       ctx.now,
       LIMIT,
     );

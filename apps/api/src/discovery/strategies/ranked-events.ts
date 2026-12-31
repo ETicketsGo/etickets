@@ -1,3 +1,4 @@
+import { placeOf } from './scope';
 import type { PublicEventsService } from '../../events/public-events.service';
 import type { PrismaService } from '../../prisma/prisma.service';
 import { confirmedBookingCounts } from './booking-counts';
@@ -32,9 +33,9 @@ export async function rankedEventCards(
   const { data } = await publicEvents.list({
     page: 1,
     pageSize: CANDIDATE_POOL,
-    city: ctx.city,
-    // Ignored by `list` when a city is given, which is the rule everywhere: city wins.
-    country: ctx.country,
+    // `country` is ignored by `list` when a city is given, which is the rule everywhere: city
+    // wins. The city's own country and state are what tell two same-named cities apart.
+    ...placeOf(ctx),
   });
   const counts = await confirmedBookingCounts(
     prisma,
