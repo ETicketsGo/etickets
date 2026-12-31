@@ -6,7 +6,14 @@ export const movieKeys = {
   all: ['movie'] as const,
   detail: (slug: string) => [...movieKeys.all, slug] as const,
   shows: (slug: string, place: MoviePlace = {}) =>
-    [...movieKeys.all, slug, 'shows', place.city ?? '', place.country ?? ''] as const,
+    [
+      ...movieKeys.all,
+      slug,
+      'shows',
+      place.city ?? '',
+      place.country ?? '',
+      place.cityCountry ?? '',
+    ] as const,
 };
 
 export function useMovie(slug: string) {
@@ -23,6 +30,8 @@ export function useMovie(slug: string) {
 export interface MoviePlace {
   city?: string | null;
   country?: string | null;
+  /** The chosen city's own country, so a same-named city in another market is not mixed in. */
+  cityCountry?: string | null;
 }
 
 /**
@@ -40,6 +49,7 @@ export function useMovieShows(slug: string, place: MoviePlace = {}, enabled = tr
       getParsed(`/public/movies/${encodeURIComponent(slug)}/shows`, publicShowsResponseSchema, {
         ...(place.city ? { city: place.city } : {}),
         ...(place.country ? { country: place.country } : {}),
+        ...(place.city && place.cityCountry ? { cityCountry: place.cityCountry } : {}),
       }),
     enabled: Boolean(slug) && enabled,
     staleTime: 30_000,

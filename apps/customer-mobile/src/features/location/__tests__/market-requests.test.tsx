@@ -34,7 +34,27 @@ beforeEach(() => mockedGet.mockClear());
 
 describe('movie showtimes follow the market', () => {
   it("sends the chosen city and the city's country", async () => {
-    run(() => useMovieShows('skyfront', { city: 'Boise', country: 'US' }));
+    run(() => useMovieShows('skyfront', { city: 'Boise', country: 'US', cityCountry: 'US' }));
+    await waitFor(() =>
+      expect(mockedGet).toHaveBeenCalledWith('/public/movies/skyfront/shows', expect.anything(), {
+        city: 'Boise',
+        country: 'US',
+        cityCountry: 'US',
+      }),
+    );
+  });
+
+  it('never sends cityCountry without a city', async () => {
+    run(() => useMovieShows('skyfront', { city: null, country: 'IN', cityCountry: 'IN' }));
+    await waitFor(() =>
+      expect(mockedGet).toHaveBeenCalledWith('/public/movies/skyfront/shows', expect.anything(), {
+        country: 'IN',
+      }),
+    );
+  });
+
+  it("omits cityCountry when the city's country is unknown", async () => {
+    run(() => useMovieShows('skyfront', { city: 'Boise', country: 'US', cityCountry: null }));
     await waitFor(() =>
       expect(mockedGet).toHaveBeenCalledWith('/public/movies/skyfront/shows', expect.anything(), {
         city: 'Boise',
@@ -64,16 +84,32 @@ describe('movie showtimes follow the market', () => {
     expect(movieKeys.shows('x', { city: 'Hyderabad', country: 'IN' })).not.toEqual(
       movieKeys.shows('x', { city: 'Hyderabad', country: 'US' }),
     );
+    expect(movieKeys.shows('x', { city: 'Hyderabad', cityCountry: 'IN' })).not.toEqual(
+      movieKeys.shows('x', { city: 'Hyderabad', cityCountry: 'US' }),
+    );
   });
 });
 
 describe('Home and Explore follow the market', () => {
-  it('Home sends a city with its country (discovery takes only city and country)', async () => {
+  it('Home sends a city with its own country as cityCountry (and country)', async () => {
     run(() => useDiscovery({ city: 'Hyderabad', country: null, cityCountry: 'IN' }));
     await waitFor(() =>
       expect(mockedGet).toHaveBeenCalledWith('/public/discovery', expect.anything(), {
         city: 'Hyderabad',
         country: 'IN',
+        cityCountry: 'IN',
+      }),
+    );
+    expect(discoveryKeys.home({ city: 'Hyderabad', cityCountry: 'IN' })).not.toEqual(
+      discoveryKeys.home({ city: 'Hyderabad', cityCountry: 'US' }),
+    );
+  });
+
+  it('Home sends the city alone when its country is unknown', async () => {
+    run(() => useDiscovery({ city: 'Boise', country: 'US', cityCountry: null }));
+    await waitFor(() =>
+      expect(mockedGet).toHaveBeenCalledWith('/public/discovery', expect.anything(), {
+        city: 'Boise',
       }),
     );
   });

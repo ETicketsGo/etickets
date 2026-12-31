@@ -53,7 +53,11 @@ export default function MovieScreen() {
   const location = useCityPreference();
   const showsQuery = useMovieShows(
     slug ?? '',
-    { city: location.city, country: location.cityCountry ?? location.scopeCountry },
+    {
+      city: location.city,
+      country: location.cityCountry ?? location.scopeCountry,
+      cityCountry: location.cityCountry,
+    },
     location.ready,
   );
 

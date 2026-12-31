@@ -43,10 +43,16 @@ export interface DiscoveryScope {
 
 /** Home's composed sections: now showing, trending, this weekend, categories. */
 export function useDiscovery(scope: DiscoveryScope = {}, enabled = true) {
-  // /public/discovery takes only `city` and `country`, so a city's own country goes as
-  // `country` (the server applies the city over it); it also keeps the cache key per market.
+  // A city goes with its own country as `cityCountry` (two markets can share a city name, so
+  // the server narrows the city by it), and as `country` too for servers that only read that
+  // (they apply the city over it). Either way the cache key stays per market.
   const params = scope.city
-    ? { city: scope.city, ...(scope.cityCountry ? { country: scope.cityCountry } : {}) }
+    ? {
+        city: scope.city,
+        ...(scope.cityCountry
+          ? { country: scope.cityCountry, cityCountry: scope.cityCountry }
+          : {}),
+      }
     : scope.country
       ? { country: scope.country }
       : {};
