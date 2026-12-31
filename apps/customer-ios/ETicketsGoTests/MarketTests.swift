@@ -54,9 +54,12 @@ struct MarketTests {
     func discoveryAndShowtimes() {
         #expect(items(CustomerAPI.discovery(MarketScope(city: nil, market: .india)).query) == ["country": "IN"])
         #expect(items(CustomerAPI.discovery(MarketScope(city: "Boise", market: .unitedStates)).query)
-            == ["city": "Boise", "country": "US"])
+            == ["city": "Boise", "country": "US", "cityCountry": "US"])
         #expect(items(CustomerAPI.movieShows(slug: "film", scope: MarketScope(city: nil, market: .unitedStates)).query)
             == ["country": "US"])
+        // Two markets can share a city name; the city's own country keeps them apart.
+        #expect(items(CustomerAPI.movieShows(slug: "film", scope: MarketScope(city: "Hyderabad", market: .india)).query)
+            == ["city": "Hyderabad", "country": "IN", "cityCountry": "IN"])
         #expect(CustomerAPI.discovery().query.isEmpty)
     }
 

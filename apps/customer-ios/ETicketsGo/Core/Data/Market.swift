@@ -82,9 +82,14 @@ struct MarketScope: Hashable, Sendable {
         return Self.items([("country", market?.code)])
     }
 
-    /// For /public/discovery and /public/movies/:slug/shows, which take `city` and `country`.
+    /// For /public/discovery and /public/movies/:slug/shows. A city goes with its own country
+    /// twice: as `cityCountry`, which tells two same-named cities in different markets apart,
+    /// and as `country`, which an API that predates `cityCountry` reads instead.
     var cityOrCountryItems: [URLQueryItem] {
-        Self.items([("city", city), ("country", market?.code)])
+        if let city {
+            return Self.items([("city", city), ("country", market?.code), ("cityCountry", market?.code)])
+        }
+        return Self.items([("country", market?.code)])
     }
 
     private static func items(_ pairs: [(String, String?)]) -> [URLQueryItem] {
