@@ -278,7 +278,8 @@ export default function CheckoutScreen() {
 
   // The booking's own figures once it exists; the quote's before. Never computed here.
   const fees = booking?.fees ?? quote.data?.fees;
-  const currency = fees?.currency ?? session?.ticketTypes[0]?.currency ?? 'INR';
+  // The quote's or the event's own currency; never assumed (formatMoney prints a dash without).
+  const currency = fees?.currency ?? session?.ticketTypes[0]?.currency ?? null;
   /*
     Before the quote (#785): in an all-in market the face subtotal would be lower than what is
     charged, so the pre-quote figure is the all-in sum, or no number at all (null).
@@ -615,7 +616,7 @@ function Line({ label, value }: { label: string; value: string }) {
 function lineAmountLabel(
   type: { priceMinor: number; allInPriceMinor?: number | null } | undefined,
   quantity: number,
-  currency: string,
+  currency: string | null,
   mode: string | null | undefined,
   quoted: boolean,
 ): string {
@@ -633,7 +634,7 @@ function lineAmountLabel(
 function addOnLineAmount(
   addOn: { priceMinor: number } | undefined,
   quantity: number,
-  currency: string,
+  currency: string | null,
   mode: string | null | undefined,
   quoted: boolean,
 ): string {
@@ -647,7 +648,7 @@ function addOnLineAmount(
 function bundleLineAmount(
   bundle: { priceFromMinor: number } | undefined,
   quantity: number,
-  currency: string,
+  currency: string | null,
   mode: string | null | undefined,
   quoted: boolean,
 ): string {

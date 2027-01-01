@@ -223,7 +223,8 @@ export default function EventDetailScreen() {
   // A free event's paid add-on or bundle is a paid sale too: subtotal > 0 only when something costs.
   const blockedByPayments =
     !!event && !ended && event.paidSalesReady === false && subtotalMinor > 0;
-  const currency = session?.ticketTypes[0]?.currency ?? 'INR';
+  // The event's own currency; never assumed (formatMoney prints a dash without one).
+  const currency = session?.ticketTypes[0]?.currency ?? null;
   const fromMinor = useMemo(() => {
     return fromTicketMinor((session?.ticketTypes ?? []).filter(isOnSale), priceMode);
   }, [session, priceMode]);
@@ -720,7 +721,7 @@ function TitleBlock({
   event: EventDetail;
   session?: EventSession;
   fromMinor: number | null;
-  currency: string;
+  currency: string | null;
 }) {
   const t = useT();
   const tz = event.timeZone ?? undefined;

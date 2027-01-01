@@ -25,7 +25,7 @@ export function SeatLegend({
   layout,
 }: {
   categories: SeatCategory[];
-  currency: string;
+  currency: string | null;
   /** The seat map's all-in price table (#785); absent shows face prices as before. */
   layout?: SeatLayoutPriceInput | null;
 }) {
@@ -104,7 +104,7 @@ export function SeatLegend({
 /** A category's price: all-in where the market shows it, and never a number we do not have. */
 export function categoryPriceLabel(
   faceMinor: number,
-  currency: string,
+  currency: string | null,
   layout: SeatLayoutPriceInput | null | undefined,
 ): string {
   const minor = seatPriceMinor(faceMinor, layout);

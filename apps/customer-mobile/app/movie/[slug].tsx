@@ -14,6 +14,8 @@ import { palette } from '@/theme';
 import { formatMoney, formatShortTime, formatTag } from '@/services/locale';
 import { isAllIn, listingPriceText } from '@/features/pricing/price-display';
 import { useMovie, useMovieShows } from '@/features/cinema/movie-api';
+import { useCityPreference } from '@/features/location/api';
+import { CountryPrompt } from '@/features/location/city-picker';
 import { MovieRatings } from '@/features/cinema/movie-ratings';
 import {
   hasRating,
@@ -47,7 +49,19 @@ export default function MovieScreen() {
   const online = useOnline();
 
   const movieQuery = useMovie(slug ?? '');
-  const showsQuery = useMovieShows(slug ?? '');
+  // The header's location, as Home and Explore apply it: a chosen city (with its country),
+  // else the market. Waits for it, so the first answer is never every market's screenings.
+  const location = useCityPreference();
+  const showsQuery = useMovieShows(
+    slug ?? '',
+    {
+      city: location.city,
+      country: location.cityCountry ?? location.scopeCountry,
+      cityCountry: location.cityCountry,
+    },
+    // No market known yet: the showtimes ask for a country instead of listing every market's.
+    location.ready && !location.needsCountry,
+  );
 
   const scroll = useRef<ScrollView>(null);
   const [ratingsY, setRatingsY] = useState(0);
@@ -238,7 +252,9 @@ export default function MovieScreen() {
           </Text>
           <Legend />
 
-          {showsQuery.isPending ? (
+          {location.ready && location.needsCountry ? (
+            <CountryPrompt preference={location} />
+          ) : showsQuery.isPending ? (
             <View className="gap-3">
               <Skeleton className="h-[84px] w-full" />
               <Skeleton className="h-32 w-full rounded-card" />
