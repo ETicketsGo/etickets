@@ -1,3 +1,4 @@
+import { placeOf } from './scope';
 import { Injectable } from '@nestjs/common';
 import { PublicMoviesService } from '../../movies/movies.service';
 import {
@@ -19,7 +20,7 @@ export class NewReleasesStrategy implements DiscoveryStrategy {
   constructor(private readonly publicMovies: PublicMoviesService) {}
 
   async discover(ctx: DiscoveryContext): Promise<DiscoverySection> {
-    const movies = await this.publicMovies.list({ city: ctx.city, country: ctx.country });
+    const movies = await this.publicMovies.list(placeOf(ctx));
     return {
       key: this.key,
       title: 'New releases',

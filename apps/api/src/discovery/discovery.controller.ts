@@ -24,12 +24,17 @@ export class DiscoveryController {
           city: z.string().trim().max(80).optional(),
           // The visitor's country when no city is chosen, in either spelling (IN / India).
           country: z.string().trim().min(2).max(60).optional(),
+          // The chosen city's OWN country and state: two cities can share a name.
+          cityCountry: z.string().trim().min(2).max(60).optional(),
+          region: z.string().trim().max(80).optional(),
         }),
       ),
     )
     q: {
       city?: string;
       country?: string;
+      cityCountry?: string;
+      region?: string;
     },
   ) {
     return this.discovery.get(q);
@@ -45,14 +50,19 @@ export class DiscoveryController {
           city: z.string().optional(),
           // The visitor's country when no city is chosen, in either spelling (IN / India).
           country: z.string().trim().min(2).max(60).optional(),
+          // The chosen city's OWN country and state: two cities can share a name.
+          cityCountry: z.string().trim().min(2).max(60).optional(),
+          region: z.string().trim().max(80).optional(),
         }),
       ),
     )
     q: {
       city?: string;
       country?: string;
+      cityCountry?: string;
+      region?: string;
     },
   ) {
-    return this.sections.sections(q.city, q.country);
+    return this.sections.sections(q);
   }
 }

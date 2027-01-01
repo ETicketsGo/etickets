@@ -30,6 +30,8 @@ export class NearbyStrategy implements DiscoveryStrategy {
       page: 1,
       pageSize: LIMIT,
       city: ctx.city,
+      cityCountry: ctx.cityCountry,
+      region: ctx.region,
     });
     return { key: this.key, title: `Near you in ${ctx.city}`, kind: 'events', items: data };
   }
