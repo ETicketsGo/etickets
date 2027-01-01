@@ -22,6 +22,8 @@ export const discoveryKeys = {
 export interface EventFilters {
   q?: string;
   city?: string;
+  /** The chosen city's own country, so a city name shared by two markets is never mixed. */
+  cityCountry?: string;
   /** The visitor's country, applied only when no city is chosen (the server's scope rule). */
   country?: string;
   category?: string;
@@ -35,12 +37,22 @@ export interface EventFilters {
 export interface DiscoveryScope {
   city?: string | null;
   country?: string | null;
+  /** The chosen city's own country. */
+  cityCountry?: string | null;
 }
 
 /** Home's composed sections: now showing, trending, this weekend, categories. */
 export function useDiscovery(scope: DiscoveryScope = {}, enabled = true) {
+  // A city goes with its own country as `cityCountry` (two markets can share a city name, so
+  // the server narrows the city by it), and as `country` too for servers that only read that
+  // (they apply the city over it). Either way the cache key stays per market.
   const params = scope.city
-    ? { city: scope.city }
+    ? {
+        city: scope.city,
+        ...(scope.cityCountry
+          ? { country: scope.cityCountry, cityCountry: scope.cityCountry }
+          : {}),
+      }
     : scope.country
       ? { country: scope.country }
       : {};
@@ -80,7 +92,10 @@ export function useEventSearch(filters: EventFilters, enabled = true) {
         // filter — the API would search for the empty string.
         ...(filters.q ? { q: filters.q } : {}),
         ...(filters.city
-          ? { city: filters.city }
+          ? {
+              city: filters.city,
+              ...(filters.cityCountry ? { cityCountry: filters.cityCountry } : {}),
+            }
           : filters.country
             ? { country: filters.country }
             : {}),

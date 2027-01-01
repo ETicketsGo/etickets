@@ -12,7 +12,7 @@ import { useCategories, useEventSearch } from '@/features/discovery/api';
 import { EventRow } from '@/features/discovery/event-card';
 import { useCityPreference } from '@/features/location/api';
 import { ElsewhereAction } from '@/features/location/elsewhere';
-import { CityChip, CitySuggestionBar } from '@/features/location/city-picker';
+import { CityChip, CitySuggestionBar, CountryPrompt } from '@/features/location/city-picker';
 import { useT } from '@/i18n';
 
 /**
@@ -56,14 +56,16 @@ export default function ExploreScreen() {
       q: debouncedTerm.trim() || undefined,
       category,
       city: location.city ?? undefined,
+      cityCountry: location.cityCountry ?? undefined,
       country: location.scopeCountry ?? undefined,
     }),
-    [debouncedTerm, category, location.city, location.scopeCountry],
+    [debouncedTerm, category, location.city, location.cityCountry, location.scopeCountry],
   );
 
   const { data: categories } = useCategories();
   const { data, isPending, isError, refetch, fetchNextPage, hasNextPage, isFetchingNextPage } =
-    useEventSearch(filters, location.ready);
+    // No market known yet: ask for a country instead of searching a guessed one.
+    useEventSearch(filters, location.ready && !location.needsCountry);
 
   const events = useMemo(() => data?.pages.flatMap((p) => p.data) ?? [], [data]);
   const total = data?.pages[0]?.meta.total ?? 0;
@@ -121,7 +123,9 @@ export default function ExploreScreen() {
         </ScrollView>
       ) : null}
 
-      {!location.ready || isPending ? (
+      {location.ready && location.needsCountry ? (
+        <CountryPrompt preference={location} />
+      ) : !location.ready || isPending ? (
         <View className="gap-5 px-4 pt-2">
           {[0, 1, 2, 3].map((i) => (
             <View key={i} className="flex-row gap-3.5">

@@ -6,7 +6,7 @@ import { PublicEventsService } from '../events/public-events.service';
 import { RECOMMENDATION_ENGINE, type RecommendationEngine } from '../ai/ai.ports';
 import { CacheService } from '../cache/cache.service';
 import { demoFirst } from '../common/content-label';
-import { venueInScope } from './strategies/scope';
+import { placeKey, placeOf, venueInScope, type Place } from './strategies/scope';
 import { weekendEventCards } from './strategies/weekend.strategy';
 import { sessionMayBeOnSaleWhere } from '../events/sales-window';
 import { PUBLIC_ORGANIZER } from '../organizations/public-organizer';
@@ -29,10 +29,7 @@ const DISCOVERY_CACHE_KEY = 'disc:legacy';
  *
  * Callers that send nothing (the mobile app today) still get everything, exactly as before.
  */
-export interface DiscoveryPlace {
-  city?: string;
-  country?: string;
-}
+export type DiscoveryPlace = Place;
 
 /**
  * Composes the unified experience-discovery payload from the existing public
@@ -52,11 +49,9 @@ export class DiscoveryService {
   async get(place: DiscoveryPlace = {}) {
     // The place is part of the key. With one key for everybody, the first visitor's answer
     // would be served to the next one wherever they were.
-    const scope = place.city
-      ? `city:${place.city}`
-      : place.country
-        ? `country:${place.country.toUpperCase()}`
-        : 'all';
+    // The city's own country and state are part of it too: Vancouver, Canada and Vancouver,
+    // Washington are different answers and must not share one.
+    const scope = placeKey(place);
     return this.cache.getOrSet(`${DISCOVERY_CACHE_KEY}:${scope}`, DISCOVERY_CACHE_TTL_SECONDS, () =>
       this.compose(place),
     );
@@ -64,8 +59,9 @@ export class DiscoveryService {
 
   private async compose(place: DiscoveryPlace) {
     const now = new Date();
-    // `list` applies city over country itself, so both can be passed as they are.
-    const where = { city: place.city, country: place.country };
+    // `list` applies city over country itself, so both can be passed as they are. A city
+    // travels with its own country and state, so a same-named city elsewhere is never mixed in.
+    const where = placeOf(place);
 
     const [movies, trending, weekend, categoryRows] = await Promise.all([
       this.publicMovies.list(where),

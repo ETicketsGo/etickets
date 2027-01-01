@@ -111,7 +111,8 @@ export default function SeatSelectionScreen() {
   const known = seen.known;
 
   // The seat map carries prices but no currency; the session's ticket types do.
-  const currency = session?.ticketTypes[0]?.currency ?? 'INR';
+  // Never assumed: without it formatMoney prints a dash, not a rupee price.
+  const currency = session?.ticketTypes[0]?.currency ?? null;
   const maxSeats = useMemo(
     () =>
       maxSelectableSeats(
@@ -488,7 +489,7 @@ function AreaList({
   onChoose,
 }: {
   overview: VenueOverview;
-  currency: string;
+  currency: string | null;
   selectedCount: number;
   onChoose: (sectionId: string) => void;
 }) {

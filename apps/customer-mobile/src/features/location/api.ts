@@ -34,6 +34,8 @@ const ALL_CITIES = '__all__';
 export const sellableCitySchema = z.object({
   city: z.string(),
   country: z.string(),
+  /** The market's ISO code ("IN"). Optional: an older API did not send it. */
+  countryCode: z.string().nullish(),
   eventCount: z.number(),
 });
 
@@ -67,21 +69,58 @@ export const locationKeys = {
 };
 
 /**
- * Every city with something on sale, most events first; `q` narrows by name. The sheet
- * offers these as well as the nearby ones, because the nearby list is scoped to the country
- * the server resolved: a customer in the United States could not otherwise choose Bengaluru.
+ * The countries discovery works in, in the order the city sheet offers them. Mirrors the
+ * API's `DISCOVERY_COUNTRIES` (discovery/location.service.ts) and the website's
+ * (web-kit place-groups.ts): a city outside these is not offered by the picker.
  */
-export function useSellableCities(q: string, enabled: boolean) {
+export const DISCOVERY_COUNTRIES = ['IN', 'US', 'CA'] as const;
+
+/** The discovery country for a code or an English name ("IN", "India"), or null. */
+export function discoveryMarket(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const v = value.trim().toUpperCase();
+  for (const code of DISCOVERY_COUNTRIES) {
+    if (v === code || v === COUNTRY_LABEL[code]?.toUpperCase()) return code;
+  }
+  return null;
+}
+
+/** Whether a city from the API belongs to a market (by its code, else by its English name). */
+export function cityInMarket(c: SellableCity, market: string): boolean {
+  return (discoveryMarket(c.countryCode) ?? discoveryMarket(c.country)) === market;
+}
+
+/**
+ * The cities of ONE country with something on sale, most events first; `q` narrows by name.
+ *
+ * Always for one country. It was asked with no country at all, and the sheet listed Indian and
+ * US cities in one list: a customer chooses a market first (the switch at the top of the sheet,
+ * which works from anywhere in the world), then a city in it. The country is in the query key,
+ * so switching never shows the previous country's list.
+ */
+export function useSellableCities(q: string, country: string | null, enabled: boolean) {
   const term = q.trim();
   return useQuery({
-    queryKey: [...locationKeys.all, 'cities', term] as const,
+    queryKey: [...locationKeys.all, 'cities', country ?? '', term] as const,
     queryFn: () =>
-      getParsed(
-        '/public/location/cities',
-        z.array(sellableCitySchema.extend({ countryCode: z.string().nullish() })),
-        term ? { q: term } : undefined,
-      ),
-    enabled,
+      getParsed('/public/location/cities', z.array(sellableCitySchema), {
+        ...(country ? { country } : {}),
+        limit: 50,
+        ...(term ? { q: term } : {}),
+      }),
+    enabled: enabled && Boolean(country),
+    staleTime: 10 * 60_000,
+  });
+}
+
+/** A city name looked up in every market: only to give an older stored city its country. */
+function useSellableCitiesAnywhere(q: string, enabled: boolean) {
+  const term = q.trim();
+  return useQuery({
+    queryKey: [...locationKeys.all, 'cities', 'anywhere', term] as const,
+    queryFn: () =>
+      getParsed('/public/location/cities', z.array(sellableCitySchema), { q: term, limit: 50 }),
+    enabled: enabled && term.length > 0,
     staleTime: 10 * 60_000,
   });
 }
@@ -109,13 +148,30 @@ export function useResolvedLocation() {
  */
 export type LocationChoice =
   | { kind: 'auto' }
+  /** Written by older versions as "everywhere"; read as every city in the detected market. */
   | { kind: 'all' }
   | { kind: 'country'; country: string }
-  | { kind: 'city'; city: string };
+  /** `country` is the CITY's own country; null only for a city stored by an older version. */
+  | { kind: 'city'; city: string; country: string | null };
 
 export interface CityPreference {
-  /** The city to filter by, or null when the scope is a country or everywhere. */
+  /** The city to filter by, or null when the scope is a whole country. */
   city: string | null;
+  /** The chosen city's own country (`cityCountry` on /public/events), when known. */
+  cityCountry: string | null;
+  /**
+   * The market the customer is shopping in, one of DISCOVERY_COUNTRIES: the chosen city's
+   * country, else the chosen country, else the phone's own region. Null when none of those
+   * names a market: then the customer is asked (`needsCountry`), never assumed into one.
+   * What the city sheet opens on.
+   */
+  market: string | null;
+  /**
+   * True when nothing chosen or detected names a market. Screens then ask for a country
+   * instead of showing one: guessing India or the United States shows the wrong events and
+   * prices to everyone the guess is wrong for (owner rule, 2027-01-01).
+   */
+  needsCountry: boolean;
   /** What the customer explicitly chose, or `auto`. */
   choice: LocationChoice;
   /** A few cities worth offering. Named to match the endpoint, which caps it. */
@@ -124,12 +180,15 @@ export interface CityPreference {
   suggestion: ResolvedLocation | null;
   /**
    * The country discovery is filtered to when no city is chosen: the one the customer chose,
-   * or before any choice the detected one. Null means every country.
+   * or before any choice the phone's region. Null while a city is chosen, and while no market
+   * is known (`needsCountry`).
    */
   scopeCountry: string | null;
-  /** What the city button and the Account screen say: "Hyderabad", "India", "All cities". */
+  /** What the city button and the Account screen say: "Hyderabad", "India", "Choose country". */
   label: string;
-  setCity: (city: string | null) => void;
+  /** A city in a country. Both are kept, so Hyderabad never loses which market it is in. */
+  setCity: (city: string, country: string | null) => void;
+  /** Every city in one country ("All of India"). */
   setCountry: (country: string) => void;
   dismissSuggestion: () => void;
   /** False until storage has been read, so nothing renders a wrong city first. */
@@ -161,6 +220,12 @@ export function countryLabel(code: string): string {
 /** Stored as `country:IN` so an older app version reads it as a harmless unknown city. */
 const COUNTRY_PREFIX = 'country:';
 
+/**
+ * A city with its country: `city:IN:Hyderabad`. The bare name an older version wrote
+ * ("Hyderabad") is still read, as a city whose country is not known yet.
+ */
+const CITY_PREFIX = 'city:';
+
 export function parseStoredChoice(stored: string | null): LocationChoice {
   if (!stored) return { kind: 'auto' };
   if (stored === ALL_CITIES) return { kind: 'all' };
@@ -168,7 +233,15 @@ export function parseStoredChoice(stored: string | null): LocationChoice {
     const country = stored.slice(COUNTRY_PREFIX.length).trim().toUpperCase();
     return country ? { kind: 'country', country } : { kind: 'auto' };
   }
-  return { kind: 'city', city: stored };
+  if (stored.startsWith(CITY_PREFIX)) {
+    const rest = stored.slice(CITY_PREFIX.length);
+    const sep = rest.indexOf(':');
+    const country = sep > 0 ? rest.slice(0, sep).trim().toUpperCase() : '';
+    const city = (sep >= 0 ? rest.slice(sep + 1) : rest).trim();
+    if (!city) return { kind: 'auto' };
+    return { kind: 'city', city, country: country || null };
+  }
+  return { kind: 'city', city: stored, country: null };
 }
 
 function storedValue(choice: LocationChoice): string | null {
@@ -178,7 +251,7 @@ function storedValue(choice: LocationChoice): string | null {
     case 'country':
       return `${COUNTRY_PREFIX}${choice.country}`;
     case 'city':
-      return choice.city;
+      return choice.country ? `${CITY_PREFIX}${choice.country}:${choice.city}` : choice.city;
     default:
       return null;
   }
@@ -250,28 +323,51 @@ export function chooseCountryFromLink(country: string): void {
 /**
  * The scope discovery uses, from a choice and the detected country.
  *
- * - A city: that city.
+ * - A city: that city, with its own country (`cityCountry`) so a Hyderabad picked in India
+ *   is never matched to another market's city of that name.
  * - A country: that country.
- * - "All cities": every country. It was once narrowed to the detected country, and a phone
- *   detected as US showed "All cities" over an empty page while Hyderabad had events.
- * - No choice yet: the detected country (from the clock, never the language), named on the
- *   city button so the filter is never invisible. Nothing detected: every country.
+ * - No choice yet, or the "All cities" an older version stored: the phone's own region (from
+ *   its clock, never the language), named on the city button so the filter is never
+ *   invisible. When that is unknown or not a market, no market at all: the screens ask for a
+ *   country. There is no every-country scope: it mixed India's and the United States' events
+ *   and prices in one list.
  */
 export function scopeFor(
   choice: LocationChoice,
   detectedCountry: string | null,
-): { city: string | null; country: string | null; label: string } {
+): {
+  city: string | null;
+  country: string | null;
+  cityCountry: string | null;
+  market: string | null;
+  label: string;
+} {
+  const detected = discoveryMarket(detectedCountry);
   switch (choice.kind) {
     case 'city':
-      return { city: choice.city, country: null, label: choice.city };
+      return {
+        city: choice.city,
+        country: null,
+        cityCountry: choice.country,
+        market: discoveryMarket(choice.country) ?? detected,
+        label: choice.city,
+      };
     case 'country':
-      return { city: null, country: choice.country, label: countryLabel(choice.country) };
-    case 'all':
-      return { city: null, country: null, label: t('common.nav.allCities') };
+      return {
+        city: null,
+        country: choice.country,
+        cityCountry: null,
+        market: discoveryMarket(choice.country) ?? detected,
+        label: countryLabel(choice.country),
+      };
     default:
-      return detectedCountry
-        ? { city: null, country: detectedCountry, label: countryLabel(detectedCountry) }
-        : { city: null, country: null, label: t('common.nav.allCities') };
+      return {
+        city: null,
+        country: detected,
+        cityCountry: null,
+        market: detected,
+        label: detected ? countryLabel(detected) : t('mobileAccount.location.chooseCountryShort'),
+      };
   }
 }
 
@@ -288,23 +384,51 @@ export function useCityPreference(): CityPreference {
     loadStoredCity();
   }, []);
 
-  const setCity = useCallback((next: string | null) => {
-    choose(next === null ? { kind: 'all' } : { kind: 'city', city: next });
+  const setCity = useCallback((city: string, country: string | null) => {
+    choose({ kind: 'city', city, country: country ? country.toUpperCase() : null });
   }, []);
   const setCountry = useCallback((country: string) => {
     choose({ kind: 'country', country: country.toUpperCase() });
   }, []);
 
   const guess = resolved.data ?? null;
-  const scope = scopeFor(choice, guess?.scopeCountry ?? null);
+  // The market before any choice is the phone's own region (its clock), read on the device.
+  // The server's network guess only offers cities ("Near you", the suggestion bar): an IP
+  // address says where a network is, not which market somebody is shopping in.
+  const scope = scopeFor(choice, deviceLocale.country);
+
   /*
-    With no choice yet the scope depends on the server's guess, so wait for it (or for it to
-    fail, which means everywhere). Otherwise a fresh install showed every country's events
-    and "All cities" for a moment, then switched to "India".
+    A city stored by an older version has no country. Find it in the catalogue once and keep
+    the country with it, so the sheet opens on the right market and the request names the
+    city's country. Until then the city is still applied, exactly as before.
   */
-  const settled = choice.kind !== 'auto' || !resolved.isPending;
+  const legacyCity = choice.kind === 'city' && !choice.country ? choice.city : null;
+  const lookup = useSellableCitiesAnywhere(legacyCity ?? '', ready && legacyCity !== null);
+  useEffect(() => {
+    if (!legacyCity || !lookup.data) return;
+    // Same-named cities exist in several markets (Vancouver, London...): prefer the one in
+    // the phone's own region, then the first sellable match.
+    const matches = lookup.data.filter(
+      (c) =>
+        c.city.toLowerCase() === legacyCity.toLowerCase() &&
+        discoveryMarket(c.countryCode ?? c.country),
+    );
+    const home = discoveryMarket(deviceLocale.country);
+    const found =
+      matches.find((c) => discoveryMarket(c.countryCode ?? c.country) === home) ?? matches[0];
+    const current = useCityStore.getState().choice;
+    if (!found || current.kind !== 'city' || current.city !== legacyCity || current.country) return;
+    choose({
+      kind: 'city',
+      city: found.city,
+      country: discoveryMarket(found.countryCode ?? found.country),
+    });
+  }, [legacyCity, lookup.data]);
   return {
     city: scope.city,
+    cityCountry: scope.cityCountry,
+    market: scope.market,
+    needsCountry: scope.market === null && scope.city === null,
     choice,
     topCities: guess?.topCities ?? [],
     // Only ever a suggestion on mobile: neither the clock nor the network is precise
@@ -315,6 +439,8 @@ export function useCityPreference(): CityPreference {
     setCity,
     setCountry,
     dismissSuggestion: () => useCityStore.setState({ dismissed: true }),
-    ready: ready && settled,
+    // The scope no longer waits on the network: the stored choice and the phone's region are
+    // both on the device, so a fresh install never shows one market and then another.
+    ready,
   };
 }

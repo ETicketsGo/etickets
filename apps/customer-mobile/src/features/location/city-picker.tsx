@@ -2,11 +2,18 @@ import { useState } from 'react';
 import { Modal, Pressable, ScrollView, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Field, Text } from '@/ui';
+import { Chip, Field, Text } from '@/ui';
 import { useDebounced } from '@/hooks/use-debounced';
 import { useTheme } from '@/theme';
 import { useT } from '@/i18n';
-import { useSellableCities, type CityPreference } from './api';
+import {
+  DISCOVERY_COUNTRIES,
+  cityInMarket,
+  discoveryMarket,
+  countryLabel,
+  useSellableCities,
+  type CityPreference,
+} from './api';
 
 /**
  * The city control and the sheet behind it.
@@ -60,44 +67,45 @@ export function CityChip({
 }
 
 /**
- * The storefront's city sheet: search, the cities near the customer, then every city with
- * something on sale grouped by country. Grouped because the same name exists in more than
- * one country, and a flat list makes a multi-market platform look like a mistake.
+ * The storefront's city sheet: a country switch, search, then the cities of THAT country with
+ * something on sale, led by "All of <country>".
+ *
+ * One country at a time. It listed every country's cities in one list, so Hyderabad sat
+ * beside Boise; a customer chooses a market first and a city in it. The switch is a manual
+ * choice that works from anywhere in the world: it opens on the market already applied
+ * (chosen, else detected), never forces it.
  */
 function CitySheet({ preference, onClose }: { preference: CityPreference; onClose: () => void }) {
   const t = useT();
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
-  const { city, scopeCountry, topCities, setCity, setCountry } = preference;
-  // Ticked only for what is actually applied: "All cities" when nothing narrows the list,
-  // a country when the whole country is shown. Before any choice the detected country is
-  // applied, so "All cities" must not be ticked then (it was).
-  const everywhere = city === null && scopeCountry === null;
+  const { city, cityCountry, scopeCountry, market, topCities, setCity, setCountry } = preference;
+  // Null when no market is known yet: the sheet then asks for a country before any city.
+  const [country, setSheetCountry] = useState<string | null>(market);
   const [query, setQuery] = useState('');
   const debounced = useDebounced(query, 250);
-  const all = useSellableCities(debounced, true);
+  const all = useSellableCities(debounced, country, true);
 
-  const choose = (next: string | null) => {
-    setCity(next);
+  const choose = (next: string) => {
+    setCity(next, country);
     onClose();
   };
-  const chooseCountry = (code: string) => {
-    setCountry(code);
+  const chooseCountry = () => {
+    if (!country) return;
+    setCountry(country);
     onClose();
   };
 
   const searching = debounced.trim().length > 0;
-  const nearby = searching ? [] : topCities;
-  const nearbyKeys = new Set(nearby.map((c) => `${c.country}|${c.city}`));
-  const rest = (all.data ?? []).filter((c) => !nearbyKeys.has(`${c.country}|${c.city}`));
-  // Every country with something on sale, including ones whose cities are already under
-  // "Near you": the whole-country row must not vanish because its city is listed above.
-  const byCountry = new Map<string, typeof rest>();
-  for (const c of all.data ?? []) {
-    const list = byCountry.get(c.country) ?? [];
-    list.push(c);
-    byCountry.set(c.country, list);
-  }
+  // "Near you" is the server's guess for the detected country: shown only under that country.
+  const nearby = searching || !country ? [] : topCities.filter((c) => cityInMarket(c, country));
+  const nearbyKeys = new Set(nearby.map((c) => c.city.toLowerCase()));
+  const list = country ? (all.data ?? []).filter((c) => cityInMarket(c, country)) : [];
+  const rest = list.filter((c) => !nearbyKeys.has(c.city.toLowerCase()));
+  const name = country ? countryLabel(country) : '';
+  // A city is ticked only in its own country: Hyderabad (IN) is not ticked under Canada.
+  const cityHere = (c: string) =>
+    city !== null && city.toLowerCase() === c.toLowerCase() && (cityCountry ?? market) === country;
 
   return (
     <View className="flex-1 bg-paper" style={{ paddingTop: insets.top }}>
@@ -117,29 +125,65 @@ function CitySheet({ preference, onClose }: { preference: CityPreference; onClos
         </Pressable>
       </View>
 
-      <View className="px-4 pb-3">
-        <Field
-          label={t('mobileAccount.location.searchCities')}
-          placeholder={t('mobileAccount.location.cityName')}
-          icon="search"
-          value={query}
-          onChangeText={setQuery}
-          autoCorrect={false}
-          returnKeyType="search"
-        />
-      </View>
+      <ScrollView
+        horizontal
+        style={{ flexGrow: 0, flexShrink: 0 }}
+        showsHorizontalScrollIndicator={false}
+        contentContainerClassName="gap-2 px-4 pb-3"
+        accessibilityRole="tablist"
+      >
+        {DISCOVERY_COUNTRIES.map((code) => (
+          <Chip
+            key={code}
+            label={countryLabel(code)}
+            selected={country === code}
+            onPress={() => setSheetCountry(code)}
+          />
+        ))}
+      </ScrollView>
+
+      {!country ? (
+        <Text variant="ui" tone="muted" className="px-4 py-6">
+          {t('mobileAccount.location.chooseCountryHint')}
+        </Text>
+      ) : null}
+
+      {country ? (
+        <View className="px-4 pb-3">
+          <Field
+            label={t('mobileAccount.location.searchCities')}
+            placeholder={t('mobileAccount.location.cityName')}
+            icon="search"
+            value={query}
+            onChangeText={setQuery}
+            autoCorrect={false}
+            returnKeyType="search"
+          />
+        </View>
+      ) : null}
 
       <ScrollView
         contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
       >
-        {!searching ? (
+        {!searching && country ? (
           <CityRow
-            label={t('common.nav.allCities')}
-            icon="globe-outline"
-            selected={everywhere}
-            onPress={() => choose(null)}
+            label={
+              /^united /i.test(name)
+                ? t('mobileAccount.location.allOfTheCountry', { country: name })
+                : t('mobileAccount.location.allOfCountry', { country: name })
+            }
+            icon="flag-outline"
+            trailing={
+              all.isSuccess
+                ? t('mobileAccount.location.eventCount', {
+                    count: list.reduce((n, c) => n + c.eventCount, 0),
+                  })
+                : undefined
+            }
+            selected={city === null && scopeCountry === country}
+            onPress={chooseCountry}
           />
         ) : null}
 
@@ -150,52 +194,35 @@ function CitySheet({ preference, onClose }: { preference: CityPreference; onClos
             </Text>
             {nearby.map((c) => (
               <CityRow
-                key={`near-${c.country}-${c.city}`}
+                key={`near-${c.city}`}
                 label={c.city}
                 // The count is the honest reason to pick one city over another.
                 trailing={t('mobileAccount.location.eventCount', { count: c.eventCount })}
-                selected={city === c.city}
+                selected={cityHere(c.city)}
                 onPress={() => choose(c.city)}
               />
             ))}
           </View>
         ) : null}
 
-        {[...byCountry.entries()].map(([country, list]) => (
-          <View key={country}>
+        {rest.length > 0 ? (
+          <View>
             <Text variant="eyebrow" tone="muted" className="px-4 pb-1 pt-5">
-              {country}
+              {name}
             </Text>
-            {!searching && code(list) ? (
+            {rest.map((c) => (
               <CityRow
-                label={
-                  /^united /i.test(country)
-                    ? t('mobileAccount.location.allOfTheCountry', { country })
-                    : t('mobileAccount.location.allOfCountry', { country })
-                }
-                icon="flag-outline"
-                trailing={t('mobileAccount.location.eventCount', {
-                  count: list.reduce((n, c) => n + c.eventCount, 0),
-                })}
-                selected={city === null && scopeCountry === code(list)}
-                onPress={() => chooseCountry(code(list)!)}
+                key={c.city}
+                label={c.city}
+                trailing={t('mobileAccount.location.eventCount', { count: c.eventCount })}
+                selected={cityHere(c.city)}
+                onPress={() => choose(c.city)}
               />
-            ) : null}
-            {list
-              .filter((c) => !nearbyKeys.has(`${c.country}|${c.city}`))
-              .map((c) => (
-                <CityRow
-                  key={`${country}-${c.city}`}
-                  label={c.city}
-                  trailing={t('mobileAccount.location.eventCount', { count: c.eventCount })}
-                  selected={city === c.city}
-                  onPress={() => choose(c.city)}
-                />
-              ))}
+            ))}
           </View>
-        ))}
+        ) : null}
 
-        {all.isSuccess && rest.length === 0 && nearby.length === 0 ? (
+        {country && all.isSuccess && rest.length === 0 && nearby.length === 0 ? (
           <Text variant="ui" tone="muted" className="px-4 py-6">
             {searching
               ? t('mobileAccount.location.noMatch', { query: debounced.trim() })
@@ -212,9 +239,34 @@ function CitySheet({ preference, onClose }: { preference: CityPreference; onClos
   );
 }
 
-/** The country code of a group of cities, when the API sent one. */
-function code(list: { countryCode?: string | null }[]): string | null {
-  return list.find((c) => c.countryCode)?.countryCode?.toUpperCase() ?? null;
+/**
+ * Shown in place of a market's events when no market is known: nothing chosen, and the
+ * phone's region is not one discovery covers. Asks, rather than guessing India or the United
+ * States (owner rule, 2027-01-01). One tap applies that whole country; the city button then
+ * narrows it as usual.
+ */
+export function CountryPrompt({ preference }: { preference: CityPreference }) {
+  const t = useT();
+  return (
+    <View className="gap-3 px-4 pt-10" accessibilityRole="summary">
+      <Text variant="d2" accessibilityRole="header">
+        {t('mobileAccount.location.chooseCountry')}
+      </Text>
+      <Text variant="body" tone="muted">
+        {t('mobileAccount.location.chooseCountryHint')}
+      </Text>
+      <View className="flex-row flex-wrap gap-2 pt-2">
+        {DISCOVERY_COUNTRIES.map((code) => (
+          <Chip
+            key={code}
+            label={countryLabel(code)}
+            selected={false}
+            onPress={() => preference.setCountry(code)}
+          />
+        ))}
+      </View>
+    </View>
+  );
 }
 
 function CityRow({
@@ -265,7 +317,8 @@ export function CitySuggestionBar({ preference }: { preference: CityPreference }
   const { suggestion, setCity, dismissSuggestion } = preference;
   const t = useT();
   const { colors } = useTheme();
-  if (!suggestion?.city) return null;
+  const suggested = suggestion?.city;
+  if (!suggestion || !suggested) return null;
 
   return (
     <View
@@ -274,9 +327,18 @@ export function CitySuggestionBar({ preference }: { preference: CityPreference }
     >
       <Ionicons name="location-outline" size={18} color={colors.textMuted} />
       <Text variant="footnote" className="flex-1">
-        {t('mobileAccount.location.nearSuggestion', { city: suggestion.city })}
+        {t('mobileAccount.location.nearSuggestion', { city: suggested })}
       </Text>
-      <Pressable accessibilityRole="button" onPress={() => setCity(suggestion.city)} hitSlop={8}>
+      <Pressable
+        accessibilityRole="button"
+        onPress={() =>
+          setCity(
+            suggested,
+            discoveryMarket(suggestion.country) ?? discoveryMarket(suggestion.scopeCountry),
+          )
+        }
+        hitSlop={8}
+      >
         <Text variant="footnote" className="font-semibold" style={{ color: colors.primary }}>
           {t('mobileAccount.location.showIt')}
         </Text>
