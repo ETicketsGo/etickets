@@ -63,12 +63,6 @@ struct MarketTests {
         #expect(CustomerAPI.discovery().query.isEmpty)
     }
 
-    @Test("The location lookup asks with the device region only")
-    func resolveQuery() {
-        #expect(items(CustomerAPI.resolveLocation(region: "IN").query) == ["region": "IN"])
-        #expect(CustomerAPI.resolveLocation(region: nil).query.isEmpty)
-    }
-
     @MainActor
     @Test("Picking a city sets its country, and both survive a restart")
     func chooseCity() {
@@ -101,36 +95,53 @@ struct MarketTests {
         #expect(relaunched.scope == MarketScope(city: nil, market: .unitedStates))
     }
 
-    @MainActor
-    @Test("With no choice, the server's suggestion decides; a choice is never overridden")
-    func resolution() async {
-        let suggested = CityStore(defaults: freshDefaults())
-        #expect(suggested.scope == nil)
-        await suggested.resolveIfNeeded(using: { _ in .india }, region: "US")
-        #expect(suggested.scope == MarketScope(city: nil, market: .india))
-
-        let chosen = CityStore(defaults: freshDefaults())
-        chosen.chooseAll(in: .canada)
-        await chosen.resolveIfNeeded(using: { _ in .india }, region: "IN")
-        #expect(chosen.market == .canada)
+    @Test("The phone's time zone names a market; a language region or an unknown zone does not")
+    func timeZoneDetection() {
+        #expect(Market.detected(timeZone: "Asia/Kolkata") == .india)
+        #expect(Market.detected(timeZone: "Asia/Calcutta") == .india)
+        #expect(Market.detected(timeZone: "America/Denver") == .unitedStates)
+        #expect(Market.detected(timeZone: "America/Indiana/Indianapolis") == .unitedStates)
+        #expect(Market.detected(timeZone: "Pacific/Honolulu") == .unitedStates)
+        #expect(Market.detected(timeZone: "America/Toronto") == .canada)
+        #expect(Market.detected(timeZone: "America/Vancouver") == .canada)
+        for unknown in ["Europe/London", "Asia/Dubai", "Asia/Karachi", "UTC", "", nil] as [String?] {
+            #expect(Market.detected(timeZone: unknown) == nil)
+        }
     }
 
     @MainActor
-    @Test("A failed or unsupported lookup falls back to the device region, then a default, never everywhere")
-    func fallbacks() async {
-        struct Offline: Error {}
-        let offline = CityStore(defaults: freshDefaults())
-        await offline.resolveIfNeeded(using: { _ in throw Offline() }, region: "IN")
-        #expect(offline.market == .india)
-
-        let abroad = CityStore(defaults: freshDefaults())
-        await abroad.resolveIfNeeded(using: { _ in nil }, region: "GB")
-        #expect(abroad.market == Market.fallback)
-
-        // A guess is not saved: the next launch asks again.
+    @Test("With no choice the time zone decides, unsaved; a saved choice always wins")
+    func resolution() {
         let defaults = freshDefaults()
-        await CityStore(defaults: defaults).resolveIfNeeded(using: { _ in .india }, region: nil)
-        #expect(CityStore(defaults: defaults).market == nil)
+        let detected = CityStore(defaults: defaults, timeZone: "Asia/Kolkata")
+        #expect(detected.scope == MarketScope(city: nil, market: .india))
+        #expect(!detected.needsCountry)
+        #expect(detected.chipLabel == "India")
+        // Not saved: the same phone in another zone starts there.
+        #expect(CityStore(defaults: defaults, timeZone: "America/Toronto").market == .canada)
+
+        let chosen = freshDefaults()
+        CityStore(defaults: chosen, timeZone: "Asia/Kolkata").chooseAll(in: .canada)
+        #expect(CityStore(defaults: chosen, timeZone: "Asia/Kolkata").market == .canada)
+        CityStore(defaults: chosen, timeZone: nil).choose(boise)
+        #expect(CityStore(defaults: chosen, timeZone: "Asia/Kolkata").scope == MarketScope(city: "Boise", market: .unitedStates))
+    }
+
+    @MainActor
+    @Test("An unsupported or unknown region asks for a country, never a guessed one")
+    func needsCountry() {
+        let defaults = freshDefaults()
+        let store = CityStore(defaults: defaults, timeZone: "Europe/London")
+        #expect(store.needsCountry)
+        #expect(store.scope == nil)
+        #expect(store.label == "Choose your country")
+        #expect(store.chipLabel == "Country")
+
+        store.chooseAll(in: .canada)
+        #expect(!store.needsCountry)
+        #expect(store.scope == MarketScope(city: nil, market: .canada))
+        // Kept across a restart, wherever the phone is.
+        #expect(CityStore(defaults: defaults, timeZone: nil).market == .canada)
     }
 
     @MainActor
@@ -139,7 +150,7 @@ struct MarketTests {
         let defaults = freshDefaults()
         let old = City(city: "London", country: "United Kingdom", countryCode: "GB", eventCount: nil)
         defaults.set(try JSONEncoder().encode(old), forKey: "etg.city.v1")
-        let store = CityStore(defaults: defaults)
+        let store = CityStore(defaults: defaults, timeZone: "Europe/London")
         #expect(store.selected == nil)
         #expect(store.market == nil)
 

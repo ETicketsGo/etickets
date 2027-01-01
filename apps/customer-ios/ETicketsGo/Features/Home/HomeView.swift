@@ -41,7 +41,9 @@ struct HomeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 header
-                if let model {
+                if container.city.needsCountry {
+                    CountryPromptView().padding(.top, ETGSpace.xl)
+                } else if let model {
                     LoadableView(state: model.state, retry: { Task { await reload() } }) { feed in
                         sections(feed)
                     }
@@ -127,7 +129,9 @@ struct HomeView: View {
             .overlay(Capsule().strokeBorder(ETGColor.ruleStrong))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Browsing \(container.city.label). Change city or country")
+        .accessibilityLabel(container.city.needsCountry
+            ? "Choose your country"
+            : "Browsing \(container.city.label). Change city or country")
         .accessibilityIdentifier("home.city")
     }
 
@@ -144,7 +148,8 @@ struct HomeView: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("home.hero")
         }
-        chips(feed)
+        // No categories means nothing on here: an "All" chip alone would lead nowhere new.
+        if !feed.categories.isEmpty { chips(feed) }
         let comingUp = Self.comingUp(feed, excluding: lead)
         if !comingUp.isEmpty {
             VStack(alignment: .leading, spacing: ETGSpace.lg) {

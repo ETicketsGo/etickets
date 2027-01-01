@@ -37,10 +37,35 @@ enum Market: String, CaseIterable, Codable, Sendable, Identifiable {
         }
     }
 
-    /// When nothing better is known (an unsupported or unknown device region, or the
-    /// location lookup failed). Never "every country at once": that is the mixed list this
-    /// replaces.
+    /// Only for an event whose own currency and venue country are both missing. Never used to
+    /// choose where the customer browses: with no choice and no known time zone, the app asks.
     static let fallback: Market = .unitedStates
+
+    /// The market the phone's clock is set to, or nil when the time zone doesn't say. The same
+    /// zones as the Android app (customer-mobile services/locale.ts `discoveryCountry`). The
+    /// language region is deliberately not used: English (United States) is common on phones
+    /// in India, and a language is not a location. Nor is the server's IP guess: a network is
+    /// not the market somebody shops in.
+    static func detected(timeZone identifier: String?) -> Market? {
+        guard let zone = identifier else { return nil }
+        if ["Asia/Kolkata", "Asia/Calcutta"].contains(zone) { return .india }
+        if canadaZones.contains(zone) { return .canada }
+        if usZones.contains(zone) || zone.hasPrefix("America/Indiana/") || zone.hasPrefix("America/Kentucky/")
+            || zone.hasPrefix("America/North_Dakota/") { return .unitedStates }
+        return nil
+    }
+
+    private static let canadaZones: Set<String> = [
+        "America/Toronto", "America/Montreal", "America/Vancouver", "America/Edmonton", "America/Winnipeg",
+        "America/Regina", "America/Halifax", "America/St_Johns", "America/Moncton", "America/Whitehorse",
+        "America/Yellowknife", "America/Iqaluit", "America/Glace_Bay", "America/Goose_Bay",
+        "America/Swift_Current", "America/Dawson_Creek",
+    ]
+    private static let usZones: Set<String> = [
+        "America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles", "America/Phoenix",
+        "America/Anchorage", "America/Boise", "America/Detroit", "America/Juneau", "America/Adak",
+        "America/Menominee", "Pacific/Honolulu",
+    ]
 }
 
 extension Market {
@@ -100,8 +125,3 @@ struct MarketScope: Hashable, Sendable {
     }
 }
 
-/// GET /public/location/resolve: the server's view of where the customer probably is. Only
-/// the market is used; the app never applies a city it was not given by the customer.
-struct LocationResolution: Codable, Sendable {
-    let scopeCountry: String?
-}

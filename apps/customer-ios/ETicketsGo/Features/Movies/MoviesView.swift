@@ -36,7 +36,9 @@ struct MoviesView: View {
 
     var body: some View {
         ScrollView {
-            if let model {
+            if container.city.needsCountry {
+                CountryPromptView()
+            } else if let model {
                 LoadableView(state: model.state, retry: { Task { await reload() } }) { movies in
                     if movies.isEmpty {
                         EmptyStateView(systemImage: "film", title: "No movies showing",
@@ -172,7 +174,9 @@ struct MovieDetailView: View {
                 }
                 .padding(.horizontal, ETGSpace.gutter)
 
-                if let model {
+                if container.city.needsCountry {
+                    CountryPromptView()
+                } else if let model {
                     LoadableView(state: model.state, retry: { Task { if let scope = container.city.scope { await model.load(scope) } } }) { shows in
                         showtimes(shows)
                     }

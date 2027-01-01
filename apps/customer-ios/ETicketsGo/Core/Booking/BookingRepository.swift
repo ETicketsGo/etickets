@@ -13,13 +13,6 @@ extension CustomerAPI {
         ])
     }
 
-    /// GET /public/location/resolve?region= — the market to start in. `region` is the device's
-    /// region setting; no location permission is asked for.
-    static func resolveLocation(region: String?) -> Endpoint<LocationResolution> {
-        Endpoint(path: "/public/location/resolve",
-                 query: region.map { [URLQueryItem(name: "region", value: $0)] } ?? [])
-    }
-
     /// GET /public/shows/:sessionId/seats
     static func seats(sessionId: String, section: String? = nil) -> Endpoint<SeatMap> {
         Endpoint(path: "/public/shows/\(sessionId)/seats",
@@ -77,15 +70,11 @@ extension BookingRepository {
     func bundles(eventId: String) async throws -> [EventBundle] { [] }
     /// One market's cities, filtered here for repositories that can't ask the server to.
     func cities(in market: Market) async throws -> [City] { try await cities().filter { $0.market == market } }
-    /// Repositories with no location service know nothing about where the customer is.
-    func resolveMarket(region: String?) async throws -> Market? { nil }
 }
 
 protocol BookingRepository: Sendable {
     func cities() async throws -> [City]
     func cities(in market: Market) async throws -> [City]
-    /// The market the server suggests starting in, or nil when it can't tell or doesn't sell there.
-    func resolveMarket(region: String?) async throws -> Market?
     func seatMap(sessionId: String, section: String?) async throws -> SeatMap
     func quote(_ body: QuoteBody) async throws -> Quote
     /// The add-ons and bundles on offer for an event (empty when none, or on an older server).
@@ -114,9 +103,6 @@ struct RemoteBookingRepository: BookingRepository {
 
     func cities() async throws -> [City] { try await client.send(CustomerAPI.cities()) }
     func cities(in market: Market) async throws -> [City] { try await client.send(CustomerAPI.cities(in: market)) }
-    func resolveMarket(region: String?) async throws -> Market? {
-        Market(try await client.send(CustomerAPI.resolveLocation(region: region)).scopeCountry)
-    }
     func seatMap(sessionId: String, section: String?) async throws -> SeatMap {
         try await client.send(CustomerAPI.seats(sessionId: sessionId, section: section))
     }

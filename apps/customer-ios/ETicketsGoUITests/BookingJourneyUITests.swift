@@ -7,8 +7,11 @@ class JourneyUITestCase: XCTestCase {
     override func setUp() async throws { continueAfterFailure = false }
 
     func launch(_ arguments: [String], reset: Bool = true) -> XCUIApplication {
+        // A phone in India unless the test says otherwise: the demo catalogue is Indian, and the
+        // market comes from the time zone (CityStore), not from the Mac running the simulator.
+        let zone = arguments.contains("-ETGTimeZone") ? [] : ["-ETGTimeZone", "Asia/Kolkata"]
         let app = XCUIApplication()
-        app.launchArguments = (reset ? ["-ETGResetSession"] : []) + arguments
+        app.launchArguments = (reset ? ["-ETGResetSession"] : []) + zone + arguments
         app.launch()
         return app
     }
@@ -353,6 +356,32 @@ final class ProductStateUITests: JourneyUITestCase {
         app.buttons["city.all"].tap()
         XCTAssertTrue(waitFor(any("Monsoon Jazz Nights", in: app), in: app))
         XCTAssertTrue(app.buttons["home.city"].label.contains("India"))
+    }
+
+    /// A phone whose time zone is in none of our markets (here London) is asked for a country
+    /// on Home, Explore and Movies, never shown a guessed one; the choice is kept.
+    func testUnsupportedRegionAsksForCountry() {
+        var app = launch(["-ETGTimeZone", "Europe/London", "-ETGTab", "home"])
+        XCTAssertTrue(waitFor(any("Choose your country", in: app), in: app))
+        XCTAssertTrue(app.buttons["home.city"].label.contains("Choose your country"))
+        XCTAssertFalse(any("Monsoon Jazz Nights", in: app).exists, "a guessed market's events")
+        snap("21-choose-country")
+
+        // The city sheet asks for the country before any city.
+        app.buttons["home.city"].tap()
+        XCTAssertTrue(waitFor(app.staticTexts["city.chooseCountry"], in: app))
+        XCTAssertFalse(app.buttons["city.all"].exists)
+        app.buttons["Close"].tap()
+
+        app.buttons["country.prompt.CA"].tap()
+        XCTAssertTrue(waitFor(any("Nothing on in Canada yet", in: app), in: app))
+        XCTAssertTrue(app.buttons["home.city"].label.contains("Canada"))
+        snap("22-home-canada")
+
+        // Kept across a restart.
+        app.terminate()
+        app = launch(["-ETGTimeZone", "Europe/London", "-ETGTab", "home"], reset: false)
+        XCTAssertTrue(waitFor(any("Nothing on in Canada yet", in: app), in: app))
     }
 
     func testErrorThenRetry() {

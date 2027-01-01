@@ -7,7 +7,7 @@ final class DesignTourUITests: XCTestCase {
 
     private func launch(_ args: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-ETGUITest"] + args
+        app.launchArguments = ["-ETGUITest", "-ETGTimeZone", "Asia/Kolkata"] + args
         app.launch()
         return app
     }

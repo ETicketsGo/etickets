@@ -103,8 +103,13 @@ struct MockCatalogRepository: CatalogRepository {
         if scope.city == nil && scope.market == nil { return feed }
         let inScope = { (e: EventSummary) in Self.matches(e.venue, scope) }
         let filmsHere = scope.market == nil || scope.market == .india
-        return DiscoveryFeed(nowShowing: filmsHere ? feed.nowShowing : [], trendingEvents: feed.trendingEvents.filter(inScope),
-                             thisWeekend: feed.thisWeekend.filter(inScope), categories: feed.categories)
+        let trending = feed.trendingEvents.filter(inScope)
+        let weekend = feed.thisWeekend.filter(inScope)
+        // Like the server: only categories with something on here, so an empty market shows
+        // no chips that lead nowhere.
+        let categories = trending.isEmpty && weekend.isEmpty && !filmsHere ? [] : feed.categories
+        return DiscoveryFeed(nowShowing: filmsHere ? feed.nowShowing : [], trendingEvents: trending,
+                             thisWeekend: weekend, categories: categories)
     }
 
     /// The server's rule: a city (in its own country) when one is chosen, otherwise the country.

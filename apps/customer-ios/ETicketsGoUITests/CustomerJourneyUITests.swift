@@ -11,7 +11,7 @@ final class CustomerJourneyUITests: XCTestCase {
 
     private func launch(_ arguments: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-ETGResetSession"] + arguments
+        app.launchArguments = ["-ETGResetSession", "-ETGTimeZone", "Asia/Kolkata"] + arguments
         app.launch()
         return app
     }

@@ -104,6 +104,15 @@ struct ExploreView: View {
 
     @ViewBuilder
     private func results(_ model: ExploreViewModel) -> some View {
+        if container.city.needsCountry {
+            CountryPromptView().listRowBackground(Color.clear).listRowSeparator(.hidden)
+        } else {
+            resultList(model)
+        }
+    }
+
+    @ViewBuilder
+    private func resultList(_ model: ExploreViewModel) -> some View {
         switch model.results {
         case .idle, .loading:
             LoadingStateView().listRowBackground(Color.clear).listRowSeparator(.hidden)

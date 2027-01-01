@@ -56,6 +56,8 @@ final class QALiveUITests: JourneyUITestCase {
     /// Booking itself is checked in words: signed out, the app asks to sign in.
     func testEventDetailSelectionAndLiveQuote() throws {
         let app = try launchQA(["-ETGTab", "home"])
+        // The market is kept between runs; QA's lead events are in India.
+        chooseMarket("India", in: app)
         let hero = app.buttons["home.hero"]
         XCTAssertTrue(hero.waitForExistence(timeout: 30))
         hero.tap()
@@ -132,6 +134,30 @@ final class QALiveUITests: JourneyUITestCase {
         XCTAssertTrue(any("$", in: app).waitForExistence(timeout: 10), "a US event not priced in dollars")
         XCTAssertFalse(any("₹", in: app).exists)
         snap("qa-13-event-usd")
+        app.navigationBars.buttons.firstMatch.tap()
+
+        // Canada: no events on QA yet, so an honest empty page and no other market's events.
+        chooseMarket("Canada", in: app)
+        XCTAssertTrue(any("Nothing on in Canada yet", in: app).waitForExistence(timeout: 20))
+        snap("qa-14-home-canada")
+        XCTAssertFalse(search("Fitness Bootcamp", in: app).waitForExistence(timeout: 5), "a US event found in Canada")
+        XCTAssertFalse(search("Biryani", in: app).waitForExistence(timeout: 5), "an Indian event found in Canada")
+    }
+
+    /// A phone in none of our markets (London) is asked for a country and browses nothing
+    /// until it picks one; picking one scopes QA's real catalogue to it.
+    func testUnsupportedRegionAsksForCountryOnQA() throws {
+        let app = try launchQA(["-ETGTimeZone", "Europe/London", "-ETGTab", "home"])
+        let prompt = app.buttons["country.prompt.US"]
+        if prompt.waitForExistence(timeout: 20) {
+            snap("qa-15-choose-country")
+            prompt.tap()
+        } else {
+            // A country chosen in an earlier run is kept, as it should be; choose it again here.
+            chooseMarket("United States", in: app)
+        }
+        XCTAssertTrue(app.buttons["home.city"].label.contains("United States"))
+        XCTAssertTrue(search("Fitness Bootcamp", in: app).waitForExistence(timeout: 15))
     }
 
     /// A film from Home > Now showing: showtimes, a show, its seat map and a live quote.
