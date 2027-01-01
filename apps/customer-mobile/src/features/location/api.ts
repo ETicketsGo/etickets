@@ -406,11 +406,16 @@ export function useCityPreference(): CityPreference {
   const lookup = useSellableCitiesAnywhere(legacyCity ?? '', ready && legacyCity !== null);
   useEffect(() => {
     if (!legacyCity || !lookup.data) return;
-    const found = lookup.data.find(
+    // Same-named cities exist in several markets (Vancouver, London...): prefer the one in
+    // the phone's own region, then the first sellable match.
+    const matches = lookup.data.filter(
       (c) =>
         c.city.toLowerCase() === legacyCity.toLowerCase() &&
         discoveryMarket(c.countryCode ?? c.country),
     );
+    const home = discoveryMarket(deviceLocale.country);
+    const found =
+      matches.find((c) => discoveryMarket(c.countryCode ?? c.country) === home) ?? matches[0];
     const current = useCityStore.getState().choice;
     if (!found || current.kind !== 'city' || current.city !== legacyCity || current.country) return;
     choose({

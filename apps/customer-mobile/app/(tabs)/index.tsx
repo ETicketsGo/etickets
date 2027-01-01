@@ -38,7 +38,13 @@ export default function HomeScreen() {
         contentContainerClassName="pb-10"
         showsVerticalScrollIndicator={false}
         refreshControl={
-          <RefreshControl refreshing={isRefetching} onRefresh={() => void refetch()} />
+          <RefreshControl
+            refreshing={isRefetching}
+            onRefresh={() => {
+              // refetch() ignores `enabled`: never ask for an unscoped catalogue.
+              if (loadable) void refetch();
+            }}
+          />
         }
       >
         {location.ready && location.needsCountry ? (

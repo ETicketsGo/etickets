@@ -64,6 +64,9 @@ const catalogue = [
   { city: 'Hyderabad', country: 'India', countryCode: 'IN', eventCount: 23 },
   { city: 'Meridian', country: 'United States', countryCode: 'US', eventCount: 11 },
   { city: 'Bengaluru', country: 'India', countryCode: 'IN', eventCount: 2 },
+  // One name in two markets, the busier one first, as the endpoint orders them.
+  { city: 'Vancouver', country: 'United States', countryCode: 'US', eventCount: 5 },
+  { city: 'Vancouver', country: 'Canada', countryCode: 'CA', eventCount: 1 },
 ];
 
 /*
@@ -245,6 +248,21 @@ describe('useCityPreference', () => {
     await waitFor(async () =>
       expect(await AsyncStorage.getItem('etg.city')).toBe('city:IN:Bengaluru'),
     );
+  });
+
+  it('an older bare city found in two markets keeps the one in the phone region', async () => {
+    const was = deviceLocale.country;
+    (deviceLocale as { country: string | null }).country = 'CA';
+    try {
+      await AsyncStorage.setItem('etg.city', 'Vancouver');
+      const result = mount();
+      await waitFor(() => expect(result.current.cityCountry).toBe('CA'));
+      await waitFor(async () =>
+        expect(await AsyncStorage.getItem('etg.city')).toBe('city:CA:Vancouver'),
+      );
+    } finally {
+      (deviceLocale as { country: string | null }).country = was;
+    }
   });
 
   it('an older bare city not in the catalogue stays applied, with the detected market', async () => {
