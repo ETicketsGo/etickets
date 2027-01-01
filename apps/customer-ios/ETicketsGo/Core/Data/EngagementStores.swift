@@ -56,6 +56,10 @@ final class SavedEventsStore {
     @ObservationIgnored private let account: SavedEventsAccount?
     /// The server call for the last heart changed while signed in (awaited by tests).
     @ObservationIgnored private(set) var lastSync: Task<Void, Never>?
+    /// Bumped at every sign-in, sign-out and clear: a merge started for one session stops, and
+    /// shows nothing, once that session is gone (it must not bring one account's list back to a
+    /// signed-out phone, or save its hearts with the next account's token).
+    @ObservationIgnored private var generation = 0
 
     init(defaults: UserDefaults = .standard, environment: AppEnvironment, account: SavedEventsAccount? = nil) {
         self.defaults = defaults
@@ -109,7 +113,9 @@ final class SavedEventsStore {
     /// Signed in: read the account's list and add this phone's hearts to it once. A failure to
     /// read leaves the device list showing; nothing is lost.
     func signedIn() async {
-        guard let account, let onAccount = try? await account.list() else { return }
+        generation += 1
+        let mine = generation
+        guard let account, let onAccount = try? await account.list(), generation == mine else { return }
         var ids = onAccount
         var room = max(0, Self.accountLimit - onAccount.count)
         var keep: [String] = []
@@ -117,6 +123,7 @@ final class SavedEventsStore {
         for id in NSOrderedSet(array: localIds).array.compactMap({ $0 as? String }).reversed() {
             if ids.contains(id) { continue }
             guard room > 0 else { keep.insert(id, at: 0); continue }
+            guard generation == mine else { return }
             do {
                 try await account.save(id)
                 ids.insert(id, at: 0)
@@ -125,6 +132,7 @@ final class SavedEventsStore {
                 keep.insert(id, at: 0)
             }
         }
+        guard generation == mine else { return }
         localIds = keep
         defaults.set(keep, forKey: key)
         accountIds = ids
@@ -132,11 +140,13 @@ final class SavedEventsStore {
 
     /// Signed out: the account's list is not this phone's to show.
     func signedOut() {
+        generation += 1
         accountIds = nil
         lastError = nil
     }
 
     func clear() {
+        generation += 1
         localIds = []
         accountIds = nil
         defaults.removeObject(forKey: key)

@@ -184,6 +184,25 @@ struct SavedEventsAccountTests {
         #expect(saved.ids.isEmpty)
     }
 
+    @Test("Signed out while the merge is still running: the account's list never comes back to the phone")
+    func signedOutDuringMerge() async {
+        let defaults = UserDefaults(suiteName: "etg.saved.test.\(UUID().uuidString)")!
+        defaults.set(["p1"], forKey: "etg.savedEvents.qa")
+        let saves = FakeAccount([])
+        // The account's list is slow to arrive; the customer signs out meanwhile.
+        let account = SavedEventsAccount(
+            list: { try await Task.sleep(for: .milliseconds(400)); return ["a1"] },
+            save: { try await saves.save($0) },
+            remove: { try await saves.remove($0) })
+        let saved = SavedEventsStore(defaults: defaults, environment: .qa, account: account)
+        let merge = Task { await saved.signedIn() }
+        try? await Task.sleep(for: .milliseconds(100))
+        saved.signedOut()
+        await merge.value
+        #expect(saved.ids == ["p1"])
+        #expect(await saves.ids.isEmpty)
+    }
+
     @Test("A heart that could not be saved stays on the phone to try again")
     func failedMergeKept() async {
         let fake = FakeAccount([])

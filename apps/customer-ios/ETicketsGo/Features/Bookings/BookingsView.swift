@@ -155,7 +155,7 @@ final class BookingDetailViewModel {
         do {
             try await repository.requestRefund(bookingId: booking.id, reason: reason)
         } catch {
-            refundError = error.userMessage
+            refundError = (error as? BookingError)?.userMessage ?? error.userMessage
             await loadRefunds()
             return false
         }
@@ -413,6 +413,7 @@ struct BookingDetailView: View {
 /// The booking's refunds and, when the event's terms allow it, the way to ask for one. Every
 /// figure and status is the server's.
 struct RefundSection: View {
+    @Environment(AppContainer.self) private var container
     let model: BookingDetailViewModel
     @Binding var askingRefund: Bool
 
@@ -437,7 +438,8 @@ struct RefundSection: View {
                     .accessibilityIdentifier("refund.row")
                 }
                 windowText
-                if model.canRequestRefund {
+                // A build with booking writes off can't send the request: don't offer it.
+                if model.canRequestRefund, container.configuration.bookingWritesPermitted {
                     Button(model.booking.isFree ? "Cancel tickets" : "Request a refund") { askingRefund = true }
                         .buttonStyle(.etgSecondary)
                         .accessibilityIdentifier("refund.request")

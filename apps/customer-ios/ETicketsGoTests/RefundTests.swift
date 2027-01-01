@@ -73,6 +73,17 @@ struct RefundTests {
         await #expect(throws: BookingError.writesDisabled) { try await repo.requestRefund(bookingId: "bkg-1", reason: "Cannot attend") }
     }
 
+    @Test("A build that can't send refunds says so, not 'Something went wrong'")
+    @MainActor
+    func writesOffMessage() async throws {
+        var repo = OneBookingRepository(booking: try booking(startsIn: 96, enabled: true, cutoff: 48))
+        repo.writesOff = true
+        let model = BookingDetailViewModel(booking: repo.booking, repository: repo)
+        await model.load()
+        #expect(await model.requestRefund(reason: "Cannot attend") == false)
+        #expect(model.refundError == BookingError.writesDisabled.userMessage)
+    }
+
     @Test("Statuses read as words; open ones block another request")
     func statuses() {
         func refund(_ s: String) -> Refund { Refund(id: "r", status: s, amountMinor: nil, currency: nil, reason: nil, createdAt: .now) }
@@ -110,12 +121,16 @@ struct RefundTests {
 private struct OneBookingRepository: TicketsRepository {
     let booking: Booking
     let store = MockRefundStore()
+    var writesOff = false
     func tickets() async throws -> [Ticket] { [] }
     func ticket(id: String) async throws -> Ticket { throw APIError.invalidResponse }
     func bookings() async throws -> [Booking] { [booking] }
     func booking(id: String) async throws -> Booking { booking }
     func refunds(bookingId: String) async throws -> [Refund] { await store.refunds(for: bookingId) }
-    func requestRefund(bookingId: String, reason: String) async throws { try await store.request(bookingId: bookingId, reason: reason) }
+    func requestRefund(bookingId: String, reason: String) async throws {
+        if writesOff { throw BookingError.writesDisabled }
+        try await store.request(bookingId: bookingId, reason: reason)
+    }
 }
 
 /// A signed-in, approved QA test session, so the write is built rather than refused locally.

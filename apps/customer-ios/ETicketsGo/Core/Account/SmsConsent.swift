@@ -123,7 +123,11 @@ struct RemoteNotificationSettingsService: NotificationSettingsService {
 
     func setSmsConsent(_ granted: Bool) async throws -> SmsConsentStatus {
         let channels = try await client.send(AccountAPI.setSmsConsent(granted: granted))
-        let destinations = try await client.send(AccountAPI.notificationPreferences()).destinations
+        // The change is recorded: a failed follow-up read must not show it as failed. The switch
+        // was on screen, so it is offered; a grant is only accepted for a verified number.
+        guard let destinations = try? await client.send(AccountAPI.notificationPreferences()).destinations else {
+            return SmsConsentStatus(offered: true, phoneVerified: true, granted: Self.granted(in: channels))
+        }
         return SmsConsentStatus(
             offered: destinations.smsConsentRequired == true,
             phoneVerified: destinations.phoneVerified,

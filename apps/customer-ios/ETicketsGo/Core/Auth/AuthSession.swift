@@ -39,6 +39,10 @@ actor AuthSession: AccessTokenProviding {
     private let pause: Pause
     /// Why the session last ended, when it was not the ordinary expiry. Read once by AuthStore.
     private var endNotice: String?
+    /// Whether the session last ended because the server plainly refused it (expired, revoked,
+    /// or an account that can no longer sign in), rather than this device giving up on a renewal
+    /// it could not confirm or a theft alarm. Account deletion reads it.
+    private(set) var lastEndWasPlainRefusal = false
     private let continuation: AsyncStream<Event>.Continuation
     nonisolated let events: AsyncStream<Event>
 
@@ -60,6 +64,7 @@ actor AuthSession: AccessTokenProviding {
     var current: StoredSession? { store.read() }
 
     func begin(tokens: TokenPair, identity: String, user: AuthenticatedUser?) throws {
+        lastEndWasPlainRefusal = false
         try store.save(StoredSession(tokens: tokens, identity: identity, user: user))
     }
 
@@ -141,7 +146,13 @@ actor AuthSession: AccessTokenProviding {
                     return store.read() == nil ? .ended : .refreshed
                 }
                 // A new pair has never been sent anywhere: the pending time goes with the old one.
-                try store.save(StoredSession(tokens: tokens, identity: session.identity, user: latest.user ?? session.user))
+                do {
+                    try store.save(StoredSession(tokens: tokens, identity: session.identity, user: latest.user ?? session.user))
+                } catch {
+                    // The old token is spent and the new pair can't be kept. Presenting the old one
+                    // again would read as theft and end every session, so end only this one.
+                    return endPresented(presented, notice: Self.lostReplyNotice)
+                }
                 return .refreshed
             } catch let APIError.server(status, _, _, _) where status == 429 {
                 // Throttled before the token was looked at. Only when no earlier attempt could
@@ -205,6 +216,7 @@ actor AuthSession: AccessTokenProviding {
         if current.tokens.refreshToken != presented { return .refreshed }
         store.clear()
         endNotice = notice
+        lastEndWasPlainRefusal = notice == nil
         continuation.yield(.expired)
         return .ended
     }

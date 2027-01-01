@@ -299,6 +299,22 @@ struct AuthSecurityTests {
         #expect(await session.takeEndNotice() == nil)
     }
 
+    @Test("A renewed pair that can't be stored ends this session; the spent token is never presented again")
+    func unsavableRenewalEndsSession() async throws {
+        let store = SaveFailsAfterFirstRead(StoredSession(
+            tokens: TokenPair(accessToken: "old", refreshToken: "spent"), identity: "t@qa.eticketsgo.test", user: nil))
+        let calls = Counter()
+        let transport = RoutingTransport { _ in (401, "{}") }
+        let session = AuthSession(store: store, configuration: qaConfig(), refresher: { _ in
+            _ = await calls.increment()
+            return TokenPair(accessToken: "new", refreshToken: "rotated")
+        }, pause: { _ in })
+        let client = APIClient(configuration: qaConfig(), transport: transport, tokens: session)
+        await #expect(throws: APIError.unauthorized) { _ = try await client.send(CustomerAPI.tickets()) }
+        #expect(await calls.value == 1)
+        #expect(store.read() == nil)
+    }
+
     @Test("Reopened long after a renewal with no recorded answer, the token is never sent again")
     func stalePendingRenewalIsNotPresented() async throws {
         var stale = StoredSession(tokens: TokenPair(accessToken: "old", refreshToken: "doubtful"), identity: "t@qa.eticketsgo.test", user: nil)
@@ -556,6 +572,17 @@ struct AccountDeletionTests {
         #expect(store.read() != nil)
     }
 
+    @Test("A session this device gave up renewing (lost reply) is not proof of deletion")
+    func lostReplyIsNotDeletion() async {
+        var stale = StoredSession(tokens: TokenPair(accessToken: "access-del", refreshToken: "doubtful"), identity: "tester@qa.eticketsgo.test", user: nil)
+        stale.refreshPendingSince = Date().addingTimeInterval(-60)
+        let store = InMemoryTokenStore(stale)
+        let transport = RoutingTransport { _ in (401, #"{"code":"UNAUTHORIZED"}"#) }
+        let (service, _, _) = remote(qaConfig(), store: store, transport: transport)
+        guard case .failed = await service.deleteAccount() else { Issue.record("expected failure"); return }
+        #expect(transport.count(path: "/auth/refresh") == 0)
+    }
+
     @Test("Server or network failure is reported and nothing is cleared")
     func failure() async {
         let store = signedIn()
@@ -739,4 +766,18 @@ private final class Box<T>: @unchecked Sendable {
         get { lock.withLock { stored } }
         set { lock.withLock { stored = newValue } }
     }
+}
+
+/// Saving the pending mark works; saving the renewed pair fails (a Keychain error).
+private final class SaveFailsAfterFirstRead: TokenStore, @unchecked Sendable {
+    private let inner: InMemoryTokenStore
+    private var saves = 0
+    init(_ session: StoredSession) { inner = InMemoryTokenStore(session) }
+    func read() -> StoredSession? { inner.read() }
+    func save(_ session: StoredSession) throws {
+        saves += 1
+        if saves > 1 { throw URLError(.cannotCreateFile) }
+        try inner.save(session)
+    }
+    func clear() { inner.clear() }
 }

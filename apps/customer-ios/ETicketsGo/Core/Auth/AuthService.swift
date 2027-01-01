@@ -162,6 +162,11 @@ struct RemoteAuthService: AuthService {
         } catch APIError.unauthorized {
             // Already deleted; the session died with it. (A renewal that merely could not be
             // settled arrives as `.sessionUnconfirmed` and is reported as a failure below.)
+            // Only the server's own refusal says that: a renewal this device gave up on (a lost
+            // reply, a theft alarm) ends the session without the DELETE ever being answered.
+            guard await session.lastEndWasPlainRefusal else {
+                return .failed("We couldn't confirm that your account was deleted. Please sign in again and try once more.")
+            }
         } catch let APIError.server(status, _, message, _) where status == 401 || status == 409 {
             if status == 409 { return .blocked(message ?? "Your account can't be deleted yet.") }
         } catch let error as APIError {
