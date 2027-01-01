@@ -1,26 +1,26 @@
 [
-    {
-        "id": "cmxq4t510001a6lv099c85qsn",
-        "type": "FAMILY",
-        "name": "QA TEST Family pack",
-        "description": "QA TEST bundle for the mobile app",
-        "currency": "USD",
-        "pricingKind": "FIXED",
-        "priceMinor": 1800,
-        "discountPercent": null,
-        "maxPerOrder": 3,
-        "enabled": true,
-        "priceFromMinor": 1800,
-        "listTotalMinor": 2000,
-        "savingsMinor": 200,
-        "components": [
-            {
-                "refId": "cmxn2813e0kun5zzgmd604vrz",
-                "isTicket": true,
-                "label": "General",
-                "quantity": 2,
-                "listUnitPriceMinor": 1000
-            }
-        ]
-    }
+  {
+    "id": "cmxq4t510001a6lv099c85qsn",
+    "type": "FAMILY",
+    "name": "QA TEST Family pack",
+    "description": "QA TEST bundle for the mobile app",
+    "currency": "USD",
+    "pricingKind": "FIXED",
+    "priceMinor": 1800,
+    "discountPercent": null,
+    "maxPerOrder": 3,
+    "enabled": true,
+    "priceFromMinor": 1800,
+    "listTotalMinor": 2000,
+    "savingsMinor": 200,
+    "components": [
+      {
+        "refId": "cmxn2813e0kun5zzgmd604vrz",
+        "isTicket": true,
+        "label": "General",
+        "quantity": 2,
+        "listUnitPriceMinor": 1000
+      }
+    ]
+  }
 ]

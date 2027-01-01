@@ -16,6 +16,7 @@ approved Google Play listing (`apps/customer-mobile/store-listing/play-1.0.0`).
    yet". App Review rejects an app with nothing to book (guideline 2.1). Publish at least
    one real, free event dated 30 or more days ahead, as described in the Play reviewer-access
    guide (`04-REVIEWER-ACCESS.md`, "A legitimate free event for review").
+
 2. **Reviewer account on production**: an ordinary customer account, signed up in the app with
    email and password.
    - The address is `app-review@eticketsgo.com`; the mailbox or alias must exist first.
@@ -35,22 +36,22 @@ approved Google Play listing (`apps/customer-mobile/store-listing/play-1.0.0`).
 
 ## App information
 
-| Field | Value |
-| --- | --- |
-| Name (30) | ETicketsGo |
-| Subtitle (30) | Events, films and tickets |
-| Bundle ID | com.eticketsgo.customer |
-| SKU | ETICKETSGO-IOS |
-| Primary category | Entertainment |
-| Secondary category | Lifestyle |
-| Content rights | Does not contain, show or access third-party content it lacks rights to. Event images are uploaded by organizers under the organizer terms |
-| Price | Free |
-| Availability | United States and India (owner decision, 2026-12-30) |
-| Release | Manual: after approval, the owner releases it in App Store Connect |
-| Copyright | 2026 DeepTrics LLC |
-| Support URL | https://www.eticketsgo.com/help |
-| Marketing URL | https://www.eticketsgo.com |
-| Privacy policy URL | https://www.eticketsgo.com/privacy |
+| Field              | Value                                                                                                                                      |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Name (30)          | ETicketsGo                                                                                                                                 |
+| Subtitle (30)      | Events, films and tickets                                                                                                                  |
+| Bundle ID          | com.eticketsgo.customer                                                                                                                    |
+| SKU                | ETICKETSGO-IOS                                                                                                                             |
+| Primary category   | Entertainment                                                                                                                              |
+| Secondary category | Lifestyle                                                                                                                                  |
+| Content rights     | Does not contain, show or access third-party content it lacks rights to. Event images are uploaded by organizers under the organizer terms |
+| Price              | Free                                                                                                                                       |
+| Availability       | United States and India (owner decision, 2026-12-30)                                                                                       |
+| Release            | Manual: after approval, the owner releases it in App Store Connect                                                                         |
+| Copyright          | 2026 DeepTrics LLC                                                                                                                         |
+| Support URL        | https://www.eticketsgo.com/help                                                                                                            |
+| Marketing URL      | https://www.eticketsgo.com                                                                                                                 |
+| Privacy policy URL | https://www.eticketsgo.com/privacy                                                                                                         |
 
 ## Promotional text (170)
 
@@ -126,20 +127,20 @@ These answers cover the app's own manifest (`ETicketsGo/Resources/PrivacyInfo.xc
 the Razorpay SDK's manifest, which ships inside the app. Answer **No** to tracking for
 everything: neither the app nor the SDK tracks users across other companies' apps or websites.
 
-| Data type | Linked to the user | Purposes |
-| --- | --- | --- |
-| Contact info: Name | Yes | App Functionality; Analytics and Product Personalization (Razorpay) |
-| Contact info: Email address | Yes | App Functionality; Analytics and Product Personalization (Razorpay) |
-| Contact info: Phone number | Yes | App Functionality; Analytics and Product Personalization (Razorpay) |
-| Contact info: Physical address | Yes | App Functionality; Analytics (Razorpay, at payment) |
-| Financial info: Payment info | Yes | App Functionality; Analytics and Product Personalization (Razorpay). Card details are entered on the payment partner's screens, never stored by ETicketsGo |
-| Purchases: Purchase history | Yes | App Functionality |
-| Identifiers: User ID | Yes | App Functionality |
-| Identifiers: Device ID | Yes | App Functionality; Analytics and Product Personalization (Razorpay) |
-| Usage data: Product interaction | Yes | App Functionality; Analytics and Product Personalization (Razorpay) |
-| User content: Customer support | Yes | App Functionality |
-| Diagnostics: Crash data | Yes | Analytics (Razorpay) |
-| Diagnostics: Other diagnostic data | No | Analytics (Razorpay) |
+| Data type                          | Linked to the user | Purposes                                                                                                                                                   |
+| ---------------------------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Contact info: Name                 | Yes                | App Functionality; Analytics and Product Personalization (Razorpay)                                                                                        |
+| Contact info: Email address        | Yes                | App Functionality; Analytics and Product Personalization (Razorpay)                                                                                        |
+| Contact info: Phone number         | Yes                | App Functionality; Analytics and Product Personalization (Razorpay)                                                                                        |
+| Contact info: Physical address     | Yes                | App Functionality; Analytics (Razorpay, at payment)                                                                                                        |
+| Financial info: Payment info       | Yes                | App Functionality; Analytics and Product Personalization (Razorpay). Card details are entered on the payment partner's screens, never stored by ETicketsGo |
+| Purchases: Purchase history        | Yes                | App Functionality                                                                                                                                          |
+| Identifiers: User ID               | Yes                | App Functionality                                                                                                                                          |
+| Identifiers: Device ID             | Yes                | App Functionality; Analytics and Product Personalization (Razorpay)                                                                                        |
+| Usage data: Product interaction    | Yes                | App Functionality; Analytics and Product Personalization (Razorpay)                                                                                        |
+| User content: Customer support     | Yes                | App Functionality                                                                                                                                          |
+| Diagnostics: Crash data            | Yes                | Analytics (Razorpay)                                                                                                                                       |
+| Diagnostics: Other diagnostic data | No                 | Analytics (Razorpay)                                                                                                                                       |
 
 The app has no advertising, no third-party analytics SDK and no tracking domains. Push
 notifications are off in this build.
@@ -147,6 +148,7 @@ notifications are off in this build.
 ## Age rating (questionnaire answers)
 
 These answers reflect what the platform actually sells and shows:
+
 - **Films:** posters, synopsis and the certificate pill. India's "A" (adults only) and US
   R-rated films can be listed. There are no trailers.
 - **Events:** organizers choose music, comedy, sports, workshops, conferences, food and
@@ -154,29 +156,29 @@ These answers reflect what the platform actually sells and shows:
   (`apps/api/src/events/moderation`). An event's age limit is shown on its page ("event.ageLimit").
 - **No user-generated content:** the app has no reviews, comments or chat.
 
-| Question | Answer | Why |
-| --- | --- | --- |
-| Parental controls | No | |
-| Age assurance | No | Age limits are shown and enforced at the door, not in the app |
-| Unrestricted web access | No | Organizer and help links open in Safari. Payment uses the provider's own screens |
-| User-generated content | No | Listings come from vetted, moderated organizers |
-| Messaging and chat | No | |
-| Advertising | No | |
-| Profanity or crude humor | Infrequent/Mild | Comedy event titles and descriptions, film titles |
-| Horror/fear themes | Infrequent/Mild | Horror film posters and synopses |
-| Alcohol, tobacco or drug use or references | Infrequent/Mild | Food-and-drink events, bars, beer festivals |
-| Mature or suggestive themes | Infrequent/Mild | Adult-certificate film synopses |
-| Sexual content or nudity | None | Moderation keeps it out of listings and posters |
-| Graphic sexual content and nudity | None | |
-| Cartoon or fantasy violence | Infrequent/Mild | Animated and action film posters |
-| Realistic violence | Infrequent/Mild | Action and thriller film posters |
-| Prolonged graphic or sadistic realistic violence | None | |
-| Guns or other weapons | Infrequent/Mild | Action film posters |
-| Medical or treatment information | None | |
-| Simulated gambling | None | |
-| Contests | None | |
-| Gambling (real money) | No | |
-| Loot boxes | No | |
+| Question                                         | Answer          | Why                                                                              |
+| ------------------------------------------------ | --------------- | -------------------------------------------------------------------------------- |
+| Parental controls                                | No              |                                                                                  |
+| Age assurance                                    | No              | Age limits are shown and enforced at the door, not in the app                    |
+| Unrestricted web access                          | No              | Organizer and help links open in Safari. Payment uses the provider's own screens |
+| User-generated content                           | No              | Listings come from vetted, moderated organizers                                  |
+| Messaging and chat                               | No              |                                                                                  |
+| Advertising                                      | No              |                                                                                  |
+| Profanity or crude humor                         | Infrequent/Mild | Comedy event titles and descriptions, film titles                                |
+| Horror/fear themes                               | Infrequent/Mild | Horror film posters and synopses                                                 |
+| Alcohol, tobacco or drug use or references       | Infrequent/Mild | Food-and-drink events, bars, beer festivals                                      |
+| Mature or suggestive themes                      | Infrequent/Mild | Adult-certificate film synopses                                                  |
+| Sexual content or nudity                         | None            | Moderation keeps it out of listings and posters                                  |
+| Graphic sexual content and nudity                | None            |                                                                                  |
+| Cartoon or fantasy violence                      | Infrequent/Mild | Animated and action film posters                                                 |
+| Realistic violence                               | Infrequent/Mild | Action and thriller film posters                                                 |
+| Prolonged graphic or sadistic realistic violence | None            |                                                                                  |
+| Guns or other weapons                            | Infrequent/Mild | Action film posters                                                              |
+| Medical or treatment information                 | None            |                                                                                  |
+| Simulated gambling                               | None            |                                                                                  |
+| Contests                                         | None            |                                                                                  |
+| Gambling (real money)                            | No              |                                                                                  |
+| Loot boxes                                       | No              |                                                                                  |
 
 App Store Connect works out the rating; with these answers expect **13+**. Answering
 "None" everywhere would claim 4+, which film listings cannot honestly support. "Frequent/

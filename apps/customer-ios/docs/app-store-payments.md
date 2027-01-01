@@ -10,17 +10,17 @@ under "Open decisions" below.
 
 ## What the guidelines say (quoted)
 
-| Guideline | Text (verbatim) | What it means here |
-| --- | --- | --- |
-| **3.1.1** In-App Purchase | "If you want to unlock features or functionality within your app, (by way of example: subscriptions, in-game currencies, game levels, access to premium content, or unlocking a full version), you must use in-app purchase." | Digital content and services used in the app or over the internet go through IAP. |
-| **3.1.3** Other Purchase Methods (intro) | "Apps in this section cannot, within the app, encourage users to use a purchasing method other than in-app purchase, except for apps on the United States storefront and as set forth in 3.1.1(a) and 3.1.3(a)." | The US storefront is the exception. India is not. |
-| **3.1.3(d)** Person-to-Person Services | "If your app enables the purchase of real-time person-to-person services between two individuals (for example tutoring students, medical consultations, real estate tours, or fitness training), you may use purchase methods other than in-app purchase to collect those payments. **One-to-few and one-to-many real-time services must use in-app purchase.**" | A live online event sold to many people is a one-to-many real-time service, so **IAP is required**. |
-| **3.1.3(e)** Goods and Services Outside of the App | "If your app enables people to purchase physical goods or services that will be consumed outside of the app, you **must** use purchase methods other than in-app purchase to collect those payments, such as Apple Pay or traditional credit card entry." | A ticket to an in-person event is a service used at the venue. Stripe or Razorpay is **required**, and IAP is not allowed. |
-| **3.1.3(b)** Multiplatform Services | "Apps that operate across multiple platforms may allow users to access content, subscriptions, or features they have acquired in your app on other platforms or your web site … provided those items are also available as in-app purchases within the app." | This is a risk for showing online-event tickets bought on the web (see "Residual risks"). |
-| **3.1.1(a)** Link to Other Purchase Methods | "These entitlements are not required for developers to include buttons, external links, or other calls to action in their United States storefront apps. … In all other storefronts, except for the United States storefront, where this prohibition does not apply, apps and their metadata may not include buttons, external links, or other calls to action that direct customers to purchasing mechanisms other than in-app purchase." | US: a "buy on the website" link is allowed. India: not allowed. |
+| Guideline                                          | Text (verbatim)                                                                                                                                                                                                                                                                                                                                                                                                                            | What it means here                                                                                                         |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| **3.1.1** In-App Purchase                          | "If you want to unlock features or functionality within your app, (by way of example: subscriptions, in-game currencies, game levels, access to premium content, or unlocking a full version), you must use in-app purchase."                                                                                                                                                                                                              | Digital content and services used in the app or over the internet go through IAP.                                          |
+| **3.1.3** Other Purchase Methods (intro)           | "Apps in this section cannot, within the app, encourage users to use a purchasing method other than in-app purchase, except for apps on the United States storefront and as set forth in 3.1.1(a) and 3.1.3(a)."                                                                                                                                                                                                                           | The US storefront is the exception. India is not.                                                                          |
+| **3.1.3(d)** Person-to-Person Services             | "If your app enables the purchase of real-time person-to-person services between two individuals (for example tutoring students, medical consultations, real estate tours, or fitness training), you may use purchase methods other than in-app purchase to collect those payments. **One-to-few and one-to-many real-time services must use in-app purchase.**"                                                                           | A live online event sold to many people is a one-to-many real-time service, so **IAP is required**.                        |
+| **3.1.3(e)** Goods and Services Outside of the App | "If your app enables people to purchase physical goods or services that will be consumed outside of the app, you **must** use purchase methods other than in-app purchase to collect those payments, such as Apple Pay or traditional credit card entry."                                                                                                                                                                                  | A ticket to an in-person event is a service used at the venue. Stripe or Razorpay is **required**, and IAP is not allowed. |
+| **3.1.3(b)** Multiplatform Services                | "Apps that operate across multiple platforms may allow users to access content, subscriptions, or features they have acquired in your app on other platforms or your web site … provided those items are also available as in-app purchases within the app."                                                                                                                                                                               | This is a risk for showing online-event tickets bought on the web (see "Residual risks").                                  |
+| **3.1.1(a)** Link to Other Purchase Methods        | "These entitlements are not required for developers to include buttons, external links, or other calls to action in their United States storefront apps. … In all other storefronts, except for the United States storefront, where this prohibition does not apply, apps and their metadata may not include buttons, external links, or other calls to action that direct customers to purchasing mechanisms other than in-app purchase." | US: a "buy on the website" link is allowed. India: not allowed.                                                            |
 
 Note: the brief for this work cited 3.1.5 for physical goods. In the current guidelines 3.1.5 is
-*Cryptocurrencies*, and the physical-goods rule is **3.1.3(e)**.
+_Cryptocurrencies_, and the physical-goods rule is **3.1.3(e)**.
 
 ### Apple's "online group events" policy
 
@@ -35,7 +35,7 @@ rule is now part of 3.1.3(d) itself (the sentence in bold above).
 - <https://developer.apple.com/news/?id=yeyd5xuh>: Nov 5, 2021, reminder that the requirement applies
 - <https://developer.apple.com/news/?id=i71db0mv>: Jan 22, 2022, last extension, to June 30, 2022
 
-### The US storefront after *Epic v. Apple*
+### The US storefront after _Epic v. Apple_
 
 - **April 2025.** The district court found Apple in contempt of the 2021 anti-steering
   injunction. Apple then changed its guidelines: the "except for the United States storefront"
@@ -46,7 +46,7 @@ rule is now part of 3.1.3(d) itself (the sentence in bold above).
 - **2026.** Apple petitioned the Supreme Court (No. 25-1311). Reports say the anti-steering
   measures stay in effect while that continues.
 
-**What this means:** a US-storefront app *may* link to web checkout, including for digital
+**What this means:** a US-storefront app _may_ link to web checkout, including for digital
 content. A commission on those linked purchases may come back. The terms are still being
 litigated.
 
@@ -59,9 +59,8 @@ digital content.
 
 ### Free tickets
 
-IAP is required for *purchases* that unlock digital content. A free registration involves no
-payment, so there is nothing to route through IAP and no purchase to steer. Free tickets (price
-0) to online events are therefore allowed in every storefront. They go through the normal
+IAP is required for _purchases_ that unlock digital content. A free registration involves no
+payment, so there is nothing to route through IAP and no purchase to steer. Free tickets (price 0) to online events are therefore allowed in every storefront. They go through the normal
 booking flow, which confirms a free booking without a payment step.
 
 Guideline references: 3.1.1, and 3.1.3(f) ("provided there is no purchasing inside the app, or
@@ -71,14 +70,14 @@ calls to action for purchase outside of the app").
 
 The app has no in-app purchase. "Sold in app" means the existing Stripe or Razorpay checkout.
 
-| Storefront | Attendance | Paid tickets | Free tickets | Steering link to the web? | Rule |
-| --- | --- | --- | --- | --- | --- |
-| India | IN_PERSON | ✅ sold in app (Razorpay/Stripe) | ✅ | n/a (not needed) | 3.1.3(e): IAP not allowed |
-| India | HYBRID | ✅ sold in app ⚠️ owner/legal decision | ✅ | n/a | 3.1.3(e) for the in-person part (see below) |
-| India | ONLINE | ❌ not sold, no price shown, neutral notice | ✅ free registration | ❌ never | 3.1.3(d) needs IAP; 3.1.1(a) bars links |
-| USA | IN_PERSON | ✅ sold in app (Stripe) | ✅ | n/a | 3.1.3(e) |
-| USA | HYBRID | ✅ sold in app ⚠️ owner/legal decision | ✅ | n/a | 3.1.3(e) |
-| USA | ONLINE | ❌ not sold, neutral notice | ✅ free registration | ❌ none today (allowed in the US; owner decision) | 3.1.3(d) needs IAP or (US only) a link-out |
+| Storefront | Attendance | Paid tickets                                | Free tickets         | Steering link to the web?                         | Rule                                        |
+| ---------- | ---------- | ------------------------------------------- | -------------------- | ------------------------------------------------- | ------------------------------------------- |
+| India      | IN_PERSON  | ✅ sold in app (Razorpay/Stripe)            | ✅                   | n/a (not needed)                                  | 3.1.3(e): IAP not allowed                   |
+| India      | HYBRID     | ✅ sold in app ⚠️ owner/legal decision      | ✅                   | n/a                                               | 3.1.3(e) for the in-person part (see below) |
+| India      | ONLINE     | ❌ not sold, no price shown, neutral notice | ✅ free registration | ❌ never                                          | 3.1.3(d) needs IAP; 3.1.1(a) bars links     |
+| USA        | IN_PERSON  | ✅ sold in app (Stripe)                     | ✅                   | n/a                                               | 3.1.3(e)                                    |
+| USA        | HYBRID     | ✅ sold in app ⚠️ owner/legal decision      | ✅                   | n/a                                               | 3.1.3(e)                                    |
+| USA        | ONLINE     | ❌ not sold, neutral notice                 | ✅ free registration | ❌ none today (allowed in the US; owner decision) | 3.1.3(d) needs IAP or (US only) a link-out  |
 
 ### What the customer sees
 
@@ -151,6 +150,7 @@ Mitigations if Apple objects:
    - reconciliation with organizer payouts
 
    Large: estimate 3–4 weeks across API and iOS. Not planned.
+
 5. **Production switches.** All production switches are still `NO`. With `ALLOW_BOOKING_WRITES`
    off, a Prod build is browse-only ("Booking isn't available in the app yet"). App Review could
    question that under 2.1/4.2. Submit with booking enabled, or explain it in the review notes.
@@ -159,6 +159,6 @@ Mitigations if Apple objects:
 
 - App Store Review Guidelines: <https://developer.apple.com/app-store/review/guidelines/> (3.1.1, 3.1.1(a), 3.1.3, 3.1.3(b), 3.1.3(d), 3.1.3(e), 3.1.3(f))
 - Apple Developer News: <https://developer.apple.com/news/?id=6qfoid1d>, <https://developer.apple.com/news/?id=yeyd5xuh>, <https://developer.apple.com/news/?id=i71db0mv>
-- Ninth Circuit, *Epic Games v. Apple* (Dec 11, 2025): see the CourtListener link above
+- Ninth Circuit, _Epic Games v. Apple_ (Dec 11, 2025): see the CourtListener link above
 - 9to5Mac, Dec 11, 2025: <https://9to5mac.com/2025/12/11/apple-defeats-ban-on-charging-commission-on-linked-out-purchases-from-ios-apps/>
 - MacRumors, Apr 29, 2026 (stay reversed): <https://www.macrumors.com/2026/04/29/epic-games-wins-reversal-app-store-fee-battle/>

@@ -1,36 +1,36 @@
 {
-    "fees": {
-        "currency": "USD",
-        "subtotalMinor": 3300,
-        "discountMinor": 0,
-        "netSubtotalMinor": 3300,
-        "bookingFeeMinor": 149,
-        "paymentFeeMinor": 134,
-        "customerFeeMinor": 283,
-        "organizerFeeMinor": 0,
-        "taxLines": [],
-        "taxMinor": 0,
-        "totalMinor": 3583,
-        "customerFeeInclusiveMinor": 283,
-        "feeTaxRateBasisPoints": 0,
-        "feeTaxMinor": 0,
-        "maintenanceMinor": 0,
-        "maintenanceTreatment": "NOT_APPLICABLE",
-        "paymentFeeRate": {
-            "percentBps": 300,
-            "fixedMinor": 30,
-            "mode": "COST_RECOVERY",
-            "provider": {
-                "model": "stripe",
-                "percentBps": 290,
-                "fixedMinor": 30,
-                "taxOnFeeBps": 0
-            }
-        }
-    },
-    "feeScheduleVersion": "dbd468bddf068007",
-    "coupon": {
-        "code": null,
-        "applied": false
+  "fees": {
+    "currency": "USD",
+    "subtotalMinor": 3300,
+    "discountMinor": 0,
+    "netSubtotalMinor": 3300,
+    "bookingFeeMinor": 149,
+    "paymentFeeMinor": 134,
+    "customerFeeMinor": 283,
+    "organizerFeeMinor": 0,
+    "taxLines": [],
+    "taxMinor": 0,
+    "totalMinor": 3583,
+    "customerFeeInclusiveMinor": 283,
+    "feeTaxRateBasisPoints": 0,
+    "feeTaxMinor": 0,
+    "maintenanceMinor": 0,
+    "maintenanceTreatment": "NOT_APPLICABLE",
+    "paymentFeeRate": {
+      "percentBps": 300,
+      "fixedMinor": 30,
+      "mode": "COST_RECOVERY",
+      "provider": {
+        "model": "stripe",
+        "percentBps": 290,
+        "fixedMinor": 30,
+        "taxOnFeeBps": 0
+      }
     }
+  },
+  "feeScheduleVersion": "dbd468bddf068007",
+  "coupon": {
+    "code": null,
+    "applied": false
+  }
 }
