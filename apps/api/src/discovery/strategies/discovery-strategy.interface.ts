@@ -32,6 +32,10 @@ export interface DiscoverySection {
 export interface DiscoveryContext {
   /** Optional city to localise results (city-based; see NearbyStrategy). */
   city?: string;
+  /** The chosen city's OWN country (ISO code or name). Only applies with `city`. */
+  cityCountry?: string;
+  /** The chosen city's state or province, to tell two Springfields apart. Only with `city`. */
+  region?: string;
   /**
    * The country to scope to when no city is chosen, as the visitor's ISO code ("IN").
    *

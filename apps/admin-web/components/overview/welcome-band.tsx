@@ -73,13 +73,20 @@ export function WelcomeBand() {
         <ul className="flex min-h-[1.875rem] flex-wrap gap-2 text-brand-meta">
           <li className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border bg-background-surface px-3 py-1 font-medium text-text-primary">
             <CalendarDays className="h-3.5 w-3.5 text-text-secondary" aria-hidden />
-            {now ? (
-              TODAY_FORMAT.format(now)
-            ) : (
-              <span className="invisible" aria-hidden>
+            {/*
+              The pill is always as wide as the longest date, with the real one laid over that
+              invisible stand-in. Sized only while loading, a short date ("Friday, 1 January
+              2027") let the role pill rise back onto the date's line on a phone once the clock
+              was known, and everything below jumped up.
+            */}
+            <span className="grid">
+              <span className="invisible col-start-1 row-start-1" aria-hidden>
                 Wednesday, 30 September 2026
               </span>
-            )}
+              {now ? (
+                <span className="col-start-1 row-start-1">{TODAY_FORMAT.format(now)}</span>
+              ) : null}
+            </span>
           </li>
           {role && (
             <li className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border bg-background-surface px-3 py-1 font-medium text-text-primary">

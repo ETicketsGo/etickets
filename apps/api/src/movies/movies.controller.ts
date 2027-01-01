@@ -122,6 +122,9 @@ export class MoviesController {
 const showsQuerySchema = z.object({
   city: z.string().trim().min(1).max(80).optional(),
   country: z.string().trim().min(2).max(60).optional(),
+  // The chosen city's OWN country and state: two cities can share a name.
+  cityCountry: z.string().trim().min(2).max(60).optional(),
+  region: z.string().trim().max(80).optional(),
   /** Inclusive lower bound. Clamped to now by the service — the past is never bookable. */
   from: z.coerce.date().optional(),
   /** Exclusive upper bound. */
@@ -162,6 +165,8 @@ export class PublicMoviesController {
         z.object({
           city: z.string().optional(),
           country: z.string().trim().min(2).max(60).optional(),
+          cityCountry: z.string().trim().min(2).max(60).optional(),
+          region: z.string().trim().max(80).optional(),
           genre: z.string().optional(),
           q: z.string().optional(),
         }),
@@ -170,6 +175,8 @@ export class PublicMoviesController {
     q: {
       city?: string;
       country?: string;
+      cityCountry?: string;
+      region?: string;
       genre?: string;
       q?: string;
     },
@@ -201,7 +208,15 @@ export class PublicMoviesController {
   shows(
     @Param('slug') slug: string,
     @Query(new ZodValidationPipe(showsQuerySchema))
-    query: { city?: string; country?: string; from?: Date; to?: Date; limit: number },
+    query: {
+      city?: string;
+      country?: string;
+      cityCountry?: string;
+      region?: string;
+      from?: Date;
+      to?: Date;
+      limit: number;
+    },
   ) {
     return this.publicMovies.shows(slug, query);
   }

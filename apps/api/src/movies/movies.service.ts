@@ -1,3 +1,4 @@
+import { placeKey, venueInScope } from '../discovery/strategies/scope';
 import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
 import {
@@ -11,7 +12,6 @@ import type { CreateMovieInput, UpdateMovieInput } from '@eticketsgo/validation'
 import { Prisma } from '@prisma/client';
 import type { FeeMode } from '@eticketsgo/shared-types';
 import { PrismaService } from '../prisma/prisma.service';
-import { countryAliases } from '../common/country';
 import { AdvertisedPriceService, cardQuoteInputs } from '../pricing/advertised-price.service';
 import type { PriceDisplayMode } from '../pricing/price-display';
 import { SaleEligibilityService } from '../pricing/cinema-policy/sale-eligibility.service';
@@ -142,6 +142,9 @@ export interface PublicShowDto {
 
 export interface PublicShowFilters {
   city?: string;
+  /** The chosen city's own country and state, so a same-named city elsewhere is not mixed in. */
+  cityCountry?: string;
+  region?: string;
   /** Country scope for when no city is chosen; ignored when one is, as in `list`. */
   country?: string;
   from?: Date;
@@ -282,6 +285,9 @@ export class MoviesService {
 
 export interface PublicMovieFilters {
   city?: string;
+  /** The chosen city's own country and state, so a same-named city elsewhere is not mixed in. */
+  cityCountry?: string;
+  region?: string;
   /** Country scope for when no city is chosen. Ignored when one is — see the events list. */
   country?: string;
   genre?: string;
@@ -324,7 +330,7 @@ export class PublicMoviesService {
     // Filters are part of the anonymous cache key so distinct browse queries
     // (city/genre/text) never collide. Raw values keep case-sensitive matching
     // correct.
-    const key = `catalog:movies:${filters.city ?? 'all'}:${filters.country ?? 'all'}:${filters.genre ?? 'all'}:${filters.q ?? 'all'}`;
+    const key = `catalog:movies:${placeKey(filters)}:${filters.genre ?? 'all'}:${filters.q ?? 'all'}`;
     return this.cache.getOrSet(key, CATALOG_CACHE_TTL_SECONDS, () => this.query(filters));
   }
 
@@ -366,13 +372,7 @@ export class PublicMoviesService {
           ...bookable,
           // A film is discoverable IN A CITY when one of those bookable showings is at a
           // venue there.
-          ...(filters.city
-            ? { venue: { city: { equals: filters.city, mode: 'insensitive' } } }
-            : filters.country
-              ? // The same ranking as the events list: a chosen city beats an inferred
-                // country, because ANDing the two turns one bad hint into an empty page.
-                { venue: { country: { in: countryAliases(filters.country), mode: 'insensitive' } } }
-              : {}),
+          ...(filters.city || filters.country ? { venue: venueInScope(filters) } : {}),
         },
       },
     };
@@ -426,15 +426,7 @@ export class PublicMoviesService {
           experienceType: ExperienceType.MOVIE,
           status: EventStatus.PUBLISHED,
           organization: PUBLIC_ORGANIZER,
-          ...(filters.city
-            ? { venue: { city: { equals: filters.city, mode: 'insensitive' as const } } }
-            : filters.country
-              ? {
-                  venue: {
-                    country: { in: countryAliases(filters.country), mode: 'insensitive' as const },
-                  },
-                }
-              : {}),
+          ...(filters.city || filters.country ? { venue: venueInScope(filters) } : {}),
         },
       },
       select: { id: true, event: { select: { movieId: true } } },
@@ -609,15 +601,7 @@ export class PublicMoviesService {
           two currencies on one page, the second in a market the visitor had not chosen. A chosen
           city still beats an inferred country, as in `list`.
         */
-        ...(filters.city
-          ? { venue: { city: { equals: filters.city, mode: 'insensitive' as const } } }
-          : filters.country
-            ? {
-                venue: {
-                  country: { in: countryAliases(filters.country), mode: 'insensitive' as const },
-                },
-              }
-            : {}),
+        ...(filters.city || filters.country ? { venue: venueInScope(filters) } : {}),
       },
     };
 
