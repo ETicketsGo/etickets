@@ -268,6 +268,24 @@ describe('integration-real-postgres: COMBINED platform fee on the booking path',
       timeout,
     );
 
+  /**
+   * The band tests below delete or overlap this place's own band, which the admin guard
+   * allows only while the seeded national INR schedule (India, every state) still prices the
+   * place, and their "after delete" amounts are read from that schedule. CI seeds it with
+   * `npm run db:seed` before jest. On an unseeded database, say that plainly instead of
+   * failing on the guard's 409.
+   */
+  const requireNationalInrSchedule = async () => {
+    const national = await db!.feeRule.count({
+      where: { currency: 'INR', country: 'India', region: '*', active: true, deletedAt: null },
+    });
+    if (national === 0) {
+      throw new Error(
+        'Needs the seeded national INR fee schedule: run `npm run db:seed` on this database first (CI does this before jest).',
+      );
+    }
+  };
+
   let bandId = '';
   let combinedOrg: { orgId: string; venueId: string };
 
@@ -348,6 +366,7 @@ describe('integration-real-postgres: COMBINED platform fee on the booking path',
   maybe(
     'the booking keeps its fee and breakdown after the band is edited and deleted',
     async () => {
+      await requireNationalInrSchedule();
       const e = await event(combinedOrg, [RS(1_000)]);
       const booked = await book(input(e, [2]));
       const before = await db!.booking.findUniqueOrThrow({ where: { id: booked.id } });
@@ -411,6 +430,7 @@ describe('integration-real-postgres: COMBINED platform fee on the booking path',
   });
 
   maybe('refunds of a three-ticket COMBINED booking stay consistent', async () => {
+    await requireNationalInrSchedule();
     const o = await org(REGION);
     // The band above was deleted; give this place its own COMBINED band again.
     await admin.createFeeRule(adminId, {
