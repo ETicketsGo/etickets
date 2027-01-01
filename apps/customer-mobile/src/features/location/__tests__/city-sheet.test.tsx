@@ -3,8 +3,17 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { getParsed } from '@/services/http';
-import { CityChip } from '../city-picker';
+import { CityChip, CountryPrompt } from '../city-picker';
 import type { CityPreference } from '../api';
+
+/*
+  React Native's jest preset mocks Modal lazily: the first <Modal> rendered in a file loads the
+  real Modal module and its whole dependency graph (measured 1.5 s of the first test's 2 s,
+  every later test about 10 ms). On a loaded CI runner that one-time cost pushed the first
+  test past jest's 5 s limit. Importing it here moves the load into the file's setup, where it
+  belongs, and leaves every test's own time limit unchanged.
+*/
+import 'react-native/Libraries/Modal/Modal';
 
 /**
  * The city sheet, rendered. The reported defect: "the location dropdown displays both Indian
@@ -40,6 +49,7 @@ function preference(overrides: Partial<CityPreference> = {}): CityPreference {
     setCountry: jest.fn(),
     dismissSuggestion: jest.fn(),
     ready: true,
+    needsCountry: false,
     ...overrides,
   };
 }
@@ -154,22 +164,33 @@ describe('the city sheet', () => {
     await openSheet(preference({ market: 'US', scopeCountry: 'US', label: 'United States' }));
     await waitFor(() => expect(screen.getByText('Meridian')).toBeTruthy());
 
-    await act(async () => {
-      fireEvent.changeText(screen.getByPlaceholderText('City name'), 'Hy');
-    });
-
-    await waitFor(() =>
-      expect(mockedGet).toHaveBeenLastCalledWith('/public/location/cities', expect.anything(), {
-        country: 'US',
-        limit: 50,
-        q: 'Hy',
-      }),
-    );
-    // Hyderabad is in India, so a US search does not list it.
-    await waitFor(() =>
-      expect(screen.getByText(/No city with events on sale matches/)).toBeTruthy(),
-    );
-    expect(screen.queryByText('Hyderabad')).toBeNull();
+    // The search waits for typing to pause (250 ms). Step over that pause on a fake clock
+    // instead of waiting for it in real time, so the test does not depend on how busy the
+    // machine is.
+    jest.useFakeTimers();
+    try {
+      await act(async () => {
+        fireEvent.changeText(screen.getByPlaceholderText('City name'), 'Hy');
+      });
+      await act(async () => {
+        jest.advanceTimersByTime(300);
+      });
+      // waitFor advances the fake clock itself, so the query's own scheduling settles too.
+      await waitFor(() =>
+        expect(mockedGet).toHaveBeenLastCalledWith('/public/location/cities', expect.anything(), {
+          country: 'US',
+          limit: 50,
+          q: 'Hy',
+        }),
+      );
+      // Hyderabad is in India, so a US search does not list it.
+      await waitFor(() =>
+        expect(screen.getByText(/No city with events on sale matches/)).toBeTruthy(),
+      );
+      expect(screen.queryByText('Hyderabad')).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('a chosen city is ticked only under its own country', async () => {
@@ -204,5 +225,44 @@ describe('the city sheet', () => {
     });
     await waitFor(() => expect(screen.queryByText(/near you/i)).toBeNull());
     expect(screen.queryByText('Hyderabad')).toBeNull();
+  });
+
+  it('with no market known, the sheet asks for a country before listing any city', async () => {
+    const pref = preference({
+      market: null,
+      needsCountry: true,
+      scopeCountry: null,
+      label: 'Choose country',
+    });
+    await openSheet(pref);
+    expect(screen.getByText(/Pick the country you are shopping in/)).toBeTruthy();
+    // No country, so no list and no request for one.
+    expect(screen.queryByText('Hyderabad')).toBeNull();
+    expect(screen.queryByText('Meridian')).toBeNull();
+    expect(mockedGet).not.toHaveBeenCalled();
+
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText('Canada'));
+    });
+    await waitFor(() => expect(screen.getByText('All of Canada')).toBeTruthy());
+    expect(mockedGet).toHaveBeenLastCalledWith('/public/location/cities', expect.anything(), {
+      country: 'CA',
+      limit: 50,
+    });
+  });
+});
+
+describe('the country prompt', () => {
+  it('offers the three markets and applies the one picked', async () => {
+    const pref = preference({ market: null, needsCountry: true, scopeCountry: null });
+    await render(<CountryPrompt preference={pref} />);
+    expect(screen.getByText('Choose your country')).toBeTruthy();
+    for (const name of ['India', 'United States', 'Canada']) {
+      expect(screen.getByLabelText(name)).toBeTruthy();
+    }
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText('India'));
+    });
+    expect(pref.setCountry).toHaveBeenCalledWith('IN');
   });
 });

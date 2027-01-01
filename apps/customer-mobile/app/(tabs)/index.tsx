@@ -7,7 +7,7 @@ import { DiscoverySections } from '@/features/discovery/discovery-sections';
 import { useDiscovery } from '@/features/discovery/api';
 import { useCityPreference } from '@/features/location/api';
 import { ElsewhereAction } from '@/features/location/elsewhere';
-import { CitySuggestionBar } from '@/features/location/city-picker';
+import { CitySuggestionBar, CountryPrompt } from '@/features/location/city-picker';
 
 /**
  * Home: the storefront's front page on a phone. Browsable without an account, and scoped
@@ -24,7 +24,9 @@ export default function HomeScreen() {
     cityCountry: location.cityCountry,
   };
   // Same query DiscoverySections reads, so pull-to-refresh reloads the sections in place.
-  const { refetch, isRefetching } = useDiscovery(scope, location.ready);
+  // No market known yet: ask for a country rather than load a guessed one.
+  const loadable = location.ready && !location.needsCountry;
+  const { refetch, isRefetching } = useDiscovery(scope, loadable);
 
   return (
     <Screen padded={false} edges={['top']}>
@@ -39,11 +41,15 @@ export default function HomeScreen() {
           <RefreshControl refreshing={isRefetching} onRefresh={() => void refetch()} />
         }
       >
-        <DiscoverySections
-          scope={scope}
-          ready={location.ready}
-          emptyAction={<ElsewhereAction preference={location} />}
-        />
+        {location.ready && location.needsCountry ? (
+          <CountryPrompt preference={location} />
+        ) : (
+          <DiscoverySections
+            scope={scope}
+            ready={loadable}
+            emptyAction={<ElsewhereAction preference={location} />}
+          />
+        )}
       </ScrollView>
     </Screen>
   );

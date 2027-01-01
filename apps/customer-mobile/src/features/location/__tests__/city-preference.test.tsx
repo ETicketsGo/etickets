@@ -2,8 +2,8 @@ import { render, waitFor, act } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import React from 'react';
+import { deviceLocale } from '@/services/locale';
 import {
-  DEFAULT_MARKET,
   chooseCountryFromLink,
   parseStoredChoice,
   resetCityStoreForTests,
@@ -315,7 +315,7 @@ describe('scopeFor (the rule Home, Explore and Account all read)', () => {
     });
   });
 
-  it('before any choice: the detected country; unknown or not a market: the default, never everywhere', () => {
+  it('before any choice: the phone region; unknown or not a market: no market, so the customer is asked', () => {
     expect(scopeFor({ kind: 'auto' }, 'CA').label).toBe('Canada');
     expect(scopeFor({ kind: 'auto' }, 'US')).toEqual({
       city: null,
@@ -325,11 +325,15 @@ describe('scopeFor (the rule Home, Explore and Account all read)', () => {
       label: 'United States',
     });
     for (const detected of [null, 'GB']) {
-      expect(scopeFor({ kind: 'auto' }, detected)).toMatchObject({
+      // Neither India nor the United States is assumed: both would be wrong for someone.
+      expect(scopeFor({ kind: 'auto' }, detected)).toEqual({
         city: null,
-        country: DEFAULT_MARKET,
-        market: DEFAULT_MARKET,
+        country: null,
+        cityCountry: null,
+        market: null,
+        label: 'Choose country',
       });
+      expect(scopeFor({ kind: 'all' }, detected).market).toBeNull();
     }
   });
 });
@@ -393,12 +397,82 @@ describe('useCityPreference: timing', () => {
     resetCityStoreForTests();
   });
 
-  it('with no choice, is ready only once the detected country is known', async () => {
+  it('with no choice, the phone region applies as soon as storage is read', async () => {
     const result = mount();
     await waitFor(() => expect(result.current.ready).toBe(true));
-    // Never "ready" with the everywhere scope while the guess was still on its way.
+    // Never "ready" with an everywhere scope: the region is on the device, not on its way.
     expect(result.current.scopeCountry).toBe('IN');
     expect(result.current.label).toBe('India');
+    expect(result.current.needsCountry).toBe(false);
+  });
+});
+
+describe('useCityPreference: no saved choice and no usable phone region', () => {
+  const region = deviceLocale.country;
+  beforeEach(async () => {
+    await AsyncStorage.clear();
+    resetCityStoreForTests();
+    (deviceLocale as { country: string | null }).country = null;
+  });
+  afterEach(() => {
+    (deviceLocale as { country: string | null }).country = region;
+  });
+
+  it('asks for a country instead of assuming one, even though the server guesses India', async () => {
+    const result = mount();
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    expect(result.current.needsCountry).toBe(true);
+    expect(result.current.market).toBeNull();
+    expect(result.current.scopeCountry).toBeNull();
+    expect(result.current.label).toBe('Choose country');
+  });
+
+  it('a country picked from the prompt applies, is saved, and survives a restart', async () => {
+    const result = mount();
+    await waitFor(() => expect(result.current.needsCountry).toBe(true));
+    await act(async () => {
+      result.current.setCountry('CA');
+    });
+    expect(result.current.needsCountry).toBe(false);
+    expect(result.current.scopeCountry).toBe('CA');
+    await waitFor(async () => expect(await AsyncStorage.getItem('etg.city')).toBe('country:CA'));
+
+    resetCityStoreForTests();
+    const again = mount();
+    await waitFor(() => expect(again.current.ready).toBe(true));
+    expect(again.current.scopeCountry).toBe('CA');
+    expect(again.current.needsCountry).toBe(false);
+  });
+
+  it('a saved country is kept: nothing is asked again', async () => {
+    await AsyncStorage.setItem('etg.city', 'country:US');
+    const result = mount();
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    expect(result.current.needsCountry).toBe(false);
+    expect(result.current.market).toBe('US');
+  });
+
+  it('a saved city is kept too, even one an older version stored without its country', async () => {
+    await AsyncStorage.setItem('etg.city', 'Atlantis');
+    const result = mount();
+    await waitFor(() => expect(result.current.city).toBe('Atlantis'));
+    expect(result.current.needsCountry).toBe(false);
+  });
+});
+
+describe('useCityPreference: a saved country beats the phone region', () => {
+  beforeEach(async () => {
+    await AsyncStorage.clear();
+    resetCityStoreForTests();
+  });
+
+  it('a phone set up in India keeps the United States the customer saved', async () => {
+    await AsyncStorage.setItem('etg.city', 'country:US');
+    const result = mount();
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    expect(deviceLocale.country).toBe('IN');
+    expect(result.current.scopeCountry).toBe('US');
+    expect(result.current.market).toBe('US');
   });
 });
 

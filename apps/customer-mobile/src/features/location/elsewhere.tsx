@@ -29,11 +29,11 @@ export function ElsewhereAction({ preference }: { preference: CityPreference }) 
           })}
         </Text>
       ) : null}
-      {wholeCountry ? null : (
+      {wholeCountry || !preference.market ? null : (
         <Button
           label={t('mobileAccount.location.seeAll')}
           variant="secondary"
-          onPress={() => preference.setCountry(preference.market)}
+          onPress={() => preference.market && preference.setCountry(preference.market)}
         />
       )}
     </View>

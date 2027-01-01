@@ -80,7 +80,8 @@ function CitySheet({ preference, onClose }: { preference: CityPreference; onClos
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
   const { city, cityCountry, scopeCountry, market, topCities, setCity, setCountry } = preference;
-  const [country, setSheetCountry] = useState<string>(market);
+  // Null when no market is known yet: the sheet then asks for a country before any city.
+  const [country, setSheetCountry] = useState<string | null>(market);
   const [query, setQuery] = useState('');
   const debounced = useDebounced(query, 250);
   const all = useSellableCities(debounced, country, true);
@@ -90,17 +91,18 @@ function CitySheet({ preference, onClose }: { preference: CityPreference; onClos
     onClose();
   };
   const chooseCountry = () => {
+    if (!country) return;
     setCountry(country);
     onClose();
   };
 
   const searching = debounced.trim().length > 0;
   // "Near you" is the server's guess for the detected country: shown only under that country.
-  const nearby = searching ? [] : topCities.filter((c) => cityInMarket(c, country));
+  const nearby = searching || !country ? [] : topCities.filter((c) => cityInMarket(c, country));
   const nearbyKeys = new Set(nearby.map((c) => c.city.toLowerCase()));
-  const list = (all.data ?? []).filter((c) => cityInMarket(c, country));
+  const list = country ? (all.data ?? []).filter((c) => cityInMarket(c, country)) : [];
   const rest = list.filter((c) => !nearbyKeys.has(c.city.toLowerCase()));
-  const name = countryLabel(country);
+  const name = country ? countryLabel(country) : '';
   // A city is ticked only in its own country: Hyderabad (IN) is not ticked under Canada.
   const cityHere = (c: string) =>
     city !== null && city.toLowerCase() === c.toLowerCase() && (cityCountry ?? market) === country;
@@ -140,24 +142,32 @@ function CitySheet({ preference, onClose }: { preference: CityPreference; onClos
         ))}
       </ScrollView>
 
-      <View className="px-4 pb-3">
-        <Field
-          label={t('mobileAccount.location.searchCities')}
-          placeholder={t('mobileAccount.location.cityName')}
-          icon="search"
-          value={query}
-          onChangeText={setQuery}
-          autoCorrect={false}
-          returnKeyType="search"
-        />
-      </View>
+      {!country ? (
+        <Text variant="ui" tone="muted" className="px-4 py-6">
+          {t('mobileAccount.location.chooseCountryHint')}
+        </Text>
+      ) : null}
+
+      {country ? (
+        <View className="px-4 pb-3">
+          <Field
+            label={t('mobileAccount.location.searchCities')}
+            placeholder={t('mobileAccount.location.cityName')}
+            icon="search"
+            value={query}
+            onChangeText={setQuery}
+            autoCorrect={false}
+            returnKeyType="search"
+          />
+        </View>
+      ) : null}
 
       <ScrollView
         contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
       >
-        {!searching ? (
+        {!searching && country ? (
           <CityRow
             label={
               /^united /i.test(name)
@@ -212,7 +222,7 @@ function CitySheet({ preference, onClose }: { preference: CityPreference; onClos
           </View>
         ) : null}
 
-        {all.isSuccess && rest.length === 0 && nearby.length === 0 ? (
+        {country && all.isSuccess && rest.length === 0 && nearby.length === 0 ? (
           <Text variant="ui" tone="muted" className="px-4 py-6">
             {searching
               ? t('mobileAccount.location.noMatch', { query: debounced.trim() })
@@ -225,6 +235,36 @@ function CitySheet({ preference, onClose }: { preference: CityPreference; onClos
           </Text>
         ) : null}
       </ScrollView>
+    </View>
+  );
+}
+
+/**
+ * Shown in place of a market's events when no market is known: nothing chosen, and the
+ * phone's region is not one discovery covers. Asks, rather than guessing India or the United
+ * States (owner rule, 2027-01-01). One tap applies that whole country; the city button then
+ * narrows it as usual.
+ */
+export function CountryPrompt({ preference }: { preference: CityPreference }) {
+  const t = useT();
+  return (
+    <View className="gap-3 px-4 pt-10" accessibilityRole="summary">
+      <Text variant="d2" accessibilityRole="header">
+        {t('mobileAccount.location.chooseCountry')}
+      </Text>
+      <Text variant="body" tone="muted">
+        {t('mobileAccount.location.chooseCountryHint')}
+      </Text>
+      <View className="flex-row flex-wrap gap-2 pt-2">
+        {DISCOVERY_COUNTRIES.map((code) => (
+          <Chip
+            key={code}
+            label={countryLabel(code)}
+            selected={false}
+            onPress={() => preference.setCountry(code)}
+          />
+        ))}
+      </View>
     </View>
   );
 }

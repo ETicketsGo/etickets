@@ -15,6 +15,7 @@ import { formatMoney, formatShortTime, formatTag } from '@/services/locale';
 import { isAllIn, listingPriceText } from '@/features/pricing/price-display';
 import { useMovie, useMovieShows } from '@/features/cinema/movie-api';
 import { useCityPreference } from '@/features/location/api';
+import { CountryPrompt } from '@/features/location/city-picker';
 import { MovieRatings } from '@/features/cinema/movie-ratings';
 import {
   hasRating,
@@ -58,7 +59,8 @@ export default function MovieScreen() {
       country: location.cityCountry ?? location.scopeCountry,
       cityCountry: location.cityCountry,
     },
-    location.ready,
+    // No market known yet: the showtimes ask for a country instead of listing every market's.
+    location.ready && !location.needsCountry,
   );
 
   const scroll = useRef<ScrollView>(null);
@@ -250,7 +252,9 @@ export default function MovieScreen() {
           </Text>
           <Legend />
 
-          {showsQuery.isPending ? (
+          {location.ready && location.needsCountry ? (
+            <CountryPrompt preference={location} />
+          ) : showsQuery.isPending ? (
             <View className="gap-3">
               <Skeleton className="h-[84px] w-full" />
               <Skeleton className="h-32 w-full rounded-card" />

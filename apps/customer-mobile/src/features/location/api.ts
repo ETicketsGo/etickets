@@ -5,7 +5,7 @@ import { create } from 'zustand';
 import { z } from 'zod';
 import { getParsed } from '@/services/http';
 import { deviceLocale } from '@/services/locale';
-import { useLocale } from '@/i18n';
+import { t, useLocale } from '@/i18n';
 import { countryName } from '@/features/account/country-name';
 
 /**
@@ -74,14 +74,6 @@ export const locationKeys = {
  * (web-kit place-groups.ts): a city outside these is not offered by the picker.
  */
 export const DISCOVERY_COUNTRIES = ['IN', 'US', 'CA'] as const;
-
-/**
- * The market shown when nothing better is known: no choice, and the server's guess is missing
- * or a country discovery does not cover. Without a default the list was every country at
- * once, which is the "Indian and US cities together" defect. The United States, because it is
- * the platform's default market elsewhere too; the customer can switch at the top of the sheet.
- */
-export const DEFAULT_MARKET = 'US';
 
 /** The discovery country for a code or an English name ("IN", "India"), or null. */
 export function discoveryMarket(value: string | null | undefined): string | null {
@@ -168,11 +160,18 @@ export interface CityPreference {
   /** The chosen city's own country (`cityCountry` on /public/events), when known. */
   cityCountry: string | null;
   /**
-   * The market the customer is shopping in, always one of DISCOVERY_COUNTRIES: the chosen
-   * city's country, else the chosen country, else the detected one, else DEFAULT_MARKET.
+   * The market the customer is shopping in, one of DISCOVERY_COUNTRIES: the chosen city's
+   * country, else the chosen country, else the phone's own region. Null when none of those
+   * names a market: then the customer is asked (`needsCountry`), never assumed into one.
    * What the city sheet opens on.
    */
-  market: string;
+  market: string | null;
+  /**
+   * True when nothing chosen or detected names a market. Screens then ask for a country
+   * instead of showing one: guessing India or the United States shows the wrong events and
+   * prices to everyone the guess is wrong for (owner rule, 2027-01-01).
+   */
+  needsCountry: boolean;
   /** What the customer explicitly chose, or `auto`. */
   choice: LocationChoice;
   /** A few cities worth offering. Named to match the endpoint, which caps it. */
@@ -181,11 +180,11 @@ export interface CityPreference {
   suggestion: ResolvedLocation | null;
   /**
    * The country discovery is filtered to when no city is chosen: the one the customer chose,
-   * or before any choice the detected one (DEFAULT_MARKET when that is unknown or not a
-   * market). Null only while a city is chosen.
+   * or before any choice the phone's region. Null while a city is chosen, and while no market
+   * is known (`needsCountry`).
    */
   scopeCountry: string | null;
-  /** What the city button and the Account screen say: "Hyderabad", "India". */
+  /** What the city button and the Account screen say: "Hyderabad", "India", "Choose country". */
   label: string;
   /** A city in a country. Both are kept, so Hyderabad never loses which market it is in. */
   setCity: (city: string, country: string | null) => void;
@@ -327,11 +326,11 @@ export function chooseCountryFromLink(country: string): void {
  * - A city: that city, with its own country (`cityCountry`) so a Hyderabad picked in India
  *   is never matched to another market's city of that name.
  * - A country: that country.
- * - No choice yet, or the "All cities" an older version stored: the detected country (from
- *   the clock, never the language), named on the city button so the filter is never
- *   invisible. Detected country unknown or not a market: DEFAULT_MARKET. There is no
- *   every-country scope any more: it mixed India's and the United States' events and prices
- *   in one list, and a customer reaches another market with the switch in the city sheet.
+ * - No choice yet, or the "All cities" an older version stored: the phone's own region (from
+ *   its clock, never the language), named on the city button so the filter is never
+ *   invisible. When that is unknown or not a market, no market at all: the screens ask for a
+ *   country. There is no every-country scope: it mixed India's and the United States' events
+ *   and prices in one list.
  */
 export function scopeFor(
   choice: LocationChoice,
@@ -340,10 +339,10 @@ export function scopeFor(
   city: string | null;
   country: string | null;
   cityCountry: string | null;
-  market: string;
+  market: string | null;
   label: string;
 } {
-  const detected = discoveryMarket(detectedCountry) ?? DEFAULT_MARKET;
+  const detected = discoveryMarket(detectedCountry);
   switch (choice.kind) {
     case 'city':
       return {
@@ -367,7 +366,7 @@ export function scopeFor(
         country: detected,
         cityCountry: null,
         market: detected,
-        label: countryLabel(detected),
+        label: detected ? countryLabel(detected) : t('mobileAccount.location.chooseCountryShort'),
       };
   }
 }
@@ -393,7 +392,10 @@ export function useCityPreference(): CityPreference {
   }, []);
 
   const guess = resolved.data ?? null;
-  const scope = scopeFor(choice, guess?.scopeCountry ?? null);
+  // The market before any choice is the phone's own region (its clock), read on the device.
+  // The server's network guess only offers cities ("Near you", the suggestion bar): an IP
+  // address says where a network is, not which market somebody is shopping in.
+  const scope = scopeFor(choice, deviceLocale.country);
 
   /*
     A city stored by an older version has no country. Find it in the catalogue once and keep
@@ -417,16 +419,11 @@ export function useCityPreference(): CityPreference {
       country: discoveryMarket(found.countryCode ?? found.country),
     });
   }, [legacyCity, lookup.data]);
-  /*
-    With no choice yet the scope depends on the server's guess, so wait for it (or for it to
-    fail, which means everywhere). Otherwise a fresh install showed every country's events
-    and "All cities" for a moment, then switched to "India".
-  */
-  const settled = choice.kind !== 'auto' || !resolved.isPending;
   return {
     city: scope.city,
     cityCountry: scope.cityCountry,
     market: scope.market,
+    needsCountry: scope.market === null && scope.city === null,
     choice,
     topCities: guess?.topCities ?? [],
     // Only ever a suggestion on mobile: neither the clock nor the network is precise
@@ -437,6 +434,8 @@ export function useCityPreference(): CityPreference {
     setCity,
     setCountry,
     dismissSuggestion: () => useCityStore.setState({ dismissed: true }),
-    ready: ready && settled,
+    // The scope no longer waits on the network: the stored choice and the phone's region are
+    // both on the device, so a fresh install never shows one market and then another.
+    ready,
   };
 }
