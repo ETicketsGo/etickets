@@ -88,6 +88,15 @@ struct ConfigurationTests {
             #expect(prod.contains("\n\(key) = NO"), "\(key) must ship as NO in Prod.xcconfig")
         }
         #expect(prod.contains("PRODUCT_BUNDLE_IDENTIFIER = com.eticketsgo.customer\n"))
+        // Universal links and payment returns: the host the website actually serves.
+        #expect(prod.contains("\nWEB_HOST = www.eticketsgo.com\n"))
+    }
+
+    @Test("Production links: a www link opens in the app; the bare domain is not claimed")
+    func productionLinksUseWWW() throws {
+        let link = try #require(URL(string: "https://www.eticketsgo.com/events/jazz-night"))
+        #expect(SharedLink.parse(link, webHost: "www.eticketsgo.com") != nil)
+        #expect(SharedLink.parse(try #require(URL(string: "https://eticketsgo.com/events/jazz-night")), webHost: "www.eticketsgo.com") == nil)
     }
 
     @Test("QA allowlist matches exact identities only; wildcard entries approve nobody")
