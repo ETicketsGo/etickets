@@ -63,3 +63,19 @@ describe('phoneSignInCountries: the numbers a code can actually reach', () => {
     expect([...got].sort()).toEqual(ALL);
   });
 });
+
+describe('GET /capabilities apnsRegistration', () => {
+  const make = (v?: unknown) =>
+    new CapabilitiesController({
+      get: (k: string) => (k === 'PUSH_APNS_REGISTRATION_ENABLED' ? v : undefined),
+    } as never).get();
+
+  it('is false by default', () => {
+    expect(make(undefined).apnsRegistration).toBe(false);
+    expect(make(false).apnsRegistration).toBe(false);
+  });
+
+  it('is true only when the switch is on', () => {
+    expect(make(true).apnsRegistration).toBe(true);
+  });
+});

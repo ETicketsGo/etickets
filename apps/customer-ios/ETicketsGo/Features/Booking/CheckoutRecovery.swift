@@ -56,7 +56,8 @@ struct CheckoutRecoveryBanner: View {
         }
         .fullScreenCover(item: $resuming, onDismiss: { router.paymentReturn = nil; Task { await check() } }) { reserved in
             NavigationStack {
-                CheckoutView(created: reserved.booking, title: booking?.event.title ?? "Your booking", resumePolling: resumePolling) { outcome in
+                CheckoutView(created: reserved.booking, title: booking?.event.title ?? "Your booking", resumePolling: resumePolling,
+                             itemsLabel: booking?.itemsLabel ?? "Tickets") { outcome in
                     if outcome == .confirmed { router.paths[router.selectedTab] = []; router.selectedTab = .tickets }
                 }
             }

@@ -32,8 +32,9 @@ const TICKET_INCLUDE = {
   eventSession: {
     select: {
       startsAt: true,
-      // Whether the show still stands: a cancelled show's ticket is shown, but not its code.
+      // When the session ends: lets a wallet keep a long or still-selling session current.
       endsAt: true,
+      // Whether the show still stands: a cancelled show's ticket is shown, but not its code.
       status: true,
       screen: {
         select: {
@@ -342,6 +343,15 @@ export class TicketsService {
       ticketType: ticket.ticketType.name,
       event: { title: event.title, slug: event.slug },
       startsAt: ticket.eventSession.startsAt,
+      /*
+        ── WHEN THE SESSION ENDS ─────────────────────────────────────────────────────
+        Clients guessed "over" as a fixed number of hours after the start. A session that
+        sells while it is running (`sales-window.ts`) can run for a day, so a ticket bought at
+        the door in hour thirteen landed straight in "past" and dropped out of the offline
+        wallet. Additive and nullable: a client that predates it ignores it, and a client
+        reading it falls back to its own rule when it is absent.
+      */
+      endsAt: ticket.eventSession.endsAt ?? null,
       // Set when the show (or the whole event) was cancelled: the ticket cannot be used.
       showCancellation: cancelledScope ? { scope: cancelledScope } : null,
       // Null when this viewer may see the ticket but not present it (see above).

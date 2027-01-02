@@ -7,8 +7,11 @@ class JourneyUITestCase: XCTestCase {
     override func setUp() async throws { continueAfterFailure = false }
 
     func launch(_ arguments: [String], reset: Bool = true) -> XCUIApplication {
+        // A phone in India unless the test says otherwise: the demo catalogue is Indian, and the
+        // market comes from the time zone (CityStore), not from the Mac running the simulator.
+        let zone = arguments.contains("-ETGTimeZone") ? [] : ["-ETGTimeZone", "Asia/Kolkata"]
         let app = XCUIApplication()
-        app.launchArguments = (reset ? ["-ETGResetSession"] : []) + arguments
+        app.launchArguments = (reset ? ["-ETGResetSession"] : []) + zone + arguments
         app.launch()
         return app
     }
@@ -50,6 +53,15 @@ class JourneyUITestCase: XCTestCase {
         for _ in 0..<maxSwipes where !element.isHittable { app.swipeUp() }
     }
 
+    /// Scrolls until `element` is visible above a bottom bar. Content can scroll under a bar (as
+    /// everywhere in iOS); XCUITest still calls it hittable there, and a tap would land on the bar.
+    func scrollClear(_ element: XCUIElement, of bar: XCUIElement, in app: XCUIApplication, maxSwipes: Int = 8) {
+        for _ in 0..<maxSwipes {
+            if element.exists, element.isHittable, !bar.exists || element.frame.maxY < bar.frame.minY - 8 { return }
+            app.swipeUp(velocity: .slow)
+        }
+    }
+
     /// The "Total" row of the server's breakdown, e.g. "Total, ₹1,703.80".
     func totalLabel(in app: XCUIApplication) -> String {
         let row = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Total,")).firstMatch
@@ -64,7 +76,7 @@ final class BookingJourneyUITests: JourneyUITestCase {
         snap("01-event-detail")
         app.buttons["event.getTickets"].tap()
 
-        XCTAssertTrue(app.staticTexts["Date and time"].waitForExistence(timeout: 10))
+        waitFor(app.staticTexts["Date and time"], in: app)
         let add = app.buttons["Add one Lawn"]
         add.tap()
         let one = totalLabel(in: app)
@@ -92,6 +104,9 @@ final class BookingJourneyUITests: JourneyUITestCase {
 
         app.buttons["checkout.viewTickets"].tap()
         XCTAssertTrue(app.navigationBars["My Tickets"].waitForExistence(timeout: 10))
+        // The tab bar hidden while choosing tickets is back once the purchase is done.
+        XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.tabBars.buttons["Home"].isHittable)
         snap("07-tickets-after-purchase")
     }
 
@@ -100,7 +115,7 @@ final class BookingJourneyUITests: JourneyUITestCase {
         let getTickets = app.buttons["event.getTickets"]
         waitFor(getTickets, in: app)
         getTickets.tap()
-        let available = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Row' AND value == 'Available'"))
+        let available = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Row' AND value BEGINSWITH 'Available'"))
         XCTAssertTrue(available.firstMatch.waitForExistence(timeout: 10))
         // Named seats: a query over "available" seats can lag one update behind a tap.
         app.buttons["Row C, seat 5"].tap()
@@ -158,6 +173,24 @@ final class BookingJourneyUITests: JourneyUITestCase {
         XCTAssertFalse(totalLabel(in: app).isEmpty)       // quotes work signed out (public)
         XCTAssertTrue(app.buttons["Sign in to book"].exists)
         snap("13-signed-out-quote")
+    }
+
+    /// Choosing tickets is a purchase step with its own bottom bar: the tab bar is hidden there
+    /// only, and comes back on Back.
+    func testTabBarHiddenOnlyWhileChoosingTickets() {
+        let app = launch(["-ETGMockSignedIn", "-ETGTab", "home", "-ETGEvent", "monsoon-jazz-nights-hyderabad"])
+        let getTickets = app.buttons["event.getTickets"]
+        waitFor(getTickets, in: app)
+        XCTAssertTrue(app.tabBars.buttons["Home"].isHittable, "no tab bar on the event page")
+        getTickets.tap()
+        waitFor(app.staticTexts["Date and time"], in: app)
+        XCTAssertFalse(app.tabBars.buttons["Home"].exists && app.tabBars.buttons["Home"].isHittable,
+                       "tab bar shown while choosing tickets")
+        XCTAssertTrue(app.buttons["booking.reserve"].isHittable)
+        app.navigationBars.buttons.firstMatch.tap()
+        waitFor(getTickets, in: app)
+        XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.tabBars.buttons["Home"].isHittable, "tab bar did not come back")
     }
 }
 
@@ -223,6 +256,31 @@ final class CheckoutRecoveryUITests: JourneyUITestCase {
 }
 
 final class ProductStateUITests: JourneyUITestCase {
+    func testRequestRefundOnce() {
+        let app = launch(["-ETGMockSignedIn", "-ETGTab", "profile", "-ETGBookings"])
+        let booking = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Monsoon Jazz Nights'")).firstMatch
+        XCTAssertTrue(booking.waitForExistence(timeout: 10))
+        booking.tap()
+        let request = app.buttons["refund.request"]
+        scrollTo(request, in: app)
+        XCTAssertTrue(request.waitForExistence(timeout: 10))
+        request.tap()
+        // A multi-line TextField is a text view on iOS 17 and a text field on iOS 26.
+        let reason = app.descendants(matching: .any).matching(identifier: "refund.reason").firstMatch
+        XCTAssertTrue(reason.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["refund.submit"].isEnabled, "a reason is required")
+        reason.tap()
+        // Type only once the field has focus: iOS 17 takes a moment to focus a text view.
+        let focused = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hasKeyboardFocus == true"), object: reason)
+        if XCTWaiter().wait(for: [focused], timeout: 3) != .completed { reason.tap() }
+        reason.typeText("Cannot attend any more")
+        snap("18-refund-request")
+        app.buttons["refund.submit"].tap()
+        XCTAssertTrue(any("Requested, waiting for the organizer", in: app).waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["refund.request"].exists, "no second request while one is open")
+        snap("19-refund-requested")
+    }
+
     func testEditProfileRenamesTheAccount() {
         let app = launch(["-ETGMockSignedIn", "-ETGTab", "profile"])
         let edit = app.buttons["profile.edit"]
@@ -253,6 +311,77 @@ final class ProductStateUITests: JourneyUITestCase {
         snap("15-home-bengaluru")
         chip.tap()
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'All cities'")).firstMatch.tap()
+    }
+
+    /// One country's cities at a time; switching country is the customer's choice wherever
+    /// they are, rescopes Home, and survives a restart.
+    func testCountrySwitchShowsOneCountryAtATime() {
+        var app = launch(["-ETGTab", "home"])
+        let chip = app.buttons["home.city"]
+        XCTAssertTrue(waitFor(chip, in: app))
+        XCTAssertTrue(waitFor(any("Monsoon Jazz Nights", in: app), in: app), "the demo server starts in India")
+        chip.tap()
+        let country = app.segmentedControls["city.country"]
+        XCTAssertTrue(waitFor(country, in: app))
+        XCTAssertTrue(waitFor(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Hyderabad'")).firstMatch, in: app))
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Boise'")).firstMatch.exists,
+                       "a US city listed among Indian ones")
+        snap("18-cities-india")
+
+        country.buttons["United States"].tap()
+        let boise = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Boise'")).firstMatch
+        XCTAssertTrue(waitFor(boise, in: app))
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Hyderabad'")).firstMatch.exists,
+                       "an Indian city listed among US ones")
+        XCTAssertTrue(app.buttons["city.all"].label.hasPrefix("All cities in United States"))
+        snap("19-cities-us")
+        boise.tap()
+        XCTAssertTrue(waitFor(any("Nothing on in Boise yet", in: app), in: app))
+        XCTAssertFalse(any("Monsoon Jazz Nights", in: app).exists, "Indian events shown in a US city")
+        snap("20-home-boise")
+
+        // The choice survives a restart.
+        app.terminate()
+        app = launch(["-ETGTab", "home"], reset: false)
+        XCTAssertTrue(waitFor(any("Nothing on in Boise yet", in: app), in: app))
+        XCTAssertTrue(app.buttons["home.city"].label.contains("Boise"))
+
+        // Back to India from the empty state.
+        app.buttons["home.changeCity"].tap()
+        let picker = app.segmentedControls["city.country"]
+        XCTAssertTrue(waitFor(picker, in: app))
+        picker.buttons["India"].tap()
+        XCTAssertTrue(waitFor(app.buttons["city.all"], in: app))
+        XCTAssertTrue(app.buttons["city.all"].label.hasPrefix("All cities in India"))
+        app.buttons["city.all"].tap()
+        XCTAssertTrue(waitFor(any("Monsoon Jazz Nights", in: app), in: app))
+        XCTAssertTrue(app.buttons["home.city"].label.contains("India"))
+    }
+
+    /// A phone whose time zone is in none of our markets (here London) is asked for a country
+    /// on Home, Explore and Movies, never shown a guessed one; the choice is kept.
+    func testUnsupportedRegionAsksForCountry() {
+        var app = launch(["-ETGTimeZone", "Europe/London", "-ETGTab", "home"])
+        XCTAssertTrue(waitFor(any("Choose your country", in: app), in: app))
+        XCTAssertTrue(app.buttons["home.city"].label.contains("Choose your country"))
+        XCTAssertFalse(any("Monsoon Jazz Nights", in: app).exists, "a guessed market's events")
+        snap("21-choose-country")
+
+        // The city sheet asks for the country before any city.
+        app.buttons["home.city"].tap()
+        XCTAssertTrue(waitFor(app.staticTexts["city.chooseCountry"], in: app))
+        XCTAssertFalse(app.buttons["city.all"].exists)
+        app.buttons["Close"].tap()
+
+        app.buttons["country.prompt.CA"].tap()
+        XCTAssertTrue(waitFor(any("Nothing on in Canada yet", in: app), in: app))
+        XCTAssertTrue(app.buttons["home.city"].label.contains("Canada"))
+        snap("22-home-canada")
+
+        // Kept across a restart.
+        app.terminate()
+        app = launch(["-ETGTimeZone", "Europe/London", "-ETGTab", "home"], reset: false)
+        XCTAssertTrue(waitFor(any("Nothing on in Canada yet", in: app), in: app))
     }
 
     func testErrorThenRetry() {
@@ -295,5 +424,99 @@ final class ProductStateUITests: JourneyUITestCase {
         scrollTo(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Total,")).firstMatch, in: app)
         XCTAssertFalse(totalLabel(in: app).isEmpty)
         snap("21-large-text-summary")
+    }
+
+    /// The largest accessibility size: the event page's new facts and the steppers are still
+    /// reachable and tappable (rows become columns instead of squeezing).
+    func testLargestTextEventAndSteppers() {
+        let app = launch(["-ETGMockSignedIn", "-ETGTab", "home", "-ETGEvent", "monsoon-jazz-nights-hyderabad",
+                          "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        XCTAssertTrue(app.buttons["event.getTickets"].waitForExistence(timeout: 10))
+        XCTAssertTrue(any("Age limit: 16+", in: app).exists)
+        snap("22-largest-text-event")
+        let terms = app.descendants(matching: .any)["event.terms"]
+        scrollTo(terms, in: app, maxSwipes: 12)
+        XCTAssertTrue(terms.exists)
+        app.buttons["event.getTickets"].tap()
+        let add = app.buttons["Add one Lawn"]
+        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        scrollTo(add, in: app)
+        XCTAssertTrue(add.isHittable)
+        add.tap()
+        snap("23-largest-text-selection")
+    }
+
+    /// App Store rules: an online event's paid tier can't be bought in the app; its free tier can.
+    func testOnlineEventPaidTicketsNotSoldInApp() {
+        let app = launch(["-ETGMockSignedIn", "-ETGTab", "home", "-ETGEvent", "songwriting-masterclass-online"])
+        XCTAssertTrue(app.descendants(matching: .any)["event.onlineNotSold"].waitForExistence(timeout: 10))
+        XCTAssertTrue(any("Sample event", in: app).exists)
+        XCTAssertFalse(any("999", in: app).exists, "a price for a tier the app can't sell")
+        snap("24-online-event")
+        app.buttons["event.getTickets"].tap()
+        let paid = app.buttons["Add one Full class"]
+        XCTAssertTrue(paid.waitForExistence(timeout: 10))
+        XCTAssertFalse(paid.isEnabled)
+        XCTAssertTrue(app.buttons["Add one Opening talk"].isEnabled)
+        XCTAssertFalse(any("website", in: app).exists)
+        snap("25-online-selection")
+    }
+
+    /// Add-ons and bundles: chosen next to the tickets, priced by the server's quote, held and
+    /// paid with the order. Extras alone (no ticket) make a valid cart, as on the website.
+    func testAddOnsAndBundlesPurchase() {
+        let app = launch(["-ETGMockSignedIn", "-ETGTab", "home", "-ETGEvent", "laugh-riot-standup-vijayawada"])
+        let getTickets = app.buttons["event.getTickets"]
+        waitFor(getTickets, in: app)
+        getTickets.tap()
+
+        let reserve = app.buttons["booking.reserve"]
+        waitFor(reserve, in: app)
+        XCTAssertFalse(reserve.isEnabled, "reserve enabled with an empty cart")
+
+        let parking = app.buttons["Add one Parking pass"]
+        scrollClear(parking, of: reserve, in: app)
+        waitFor(parking, in: app)
+        XCTAssertTrue(app.descendants(matching: .any)["booking.addOns"].exists)
+        parking.tap()
+        let one = totalLabel(in: app)
+        XCTAssertFalse(one.isEmpty, "no server quote for an extras-only cart")
+        XCTAssertEqual(reserve.label, "Reserve 1 add-on")
+
+        let bundle = app.buttons["Add one Date night for two"]
+        scrollClear(bundle, of: reserve, in: app)
+        bundle.tap()
+        let requoted = expectation(for: NSPredicate(format: "label != %@", one),
+                                   evaluatedWith: app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Total,")).firstMatch)
+        wait(for: [requoted], timeout: 10)
+        XCTAssertEqual(reserve.label, "Reserve 1 add-on, 1 bundle")
+        XCTAssertTrue(any("Tickets, add-ons and bundles", in: app).exists, "the subtotal is labelled as tickets only")
+        snap("27-extras-selected")
+
+        scrollTo(reserve, in: app)
+        reserve.tap()
+        waitFor(app.staticTexts["Tickets held for you"], in: app)
+        snap("28-extras-held")
+        app.buttons["checkout.pay"].tap()
+        waitFor(app.buttons["provider.approve"], in: app)
+        app.buttons["provider.approve"].tap()
+        waitFor(app.staticTexts["You're going!"], timeout: 20, in: app)
+        snap("29-extras-confirmed")
+    }
+
+    /// The receipt row is listed and opens the server's document. Quick Look draws the document
+    /// out of process, and querying the UI tree under it times out, so the test stops at the
+    /// tap. ReceiptTests covers the fetch, the private file and its removal.
+    func testReceiptListedOnBooking() {
+        let app = launch(["-ETGMockSignedIn", "-ETGTab", "profile", "-ETGBookings"])
+        let booking = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Monsoon Jazz Nights'")).firstMatch
+        XCTAssertTrue(booking.waitForExistence(timeout: 10))
+        booking.tap()
+        let receipt = app.buttons["receipt.row"]
+        XCTAssertTrue(receipt.waitForExistence(timeout: 10))
+        scrollTo(receipt, in: app)
+        XCTAssertTrue(receipt.label.contains("Tax invoice"))
+        XCTAssertTrue(receipt.isEnabled)
+        snap("26-receipt-row")
     }
 }

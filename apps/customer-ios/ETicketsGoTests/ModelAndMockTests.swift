@@ -71,6 +71,11 @@ struct ModelAndMockTests {
         #expect(Formatters.money(minor: 79900, currency: "INR", locale: india) == "₹799")
         #expect(Formatters.money(minor: 49350, currency: "INR", locale: india) == "₹493.50")
         #expect(Formatters.money(minor: 167790, currency: "INR", locale: india) == "₹1,677.90")
+        // As the website (shared-types format.ts): the currency picks the locale, INR drops
+        // paise only when there are none, and USD always shows cents.
+        #expect(Formatters.money(minor: 48235000, currency: "INR") == "₹4,82,350")
+        #expect(Formatters.money(minor: 1200, currency: "USD") == "$12.00")
+        #expect(Formatters.money(minor: 1294000, currency: "USD") == "$12,940.00")
         #expect(Formatters.fromPrice(minor: 0, currency: "INR") == "Free")
         #expect(Formatters.fromPrice(minor: nil, currency: "INR") == nil)
         #expect(Formatters.category("live-music") == "Live Music")
@@ -84,11 +89,12 @@ struct ModelAndMockTests {
         let kolkata = TimeZone(identifier: "Asia/Kolkata")!
 
         let abroad = Formatters.time(show, timeZone: "Asia/Kolkata", locale: locale, deviceZone: denver)
-        #expect(abroad.hasPrefix("7:30\u{202F}PM") || abroad.hasPrefix("7:30 PM"))
-        #expect(abroad.count > "7:30 PM".count)  // zone named
+        #expect(abroad == "7:30 pm IST")  // the storefront's style, zone named
 
         let atHome = Formatters.time(show, timeZone: "Asia/Kolkata", locale: locale, deviceZone: kolkata)
-        #expect(atHome.count <= "7:30 PM".count)  // same zone: no suffix
+        #expect(atHome == "7:30 pm")  // same zone: no suffix
+        #expect(Formatters.eventDate(show, timeZone: "Asia/Kolkata", deviceZone: kolkata) == "Sat 7 Nov, 7:30 pm")
+        #expect(Formatters.time(show, timeZone: "America/Denver", deviceZone: kolkata) == "7:00 am MST")
 
         // No or unknown zone: the device's clock, as before.
         #expect(Formatters.venueZone(nil, deviceZone: denver) == denver)
@@ -134,11 +140,11 @@ struct ModelAndMockTests {
     @Test("A failed load shows an error; a failed refresh keeps the content")
     func homeViewModelStates() async {
         let model = HomeViewModel(catalog: FailingCatalog())
-        await model.load()
+        await model.load(MarketScope(city: nil, market: .india))
         guard case .failed = model.state else { Issue.record("expected failure"); return }
 
         let loaded = HomeViewModel(catalog: catalog)
-        await loaded.load()
+        await loaded.load(MarketScope(city: nil, market: .india))
         #expect(loaded.state.value != nil)
     }
 }
@@ -151,10 +157,10 @@ func signedInSession(configuration: AppConfiguration = .mock) async -> AuthSessi
 }
 
 struct FailingCatalog: CatalogRepository {
-    func discovery(city: String?) async throws -> DiscoveryFeed { throw APIError.transport(.notConnectedToInternet) }
+    func discovery(_ scope: MarketScope) async throws -> DiscoveryFeed { throw APIError.transport(.notConnectedToInternet) }
     func events(_ query: EventQuery) async throws -> Page<EventSummary> { throw APIError.transport(.timedOut) }
     func event(slug: String) async throws -> EventDetail { throw APIError.transport(.timedOut) }
-    func movieShows(slug: String) async throws -> MovieShows { throw APIError.transport(.timedOut) }
+    func movieShows(slug: String, scope: MarketScope) async throws -> MovieShows { throw APIError.transport(.timedOut) }
 }
 
 @Suite("MOCK fixtures stay in the future")

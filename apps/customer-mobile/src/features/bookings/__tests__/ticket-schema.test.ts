@@ -48,6 +48,16 @@ describe('ticket contract', () => {
   });
 });
 
+describe('session end (endsAt, additive 2026-12)', () => {
+  it('accepts a ticket with, without, or with a null endsAt', () => {
+    expect(ticketSchema.parse(ticket({ endsAt: '2026-10-02T02:00:00.000Z' })).endsAt).toBe(
+      '2026-10-02T02:00:00.000Z',
+    );
+    expect(ticketSchema.parse(ticket({ endsAt: null })).endsAt).toBeNull();
+    expect(ticketSchema.safeParse(ticket()).success).toBe(true);
+  });
+});
+
 describe('transferred tickets (qrToken withheld by the server)', () => {
   it('accepts a null, missing or empty qrToken', () => {
     expect(ticketSchema.parse(ticket({ qrToken: null, qrDataUrl: null })).qrToken).toBeNull();

@@ -3030,6 +3030,9 @@ export class BookingsService {
             select: {
               title: true,
               slug: true,
+              // ONLINE/IN_PERSON/HYBRID: the iOS app may not take payment for an online event
+              // (App Store 3.1.3(d)) and must know before the detail loads.
+              attendanceMode: true,
               venue: { select: { timezone: true, country: true } },
               // A cancelled show is said so on the row, not only in the drawer.
               status: true,

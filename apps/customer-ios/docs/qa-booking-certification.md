@@ -10,7 +10,7 @@ PROD: it is hard-wired to `api-qa.eticketsgo.com`.
 2. **Accounts:**
    - A disposable QA **customer** account, approved for QA writes.
    - Optionally, a QA **staff** account in the event's organisation, for the check-in steps.
-3. **Event:** a disposable QA event priced in **USD or CAD**, with a paid ticket type on sale. INR routes to Razorpay, which has no app checkout yet.
+3. **Event:** a disposable QA event priced in **USD or CAD**, with a paid ticket type on sale. An INR event routes to Razorpay Checkout instead, which needs Razorpay **test-mode** keys and its webhook on the QA API.
 4. **QA API configuration:**
    - Stripe is in **test mode**, with the webhook endpoint `POST /api/payments/webhooks/stripe` registered and its signing secret set.
    - Merge #469 first, so check-in refuses reversed bookings.

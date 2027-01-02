@@ -16,5 +16,11 @@
     "country": "India",
     "countryCode": "IN",
     "eventCount": 2
+  },
+  {
+    "city": "Boise",
+    "country": "United States",
+    "countryCode": "US",
+    "eventCount": 0
   }
 ]

@@ -11,11 +11,18 @@ final class MoviesViewModel {
 
     /// The "now showing" list from /public/discovery — the one movie listing whose response
     /// contract the inventory confirmed. (GET /public/movies exists; its shape is unverified.)
-    func load() async {
+    /// Scoped to the customer's city or market, like Home.
+    private var loadedScope: MarketScope?
+
+    func load(_ scope: MarketScope) async {
+        if scope != loadedScope { state = .loading; loadedScope = scope }
         if state.value == nil { state = .loading }
         do {
-            state = .loaded(try await catalog.discovery().nowShowing)
+            let films = try await catalog.discovery(scope).nowShowing
+            guard scope == loadedScope else { return }
+            state = .loaded(films)
         } catch {
+            guard scope == loadedScope else { return }
             if state.value == nil { state = .failed(error.userMessage) }
         }
     }
@@ -29,8 +36,10 @@ struct MoviesView: View {
 
     var body: some View {
         ScrollView {
-            if let model {
-                LoadableView(state: model.state, retry: { Task { await model.load() } }) { movies in
+            if container.city.needsCountry {
+                CountryPromptView()
+            } else if let model {
+                LoadableView(state: model.state, retry: { Task { await reload() } }) { movies in
                     if movies.isEmpty {
                         EmptyStateView(systemImage: "film", title: "No movies showing",
                                        message: "Check back soon for new releases.")
@@ -49,11 +58,16 @@ struct MoviesView: View {
         }
         .etgScreenBackground()
         .navigationTitle("Movies")
-        .refreshable { await model?.load() }
-        .task {
+        .refreshable { await reload() }
+        .task(id: container.city.scope) {
             if model == nil { model = MoviesViewModel(catalog: container.catalog) }
-            if model?.state.value == nil { await model?.load() }
+            await reload()
         }
+    }
+
+    private func reload() async {
+        guard let scope = container.city.scope else { return }
+        await model?.load(scope)
     }
 }
 
@@ -102,11 +116,19 @@ final class MovieDetailViewModel {
         self.catalog = catalog
     }
 
-    func load() async {
+    private var loadedScope: MarketScope?
+
+    /// Screenings in the customer's city, or their market when no city is chosen (as the
+    /// website does): never another country's screenings in another currency.
+    func load(_ scope: MarketScope) async {
+        if scope != loadedScope { state = .loading; loadedScope = scope }
         if state.value == nil { state = .loading }
         do {
-            state = .loaded(try await catalog.movieShows(slug: summary.slug))
+            let shows = try await catalog.movieShows(slug: summary.slug, scope: scope)
+            guard scope == loadedScope else { return }
+            state = .loaded(shows)
         } catch {
+            guard scope == loadedScope else { return }
             if state.value == nil { state = .failed(error.userMessage) }
         }
     }
@@ -152,8 +174,10 @@ struct MovieDetailView: View {
                 }
                 .padding(.horizontal, ETGSpace.gutter)
 
-                if let model {
-                    LoadableView(state: model.state, retry: { Task { await model.load() } }) { shows in
+                if container.city.needsCountry {
+                    CountryPromptView()
+                } else if let model {
+                    LoadableView(state: model.state, retry: { Task { if let scope = container.city.scope { await model.load(scope) } } }) { shows in
                         showtimes(shows)
                     }
                 }
@@ -163,9 +187,10 @@ struct MovieDetailView: View {
         .etgScreenBackground()
         .navigationTitle(movie.title)
         .navigationBarTitleDisplayMode(.inline)
-        .task {
+        .task(id: container.city.scope) {
             if model == nil { model = MovieDetailViewModel(summary: movie, catalog: container.catalog) }
-            if model?.state.value == nil { await model?.load() }
+            guard let scope = container.city.scope else { return }
+            await model?.load(scope)
         }
     }
 

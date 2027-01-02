@@ -22,7 +22,8 @@ struct AppConfiguration: Sendable, Equatable {
     /// Exact email addresses or E.164 phone numbers. No patterns: a wildcard could admit
     /// accounts nobody approved.
     var qaTestAccounts: [String] = []
-    /// Whether this build may create holds, start payments or cancel bookings. Off for QA and
+    /// Whether this build may create holds, start payments or release holds (new bookings; refunds
+    /// of existing bookings follow `refundRequestsPermitted` instead). Off for QA and
     /// PROD until separately approved: QA booking data must not be mutated from the app.
     /// MOCK simulates the whole journey against an in-memory server.
     var allowsBookingWrites = false
@@ -38,6 +39,15 @@ struct AppConfiguration: Sendable, Equatable {
         case .prod: allowsBookingWrites && permits(.post)
         }
     }
+    /// Whether a customer may ask for a refund of a booking they already have (or cancel a free
+    /// one). Any write this build allows: turning new bookings off never takes away a refund
+    /// the organizer's policy still offers. QA also needs an approved identity (APIClient).
+    var refundRequestsPermitted: Bool {
+        switch environment {
+        case .mock: true
+        case .qa, .prod: permits(.post)
+        }
+    }
     /// Whether a provider-hosted checkout page may be opened from the app. Off for QA and PROD
     /// until real QA checkout is certified; MOCK uses the simulated provider.
     var allowsNativeCheckout = false
@@ -45,6 +55,10 @@ struct AppConfiguration: Sendable, Equatable {
     var webHost: String?
     /// The app's own URL scheme (Info.plist CFBundleURLTypes).
     var appURLScheme: String?
+    /// PUSH_ENABLED: whether this build may ask for notification permission and register for
+    /// remote notifications. NO in every committed configuration until the Apple Developer team
+    /// has an APNs key and the App ID has the Push Notifications capability (README).
+    var pushEnabled = false
 
     var nativeCheckoutPermitted: Bool { environment == .mock || (environment != .mock && allowsNativeCheckout && bookingWritesPermitted) }
 
@@ -83,9 +97,11 @@ struct AppConfiguration: Sendable, Equatable {
         let environment = (info["ETGEnvironment"] as? String)
             .flatMap { AppEnvironment(rawValue: $0.lowercased()) } ?? .mock
         let scheme = ((info["CFBundleURLTypes"] as? [[String: Any]])?.first?["CFBundleURLSchemes"] as? [String])?.first
+        let push = (info["ETGPushEnabled"] as? String)?.uppercased() == "YES"
         guard environment != .mock else {
             var mock = AppConfiguration.mock
             mock.appURLScheme = scheme
+            mock.pushEnabled = push
             return mock
         }
 
@@ -104,7 +120,8 @@ struct AppConfiguration: Sendable, Equatable {
             prodLaunchApproved: environment == .prod && (info["ETGProdLaunchApproved"] as? String)?.uppercased() == "YES",
             allowsNativeCheckout: (info["ETGNativeCheckout"] as? String)?.uppercased() == "YES",
             webHost: (info["ETGWebHost"] as? String).flatMap { $0.isEmpty ? nil : $0 },
-            appURLScheme: scheme)
+            appURLScheme: scheme,
+            pushEnabled: push)
     }
 
     static func load(from bundle: Bundle = .main) -> AppConfiguration {

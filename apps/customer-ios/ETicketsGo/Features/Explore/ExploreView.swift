@@ -12,12 +12,14 @@ final class ExploreViewModel {
 
     init(catalog: any CatalogRepository) { self.catalog = catalog }
 
-    /// What the result list depends on; the view reloads when it changes.
-    var city: String?
+    /// Where the customer is browsing (city and market). Nil until the market is known, and
+    /// until then nothing is searched: an unscoped search would mix countries.
+    var scope: MarketScope?
 
+    /// What the result list depends on; the view reloads when it changes.
     var queryKey: EventQuery {
         let text = searchText.trimmingCharacters(in: .whitespaces)
-        return EventQuery(text: text.isEmpty ? nil : text, category: category, city: city)
+        return EventQuery(text: text.isEmpty ? nil : text, category: category, city: scope?.city, market: scope?.market)
     }
 
     func loadCategories() async {
@@ -27,6 +29,7 @@ final class ExploreViewModel {
 
     func search() async {
         results = .loading
+        guard scope != nil else { return }
         do {
             results = .loaded(try await catalog.events(queryKey).data)
         } catch is CancellationError {
@@ -90,7 +93,7 @@ struct ExploreView: View {
         .scrollDismissesKeyboard(.immediately)
         .searchable(text: $model.searchText, placement: .navigationBarDrawer(displayMode: .always),
                     prompt: "Events, venues, cities")
-        .onChange(of: container.city.selected?.city, initial: true) { _, city in model.city = city }
+        .onChange(of: container.city.scope, initial: true) { _, scope in model.scope = scope }
         .task(id: model.queryKey) {
             // Debounce typing; a newer key cancels this task before it fires.
             try? await Task.sleep(for: .milliseconds(250))
@@ -101,6 +104,15 @@ struct ExploreView: View {
 
     @ViewBuilder
     private func results(_ model: ExploreViewModel) -> some View {
+        if container.city.needsCountry {
+            CountryPromptView().listRowBackground(Color.clear).listRowSeparator(.hidden)
+        } else {
+            resultList(model)
+        }
+    }
+
+    @ViewBuilder
+    private func resultList(_ model: ExploreViewModel) -> some View {
         switch model.results {
         case .idle, .loading:
             LoadingStateView().listRowBackground(Color.clear).listRowSeparator(.hidden)
@@ -118,6 +130,7 @@ struct ExploreView: View {
                 NavigationLink(value: Route.event(slug: event.slug)) {
                     EventRow(event: event, imageBase: container.configuration.apiBaseURL)
                 }
+                .saveEventMenu(event.id)
                 .listRowBackground(Color.clear)
                 .listRowSeparatorTint(ETGColor.rule)
             }

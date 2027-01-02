@@ -12,6 +12,9 @@ private struct FlakyBookingRepository: BookingRepository {
     func quote(_ body: QuoteBody) async throws -> Quote { try await base.quote(body) }
     func createBooking(_ body: CreateBookingBody, idempotencyKey: String) async throws -> CreatedBooking { try await base.createBooking(body, idempotencyKey: idempotencyKey) }
     func startPayment(bookingId: String) async throws -> PaymentStart { try await base.startPayment(bookingId: bookingId) }
+    func verifyRazorpay(bookingId: String, proof: RazorpayPaymentProof) async throws -> RazorpayVerification {
+        try await base.verifyRazorpay(bookingId: bookingId, proof: proof)
+    }
     func booking(id: String) async throws -> Booking {
         if await counter.next() <= failures { throw APIError.transport(.networkConnectionLost) }
         return try await base.booking(id: id)
@@ -185,7 +188,7 @@ struct SharedLinkTests {
         router.open(.booking(id: "b"))
         #expect(router.selectedTab == .profile && router.paths[.profile] == [.bookings])
         router.open(.movie(slug: "m"))
-        #expect(router.selectedTab == .movies && router.paths[.movies] == [.movieLink(slug: "m")])
+        #expect(router.selectedTab == .home && router.paths[.home] == [.movieLink(slug: "m")])
     }
 }
 

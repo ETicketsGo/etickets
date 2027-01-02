@@ -11,7 +11,7 @@ final class CustomerJourneyUITests: XCTestCase {
 
     private func launch(_ arguments: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-ETGResetSession"] + arguments
+        app.launchArguments = ["-ETGResetSession", "-ETGTimeZone", "Asia/Kolkata"] + arguments
         app.launch()
         return app
     }
@@ -23,10 +23,9 @@ final class CustomerJourneyUITests: XCTestCase {
 
     func testHomeShowsBrandShelvesAndTabs() {
         let app = launch()
-        XCTAssertTrue(app.staticTexts["What's on"].waitForExistence(timeout: 10))
-        XCTAssertTrue(element(containing: "ETicketsGo", in: app).exists)
-        XCTAssertTrue(app.staticTexts["Now showing"].waitForExistence(timeout: 5))
-        for tab in ["Home", "Explore", "Movies", "Tickets", "Profile"] {
+        XCTAssertTrue(element(containing: "ETicketsGo", in: app).waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["home.hero"].waitForExistence(timeout: 10))
+        for tab in ["Home", "Explore", "Tickets", "Account"] {
             XCTAssertTrue(app.buttons[tab].exists, "missing tab \(tab)")
         }
     }

@@ -1,37 +1,92 @@
 import SwiftUI
 
-/// City choice (GET /public/location/cities). Scopes Home and Explore.
+/// Country, then city. The country switch shows one market's cities at a time
+/// (GET /public/location/cities?country=), so Indian and US cities are never listed together,
+/// and the customer can switch country wherever they are. Picking a city or "All cities in
+/// <country>" scopes Home, Explore and Movies. With no market known yet, no country is
+/// selected and the sheet asks for one before listing any city.
 struct CityPickerView: View {
     @Environment(AppContainer.self) private var container
     @Environment(\.dismiss) private var dismiss
-    @State private var cities: Loadable<[City]> = .idle
+    @State private var shown: Market?
+    @State private var cities: [Market: Loadable<[City]>] = [:]
 
     var body: some View {
         NavigationStack {
             List {
-                Button { container.city.choose(nil) } label: { row("All cities", detail: nil, selected: container.city.selected == nil) }
-                LoadableView(state: cities, retry: { Task { await load() } }) { cities in
-                    ForEach(cities) { city in
-                        Button { container.city.choose(city) } label: {
-                            row(city.city, detail: [city.country, city.eventCount.map { "\($0) events" }].compactMap { $0 }.joined(separator: " · "),
-                                selected: container.city.selected?.id == city.id)
-                        }
+                Section {
+                    Picker("Country", selection: $shown) {
+                        ForEach(Market.allCases) { market in Text(market.name).tag(Optional(market)) }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("city.country")
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: ETGSpace.sm, leading: 0, bottom: ETGSpace.sm, trailing: 0))
+                }
+                if let shown {
+                    cityList(shown)
+                } else {
+                    Section {
+                        Text("Pick the country you are shopping in. You will see its events and prices.")
+                            .font(ETGFont.subheadline).foregroundStyle(ETGColor.muted)
+                            .listRowBackground(Color.clear)
+                            .accessibilityIdentifier("city.chooseCountry")
                     }
                 }
-                .listRowBackground(Color.clear)
             }
+            .listSectionSpacing(.compact)
+            .contentMargins(.top, ETGSpace.sm, for: .scrollContent)
             .scrollContentBackground(.hidden)
             .etgScreenBackground()
-            .navigationTitle("Choose a city")
+            .navigationTitle(shown == nil ? "Choose your country" : "Choose a city")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
-            .task { if cities.value == nil { await load() } }
+            .onAppear { shown = container.city.market }
+            .task(id: shown) {
+                if let shown, cities[shown]?.value == nil { await load(shown) }
+            }
         }
     }
 
-    private func load() async {
-        cities = .loading
-        do { cities = .loaded(try await container.booking.cities()) } catch { cities = .failed(error.userMessage) }
+    private func cityList(_ shown: Market) -> some View {
+        Section {
+            Button { container.city.chooseAll(in: shown) } label: {
+                row("All cities in \(shown.name)", detail: nil,
+                    selected: container.city.selected == nil && container.city.market == shown)
+            }
+            .accessibilityIdentifier("city.all")
+            LoadableView(state: cities[shown] ?? .loading, retry: { Task { await load(shown) } }) { list in
+                if list.isEmpty {
+                    Text("No city in \(shown.name) has events on sale yet.")
+                        .font(ETGFont.subheadline).foregroundStyle(ETGColor.muted)
+                }
+                ForEach(list) { city in
+                    Button { container.city.choose(city) } label: {
+                        row(city.city, detail: Self.detail(city),
+                            selected: container.city.selected?.id == city.id)
+                    }
+                }
+            }
+            .listRowBackground(Color.clear)
+        }
+    }
+
+    private func load(_ market: Market) async {
+        cities[market] = .loading
+        do {
+            // The server filters by country; keep only that market's rows in case an older
+            // server ignores the filter.
+            let list = try await container.booking.cities(in: market).filter { $0.market == market }
+            cities[market] = .loaded(list)
+        } catch {
+            cities[market] = .failed(error.userMessage)
+        }
+    }
+
+    /// "3 events"; nothing for a city with none listed.
+    static func detail(_ city: City) -> String? {
+        guard let count = city.eventCount, count > 0 else { return nil }
+        return count == 1 ? "1 event" : "\(count) events"
     }
 
     private func row(_ title: String, detail: String?, selected: Bool) -> some View {
