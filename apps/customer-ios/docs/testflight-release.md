@@ -153,11 +153,11 @@ Nothing below is changed until the owner approves each line.
 
 All of these are `NO` in `Config/Prod.xcconfig`, and a unit test fails if any of them changes.
 
-| Switch                                     | Turns on                                                                  | Prerequisite                                                                                                                 |
-| ------------------------------------------ | ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `ALLOW_MUTATIONS` + `PROD_LAUNCH_APPROVED` | Sign-in, sign-up and account deletion for everyone                        | Launch approval. Both must be `YES`; either alone does nothing                                                               |
-| `ALLOW_BOOKING_WRITES`                     | Holds and cancellations                                                   | The above, plus a decision to sell                                                                                           |
-| `NATIVE_CHECKOUT`                          | Opening Stripe's hosted page, and Razorpay Checkout for INR, from the app | Live Stripe and Connect activated (docs/ops/PRODUCTION-READINESS-2026-10.md, item 8); live Razorpay keys and webhook for INR |
+| Switch                                     | Turns on                                                                     | Prerequisite                                                                                                                 |
+| ------------------------------------------ | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `ALLOW_MUTATIONS` + `PROD_LAUNCH_APPROVED` | Sign-in, sign-up and account deletion for everyone                           | Launch approval. Both must be `YES`; either alone does nothing                                                               |
+| `ALLOW_BOOKING_WRITES`                     | Holds and payments (refunds of existing bookings need only the switch above) | The above, plus a decision to sell                                                                                           |
+| `NATIVE_CHECKOUT`                          | Opening Stripe's hosted page, and Razorpay Checkout for INR, from the app    | Live Stripe and Connect activated (docs/ops/PRODUCTION-READINESS-2026-10.md, item 8); live Razorpay keys and webhook for INR |
 
 ## 5. Owner blockers outside Apple
 

@@ -62,9 +62,9 @@ struct RemoteTicketsRepository: TicketsRepository {
     }
     func booking(id: String) async throws -> Booking { try await client.send(CustomerAPI.booking(id: id)) }
     func refunds(bookingId: String) async throws -> [Refund] { try await client.send(CustomerAPI.refunds(bookingId: bookingId)) }
-    /// Changes booking data, so it follows the booking-writes switch like holds and cancels.
+    /// A refund of an existing booking: allowed whenever this build may write at all, even with
+    /// new bookings switched off. The server decides eligibility (window, owner, cash).
     func requestRefund(bookingId: String, reason: String) async throws {
-        guard client.configuration.bookingWritesPermitted else { throw BookingError.writesDisabled }
         _ = try await client.send(CustomerAPI.requestRefund(bookingId: bookingId, reason: reason))
     }
     func receipts(bookingId: String) async throws -> [ReceiptSummary] {

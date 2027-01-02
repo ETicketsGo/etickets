@@ -22,7 +22,8 @@ struct AppConfiguration: Sendable, Equatable {
     /// Exact email addresses or E.164 phone numbers. No patterns: a wildcard could admit
     /// accounts nobody approved.
     var qaTestAccounts: [String] = []
-    /// Whether this build may create holds, start payments or cancel bookings. Off for QA and
+    /// Whether this build may create holds, start payments or release holds (new bookings; refunds
+    /// of existing bookings follow `refundRequestsPermitted` instead). Off for QA and
     /// PROD until separately approved: QA booking data must not be mutated from the app.
     /// MOCK simulates the whole journey against an in-memory server.
     var allowsBookingWrites = false
@@ -36,6 +37,15 @@ struct AppConfiguration: Sendable, Equatable {
         case .mock: true
         case .qa: allowsBookingWrites
         case .prod: allowsBookingWrites && permits(.post)
+        }
+    }
+    /// Whether a customer may ask for a refund of a booking they already have (or cancel a free
+    /// one). Any write this build allows: turning new bookings off never takes away a refund
+    /// the organizer's policy still offers. QA also needs an approved identity (APIClient).
+    var refundRequestsPermitted: Bool {
+        switch environment {
+        case .mock: true
+        case .qa, .prod: permits(.post)
         }
     }
     /// Whether a provider-hosted checkout page may be opened from the app. Off for QA and PROD

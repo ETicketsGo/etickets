@@ -155,7 +155,7 @@ final class BookingDetailViewModel {
         do {
             try await repository.requestRefund(bookingId: booking.id, reason: reason)
         } catch {
-            refundError = (error as? BookingError)?.userMessage ?? error.userMessage
+            refundError = error.userMessage
             await loadRefunds()
             return false
         }
@@ -438,8 +438,8 @@ struct RefundSection: View {
                     .accessibilityIdentifier("refund.row")
                 }
                 windowText
-                // A build with booking writes off can't send the request: don't offer it.
-                if model.canRequestRefund, container.configuration.bookingWritesPermitted {
+                // Offered whenever this build may write, even with new bookings switched off.
+                if model.canRequestRefund, container.configuration.refundRequestsPermitted {
                     Button(model.booking.isFree ? "Cancel tickets" : "Request a refund") { askingRefund = true }
                         .buttonStyle(.etgSecondary)
                         .accessibilityIdentifier("refund.request")

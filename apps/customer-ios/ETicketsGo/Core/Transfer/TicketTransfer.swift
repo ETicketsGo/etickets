@@ -223,7 +223,7 @@ extension CustomerAPI {
 // MARK: - Repository
 
 /// Assigning, inviting, transferring and claiming tickets. Every call that changes anything
-/// follows the booking-writes switch, like holds, payments and refunds.
+/// follows the booking-writes switch, like holds and payments.
 protocol TicketTransferRepository: Sendable {
     func assign(ticketId: String, _ body: AssignAttendeeBody) async throws -> AttendeeTicket
     func invite(ticketId: String, _ body: InviteAttendeeBody) async throws -> InviteResult
